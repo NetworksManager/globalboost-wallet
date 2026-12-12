@@ -25,6 +25,15 @@ runs the built-in node test and the miner self-test. The node and miner binaries
 (`.github/workflows/sidecars.yml`) builds `globalboostd` and `bsty-miner` for Linux, Windows
 and both kinds of Mac and runs the smoke test on each. See [RELEASING.md](RELEASING.md).
 
+The same jobs can run on GitLab.com (`.gitlab-ci.yml`). The TypeScript, accessibility,
+Rust (Linux), regtest and Windows miner cross build run on every push; the node builds,
+Linux installers, minimum Rust version and the Windows runner jobs are manual, to save
+compute minutes. GitLab has no Free-tier macOS runners. Core and bsty-miner come from
+projects named `GlobalBoost-Y` and `bsty-miner` next to the wallet's project, through
+`tools/ci/fetch-repo.sh`; if those are private, add the wallet project to their job token
+allowlist (Settings > CI/CD > Job token permissions). With `MINER_ONLY=1` the smoke test
+checks only the miner.
+
 Start the regtest node for the integration test:
 
 ```sh
