@@ -95,8 +95,8 @@ async fn serve_once(listener: TcpListener, rw: RpcClient, payee: String, mode: R
         o.bip32_derivation.clear();
         o.tap_key_origins.clear();
     }
-    for i in 0..original.inputs.len() {
-        answer.inputs[i] = Default::default();
+    for inp in answer.inputs.iter_mut().take(original.inputs.len()) {
+        *inp = Default::default();
     }
     assert!(answer.inputs[last].final_script_witness.is_some(), "receiver input finalized");
     let out = crate::payjoin::to_base64(&answer);
