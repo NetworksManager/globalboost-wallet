@@ -138,7 +138,9 @@ export interface WalletOverview {
   external_signer: boolean;
   descriptors: boolean;
   tx_count: number;
+  /** Frozen or inscription-holding coins left out of `spendable`, and their value. */
   frozen_count: number;
+  frozen_value: Boosts;
   inscription_count: number;
 }
 

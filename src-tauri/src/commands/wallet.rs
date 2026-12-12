@@ -109,7 +109,9 @@ pub struct WalletOverview {
     pub external_signer: bool,
     pub descriptors: bool,
     pub tx_count: u64,
+    /// Frozen or inscription-holding coins left out of `spendable`, and their value.
     pub frozen_count: usize,
+    pub frozen_value: Amount,
     pub inscription_count: usize,
 }
 
@@ -118,13 +120,15 @@ pub async fn wallet_overview(state: State<'_, AppState>) -> AppResult<WalletOver
     let w = state.wallet_rpc()?;
     let info = w.get_wallet_info().await?;
     let bal = w.get_balances().await?;
-    let frozen = w.list_lock_unspent().await.map(|v| v.len()).unwrap_or(0);
     let watch_total = bal.watchonly.as_ref().map(|b| b.trusted + b.untrusted_pending + b.immature);
     let watch_only = info.is_watch_only();
 
-    // Subtract value of frozen / inscription-holding coins so they never count as spendable
+    // GlobalBoost Core counts frozen (locked) coins in its balance, but never spends them.
+    // Leave frozen and inscription-holding coins out of "spendable". Only coins Core counts
+    // as trusted ("safe") are in `trusted`; an unconfirmed coin from someone else is pending.
     let utxos = collect_utxos(&state).await.unwrap_or_default();
-    let frozen_value: Amount = utxos.iter().filter(|u| u.frozen || !u.inscriptions.is_empty()).map(|u| u.amount).sum();
+    let held: Vec<_> = utxos.iter().filter(|u| u.safe && (u.frozen || !u.inscriptions.is_empty())).collect();
+    let frozen_value: Amount = held.iter().map(|u| u.amount).sum();
 
     let (spendable, pending, immature) = if watch_only {
         // Watch-only wallets (multisig, hardware) report funds under "watchonly" on some versions.
@@ -155,7 +159,8 @@ pub async fn wallet_overview(state: State<'_, AppState>) -> AppResult<WalletOver
         external_signer: info.external_signer,
         descriptors: info.descriptors,
         tx_count: info.txcount,
-        frozen_count: frozen,
+        frozen_count: held.len(),
+        frozen_value,
         inscription_count: state.wallet_inscriptions.read().unwrap().len(),
     })
 }

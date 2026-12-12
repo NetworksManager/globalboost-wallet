@@ -131,8 +131,8 @@ function Detail({ card, mine, onClose }: { card: InscriptionCard; mine: boolean;
         <dl className="kv">
           <dt>Type</dt><dd>{sealed ? 'Private note (encrypted)' : card.contentType} ({formatBytes(card.contentLength)})</dd>
           <dt>Owner</dt><dd>{d.data?.address ?? card.address ? <Chunked value={(d.data?.address ?? card.address)!} /> : '...'}{mine && <> <Pill kind="ok">You</Pill></>}</dd>
-          <dt>Sat point</dt><dd className="mono small">{d.data?.location?.satpoint ?? card.location ?? 'lost'}</dd>
-          {!card.local && <><dt>Sat</dt><dd>{d.data?.boost != null ? String(d.data.boost) : '...'}{d.data?.satInfo?.rarity ? ` (${String(d.data.satInfo.rarity)})` : ''}</dd></>}
+          <dt>Boost point</dt><dd className="mono small">{d.data?.location?.satpoint ?? card.location ?? 'lost'}</dd>
+          {!card.local && <><dt>Boost</dt><dd>{d.data?.boost != null ? String(d.data.boost) : '...'}{d.data?.satInfo?.rarity ? ` (${String(d.data.satInfo.rarity)})` : ''}</dd></>}
           <dt>Created</dt><dd>{card.genesisTime ? dateTime(card.genesisTime) : '...'}{card.genesisHeight ? `, block ${card.genesisHeight.toLocaleString()}` : ', waiting to be mined'}</dd>
           <dt>Postage</dt><dd>{card.outputValue != null ? formatAmount(card.outputValue, 'BSTY') : ''}</dd>
           {d.data?.metaprotocol && <><dt>Metaprotocol</dt><dd className="mono">{d.data.metaprotocol}</dd></>}

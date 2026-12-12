@@ -125,7 +125,7 @@ crates/
   bsty-chain/      chain parameters, addresses, WIF, amounts, URIs, xpubs
   bsty-rpc/        GlobalBoost Core JSON-RPC client (+ regtest integration test)
   bsty-tor/        built-in Tor (Arti) behind a loopback SOCKS5 bridge
-  bsty-ordinals/   Ordpool GlobalBoost client, sat-flow, transfers, inscribing, private notes
+  bsty-ordinals/   Ordpool GlobalBoost client, boost flow, transfers, inscribing, private notes
   bsty-miner/      bsty-miner supervisor and status parser
   bsty-node/       built-in node manager: start, adopt, watch and stop globalboostd
   bsty-ai/         local-only relay for AI model servers

@@ -133,7 +133,7 @@ pub struct Inscription {
     pub metaprotocol: Option<Vec<u8>>,
     pub parents: Vec<InscriptionId>,
     pub delegate: Option<InscriptionId>,
-    /// Sat offset in the reveal's outputs. Curses the inscription before the jubilee,
+    /// Boost offset in the reveal's outputs. Curses the inscription before the jubilee,
     /// so the wallet never sets it; kept for parsing.
     pub pointer: Option<u64>,
     /// CBOR.

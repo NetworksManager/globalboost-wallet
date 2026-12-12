@@ -1,6 +1,6 @@
 [package]
 name = "bsty-ordinals"
-description = "GlobalBoost Ordinals: Ordpool API client, sat-flow checks, safe transfers and commit/reveal inscribing"
+description = "GlobalBoost Ordinals: Ordpool API client, boost-flow checks, safe transfers and commit/reveal inscribing"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

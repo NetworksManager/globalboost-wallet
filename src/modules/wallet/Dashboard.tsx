@@ -99,9 +99,9 @@ export function Dashboard() {
               <Button size="lg" icon={<Video aria-hidden="true" />} tip="Video call other GlobalBoost users in a Boostr.live room. Opens in your web browser." onClick={() => navigate('meet')}>Meet on Boostr</Button>
             )}
           </div>
-          {wallet.frozen_count > 0 && (
+          {wallet.frozen_value > 0 && (
             <p className="muted small" style={{ marginTop: '1rem', marginBottom: 0 }}>
-              {(wallet.frozen_count * 10000).toLocaleString()} boosts ({formatAmount(wallet.frozen_count * 10000, 'BSTY')}) are excluded from the spendable balance because they hold inscriptions.
+              {formatAmount(wallet.frozen_value, 'boosts')} ({formatAmount(wallet.frozen_value, 'BSTY')}) in {wallet.frozen_count} coin{wallet.frozen_count === 1 ? '' : 's'} {wallet.frozen_count === 1 ? 'is' : 'are'} not counted as spendable, because {wallet.frozen_count === 1 ? 'it is' : 'they are'} frozen or {wallet.frozen_count === 1 ? 'holds an inscription' : 'hold inscriptions'}.
             </p>
           )}
         </section>

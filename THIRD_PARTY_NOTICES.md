@@ -20,7 +20,7 @@ GlobalBoost Wallet is MIT licensed. It includes or depends on the following.
 | axe-core (development only) | MPL-2.0 | Accessibility audit |
 
 Concepts (not code) were taken from Sparrow Wallet (Apache-2.0), ord and ord-globalboost
-(CC0) and the BSTY Paper Wallet (MIT): coin control, PSBT review, ord's sat-flow rules,
+(CC0) and the BSTY Paper Wallet (MIT): coin control, PSBT review, ord's first-in-first-out rules,
 the inscription envelope format and its parsing rules, and paper wallet formats.
 `tools/ordinals/crosscheck_ordpool.mjs` uses ordpool-parser (MIT) only as a development
 cross-check; it is not shipped.

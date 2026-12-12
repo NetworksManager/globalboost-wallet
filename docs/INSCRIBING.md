@@ -7,6 +7,13 @@ standard ord envelope (`OP_FALSE OP_IF "ord" ... OP_ENDIF`) written exactly as
 ord-globalboost read the inscriptions like any other. This document explains the design,
 lists the commands and states the limits.
 
+**Terms.** GlobalBoost calls the smallest unit of BSTY a **boost** (1 BSTY = 100,000,000
+boosts), where Bitcoin and ord say "sat". The wallet uses boost everywhere you read it,
+and fee rates are in boost/vB. Names that are part of ord's protocol keep ord's spelling,
+because other software asks for them literally: the recursive endpoint `/r/sat/<number>`,
+the `satpoint` and `sat` fields in Ordpool's API (the wallet shows them as *boost point*
+and *boost*), and the `satflow` module in the code.
+
 Code: `crates/bsty-ordinals` (`envelope`, `inscribe`, `flow`, `sealed`, `scan`) and
 `src-tauri/src/commands/inscribe.rs`. UI: `src/modules/ordinals/Inscribe.tsx`.
 
@@ -42,14 +49,14 @@ Reveal, plain                         Reveal, with a parent
   height ord-globalboost uses (824,544), so this matters today.
 * **Parents**: ord puts the parent first, which makes children cursed before the jubilee.
   The wallet keeps the child first and pays the reveal fee from a small fee carrier placed
-  after the parent. Sats leave first in, first out, so the fee comes from the carrier and
-  the parent's sat keeps exactly the same offset. ord validates a parent in any input.
+  after the parent. Boosts leave first in, first out, so the fee comes from the carrier and
+  the parent's boost keeps exactly the same offset. ord validates a parent in any input.
 * **Batches** share one commit; each inscription has its own reveal (so none is cursed for
   being second in a transaction). With a parent the reveals are chained: each passes the
   parent to the next.
 * **Reinscription** lays the commit out explicitly (Core shuffles the inputs it funds), so
-  the inscribed sat starts the commit output. The sat must be at offset 0 or at least 546
-  sats into its coin (the extra is returned as padding). ord-globalboost numbers
+  the inscribed boost starts the commit output. The boost must be at offset 0 or at least 546
+  boosts into its coin (the extra is returned as padding). ord-globalboost numbers
   reinscriptions as cursed before the jubilee; the UI says so.
 * Content is pushed in 520-byte chunks, tags with `OP_PUSHBYTES_1` (never `OP_1`..`OP_16`).
   Metadata is CBOR (JSON entered in the UI is converted). Metadata over 520 bytes, or more
@@ -156,7 +163,7 @@ notes and the wallet's own not-yet-indexed inscriptions, and now sends `sandbox
 allow-scripts` and a Permissions-Policy with every content response.
 
 Settings (`ordinals`): `broadcast_tor_only` (off by default) and `default_postage`
-(10,000 sats).
+(10,000 boosts).
 
 Records are stored in the app data folder, `inscriptions/<network>-<wallet>.json`, with
 owner-only permissions on Unix. They hold the signed transactions, what each inscription

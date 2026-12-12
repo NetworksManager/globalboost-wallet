@@ -235,6 +235,10 @@ impl Settings {
         if a.theme != "light" {
             a.theme = "dark".into();
         }
+        // "sats" was the name before the smallest unit became a boost; keep that choice.
+        if a.unit == "sats" {
+            a.unit = "boosts".into();
+        }
         if a.unit != "boosts" {
             a.unit = "BSTY".into();
         }
@@ -284,6 +288,14 @@ mod tests {
         assert_eq!(s.appearance.font_scale, 2.0);
         assert_eq!(s.appearance.theme, "dark");
         assert_eq!(s.node.network, Network::Mainnet);
+    }
+
+    #[test]
+    fn a_saved_sats_unit_becomes_boosts() {
+        let s: Settings = serde_json::from_str(r#"{"appearance":{"unit":"sats"}}"#).unwrap();
+        assert_eq!(s.clamp().appearance.unit, "boosts");
+        let s: Settings = serde_json::from_str(r#"{"appearance":{"unit":"boosts"}}"#).unwrap();
+        assert_eq!(s.clamp().appearance.unit, "boosts");
     }
 
     #[test]

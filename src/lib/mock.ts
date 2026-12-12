@@ -151,7 +151,8 @@ function overview(): T.WalletOverview {
     external_signer: false,
     descriptors: true,
     tx_count: txs.length,
-    frozen_count: utxos.filter((u) => u.frozen).length,
+    frozen_count: utxos.filter((u) => u.frozen && u.safe).length,
+    frozen_value: utxos.filter((u) => u.frozen && u.safe).reduce((a, u) => a + u.amount, 0),
     inscription_count: 2,
   };
 }
