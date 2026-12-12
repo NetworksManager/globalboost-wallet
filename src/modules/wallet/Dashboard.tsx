@@ -81,15 +81,15 @@ export function Dashboard() {
           <div className="row" style={{ gap: '2rem', marginBottom: '1.25rem' }}>
             <div className="stat">
               <span className="stat-label">Waiting to confirm</span>
-              <Amount sats={wallet.pending} unit={unit} className="stat-value" />
+              <Amount boosts={wallet.pending} unit={unit} className="stat-value" />
             </div>
             <div className="stat">
               <span className="stat-label">Mining rewards maturing</span>
-              <Amount sats={wallet.immature} unit={unit} className="stat-value" />
+              <Amount boosts={wallet.immature} unit={unit} className="stat-value" />
             </div>
             <div className="stat">
               <span className="stat-label">Total</span>
-              <Amount sats={total} unit={unit} className="stat-value" />
+              <Amount boosts={total} unit={unit} className="stat-value" />
             </div>
           </div>
           <div className="btn-row">
@@ -101,7 +101,7 @@ export function Dashboard() {
           </div>
           {wallet.frozen_count > 0 && (
             <p className="muted small" style={{ marginTop: '1rem', marginBottom: 0 }}>
-              {wallet.frozen_count} frozen coin{wallet.frozen_count === 1 ? ' is' : 's are'} not counted as spendable (for example coins holding inscriptions).
+              {(wallet.frozen_count * 10000).toLocaleString()} boosts ({formatAmount(wallet.frozen_count * 10000, 'BSTY')}) are excluded from the spendable balance because they hold inscriptions.
             </p>
           )}
         </section>
@@ -157,7 +157,7 @@ export function Dashboard() {
                     <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.label || (t.amount >= 0 ? 'Received' : 'Sent')}</div>
                     <div className="small muted">{timeAgo(t.time)}{t.confirmations === 0 ? ' · waiting to confirm' : ''}</div>
                   </div>
-                  <Amount sats={t.amount} unit={unit} sign />
+                  <Amount boosts={t.amount} unit={unit} sign />
                 </li>
               ))}
             </ul>

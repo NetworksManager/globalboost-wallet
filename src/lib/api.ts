@@ -91,7 +91,7 @@ export const api = {
   listUtxos: () => call<T.Utxo[]>('list_utxos'),
   setUtxoFrozen: (outpoints: string[], frozen: boolean) => call<void>('set_utxo_frozen', { outpoints, frozen }),
   listTransactions: (count = 200, skip = 0) => call<T.Tx[]>('list_transactions', { count, skip }),
-  newAddress: (label: string, kind: string, amountSats?: number) => call<T.NewAddress>('new_address', { label, kind, amountSats: amountSats ?? null }),
+  newAddress: (label: string, kind: string, amountBoosts?: number) => call<T.NewAddress>('new_address', { label, kind, amountBoosts: amountBoosts ?? null }),
   setAddressLabel: (address: string, label: string) => call<void>('set_address_label', { address, label }),
   checkAddress: (address: string) => call<T.AddressCheck>('check_address', { address }),
   listAddresses: () => call<T.WalletAddress[]>('list_addresses'),

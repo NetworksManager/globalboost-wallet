@@ -1,5 +1,5 @@
 //! Typed replies for the RPC calls the wallet uses. Amounts are converted from
-//! GlobalBoost Core's decimal numbers to integer satoshis on the way in.
+//! GlobalBoost Core's decimal numbers to integer boosts on the way in.
 //! Unknown fields are ignored and most fields default, so newer node versions
 //! that add fields keep working.
 
@@ -7,12 +7,12 @@ use bsty_chain::Amount;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-fn sats<'de, D: Deserializer<'de>>(d: D) -> Result<Amount, D::Error> {
+fn boosts<'de, D: Deserializer<'de>>(d: D) -> Result<Amount, D::Error> {
     let v = f64::deserialize(d)?;
     Ok(Amount::from_core(v))
 }
 
-fn opt_sats<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Amount>, D::Error> {
+fn opt_boosts<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Amount>, D::Error> {
     let v = Option::<f64>::deserialize(d)?;
     Ok(v.map(Amount::from_core))
 }
@@ -108,11 +108,11 @@ impl WalletInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct BalanceSet {
-    #[serde(deserialize_with = "sats")]
+    #[serde(deserialize_with = "boosts")]
     pub trusted: Amount,
-    #[serde(deserialize_with = "sats")]
+    #[serde(deserialize_with = "boosts")]
     pub untrusted_pending: Amount,
-    #[serde(deserialize_with = "sats")]
+    #[serde(deserialize_with = "boosts")]
     pub immature: Amount,
 }
 
@@ -133,7 +133,7 @@ pub struct Unspent {
     pub label: Option<String>,
     #[serde(rename = "scriptPubKey", default)]
     pub script_pub_key: String,
-    #[serde(deserialize_with = "sats")]
+    #[serde(deserialize_with = "boosts")]
     pub amount: Amount,
     pub confirmations: i64,
     #[serde(default)]
@@ -159,13 +159,13 @@ pub struct WalletTx {
     #[serde(default)]
     pub address: Option<String>,
     pub category: String,
-    #[serde(deserialize_with = "sats")]
+    #[serde(deserialize_with = "boosts")]
     pub amount: Amount,
     #[serde(default)]
     pub label: Option<String>,
     #[serde(default)]
     pub vout: u32,
-    #[serde(default, deserialize_with = "opt_sats")]
+    #[serde(default, deserialize_with = "opt_boosts")]
     pub fee: Option<Amount>,
     pub confirmations: i64,
     #[serde(default)]
@@ -218,7 +218,7 @@ pub struct MiningInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FundedPsbt {
     pub psbt: String,
-    #[serde(deserialize_with = "sats")]
+    #[serde(deserialize_with = "boosts")]
     pub fee: Amount,
     pub changepos: i64,
 }
@@ -320,7 +320,7 @@ pub struct ScriptPubKey {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct TxOut {
-    #[serde(deserialize_with = "sats")]
+    #[serde(deserialize_with = "boosts")]
     pub value: Amount,
     pub n: u32,
     #[serde(rename = "scriptPubKey")]
@@ -349,7 +349,7 @@ pub struct DecodedTx {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct WitnessUtxo {
-    #[serde(deserialize_with = "sats")]
+    #[serde(deserialize_with = "boosts")]
     pub amount: Amount,
     #[serde(rename = "scriptPubKey")]
     pub script_pub_key: ScriptPubKey,
@@ -381,7 +381,7 @@ pub struct DecodedPsbt {
     pub tx: DecodedTx,
     pub inputs: Vec<PsbtInput>,
     pub outputs: Vec<PsbtOutput>,
-    #[serde(deserialize_with = "opt_sats")]
+    #[serde(deserialize_with = "opt_boosts")]
     pub fee: Option<Amount>,
 }
 
@@ -413,7 +413,7 @@ pub struct AnalyzePsbt {
     pub inputs: Vec<Value>,
     pub estimated_vsize: Option<u64>,
     pub estimated_feerate: Option<f64>,
-    #[serde(deserialize_with = "opt_sats")]
+    #[serde(deserialize_with = "opt_boosts")]
     pub fee: Option<Amount>,
     pub next: String,
     pub error: Option<String>,
@@ -424,7 +424,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decodes_core_amounts_into_sats() {
+    fn decodes_core_amounts_into_boosts() {
         let u: Unspent = serde_json::from_str(
             r#"{"txid":"ab","vout":1,"address":"gb1q...","scriptPubKey":"0014","amount":0.30000000,
                 "confirmations":12,"spendable":true,"solvable":true,"safe":true,"desc":"wpkh(...)"}"#,

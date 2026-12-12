@@ -6,7 +6,7 @@
 //! 1. **Commit** (funded and signed by GlobalBoost Core): pays one Taproot output per
 //!    inscription. Each output key commits to the leaf `<session key> OP_CHECKSIG <envelope>`.
 //! 2. **Reveal** (one per inscription): spends that output through the leaf, which puts
-//!    the envelope on chain, and sends the first sat to the destination.
+//!    the envelope on chain, and sends the first boost to the destination.
 //!
 //! ## Keys
 //!
@@ -33,8 +33,8 @@
 //! ```
 //!
 //! With a parent, the reveal fee comes from a small "fee carrier" output that the commit
-//! pays to the wallet, placed after the parent. Sats leave a transaction first in, first
-//! out, so the fee is taken from the carrier and the parent's sat stays at exactly the
+//! pays to the wallet, placed after the parent. Boosts leave a transaction first in, first
+//! out, so the fee is taken from the carrier and the parent's boost stays at exactly the
 //! same offset. (ord puts the parent first instead, which makes children cursed before
 //! the jubilee.) Batches with a parent chain the reveals: each passes the parent on.
 
@@ -67,9 +67,9 @@ pub enum InscribeError {
     NoItems,
     #[error("{0}")]
     Envelope(#[from] crate::envelope::EnvelopeError),
-    #[error("postage must be at least {DUST_LIMIT} sats")]
+    #[error("postage must be at least {DUST_LIMIT} boosts")]
     PostageTooSmall,
-    #[error("the fee rate must be above zero and below 10,000 sat/vB")]
+    #[error("the fee rate must be above zero and below 10,000 boost/vB")]
     BadFeeRate,
     #[error("inscription {index} is too large for one standard transaction ({weight} weight units; the limit is {MAX_STANDARD_TX_WEIGHT})")]
     TooHeavy { index: usize, weight: u64 },
@@ -125,7 +125,7 @@ pub struct ParentSpec {
     pub id: InscriptionId,
     pub outpoint: OutPoint,
     pub txout: TxOut,
-    /// Offset of the parent's sat inside `txout`.
+    /// Offset of the parent's boost inside `txout`.
     pub offset: u64,
     pub kind: ScriptKind,
     /// Wallet script the parent returns to after each reveal.
@@ -143,7 +143,7 @@ pub struct ItemRequest {
 pub struct BatchRequest {
     pub items: Vec<ItemRequest>,
     pub postage: u64,
-    /// Reveal fee rate in sat/vB.
+    /// Reveal fee rate in boost/vB.
     pub fee_rate: f64,
     pub recovery: RecoveryKey,
     pub parent: Option<ParentSpec>,
@@ -653,7 +653,7 @@ pub fn curse_risks(ins: &Inscription, reinscription: bool) -> Vec<&'static str> 
         r.push("A pointer tag curses the inscription before the jubilee.");
     }
     if reinscription {
-        r.push("A reinscription on a sat that already carries a blessed inscription is cursed before the jubilee.");
+        r.push("A reinscription on a boost that already carries a blessed inscription is cursed before the jubilee.");
     }
     r
 }

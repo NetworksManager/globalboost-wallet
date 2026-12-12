@@ -25,7 +25,7 @@ pub struct Recipient {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FundOptions {
     pub add_inputs: bool,
-    /// Explicit fee rate in sat/vB. When `None`, `conf_target` is used.
+    /// Explicit fee rate in boost/vB. When `None`, `conf_target` is used.
     pub fee_rate_sat_vb: Option<f64>,
     pub conf_target: Option<u32>,
     /// Indexes of recipients that pay the fee ("send max" / subtract fee).
@@ -296,7 +296,7 @@ impl RpcClient {
         o.insert("lockUnspents".into(), json!(false));
         if let Some(fr) = opts.fee_rate_sat_vb {
             if !(fr.is_finite() && fr > 0.0 && fr <= 10_000.0) {
-                return Err(RpcError::Refused { reason: format!("Fee rate {fr} sat/vB looks wrong.") });
+                return Err(RpcError::Refused { reason: format!("Fee rate {fr} boost/vB looks wrong.") });
             }
             o.insert("fee_rate".into(), json!(fr));
         } else if let Some(t) = opts.conf_target {

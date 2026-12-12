@@ -184,7 +184,7 @@ export const ARTICLES: Article[] = [
     summary: 'Create, view, protect and send inscriptions safely, including private notes.',
     body: (
       <>
-        <p>An inscription is a picture, text or other file written into a single sat (the smallest unit of BSTY). Whoever owns that sat owns the inscription.</p>
+        <p>An inscription is a picture, text or other file written into a single boost (the smallest unit of BSTY). Whoever owns that boost owns the inscription.</p>
         <h2>Keeping inscriptions safe</h2>
         <p>An inscription lives inside one of your coins. If that coin were spent as an ordinary payment, the inscription would go with it, or even to the miner as a fee. The wallet prevents this: it freezes coins holding inscriptions, refuses to use them in normal sends, and the transaction editor warns before any inscription moves.</p>
         <h2>Sending an inscription</h2>
@@ -203,7 +203,7 @@ export const ARTICLES: Article[] = [
           <li><em>Sign</em> (your wallet password may be asked), then <em>Broadcast now</em> or <em>Broadcast later</em>.</li>
         </ol>
         <p>Your keys stay in GlobalBoost Core. Each reveal is signed by a one-time key that can only reveal that exact inscription and is erased straight after. If a reveal never confirms (for example after a fee bump of the commit), <em>Created by me &gt; Recover funds</em> sends the money back, signed by your wallet alone.</p>
-        <p>Inscriptions are permanent: nobody can edit or delete them. Each one stays the first sat of its own reveal, so it is numbered normally (not "cursed") by ord-globalboost, children included.</p>
+        <p>Inscriptions are permanent: nobody can edit or delete them. Each one stays the first boost of its own reveal, so it is numbered normally (not "cursed") by ord-globalboost, children included.</p>
         <h2>Private notes</h2>
         <p>A private note is encrypted on your computer before it is inscribed. Only the people whose <em>messaging keys</em> you add (and you, if you keep "Let me read it too") can open it; or lock it with a passphrase instead. The chain shows that a private note exists, its rounded size, how many keys can open it and where it was sent, never the content.</p>
         <p>Your messaging key is under <em>Created by me &gt; My messaging key</em>. GlobalBoost Core makes it from your wallet, so restoring the wallet brings it back. It can open notes but never spend coins.</p>

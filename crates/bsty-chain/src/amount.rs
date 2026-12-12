@@ -1,13 +1,13 @@
-//! Amounts in satoshis (1 BSTY = 100,000,000 sats). Parsing is exact decimal,
+//! Amounts in boosts (1 BSTY = 100,000,000 boosts). Parsing is exact decimal,
 //! never floating point, so typed amounts never pick up rounding errors.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use thiserror::Error;
 
-pub const SATS_PER_COIN: i64 = 100_000_000;
+pub const BOOSTS_PER_COIN: i64 = 100_000_000;
 /// Upper bound used for sanity checks (GlobalBoost Core's MAX_MONEY).
-pub const MAX_MONEY: i64 = 21_000_000 * SATS_PER_COIN;
+pub const MAX_MONEY: i64 = 21_000_000 * BOOSTS_PER_COIN;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -30,11 +30,11 @@ pub enum AmountError {
 impl Amount {
     pub const ZERO: Amount = Amount(0);
 
-    pub fn from_sat(sat: i64) -> Self {
-        Amount(sat)
+    pub fn from_boost(boost: i64) -> Self {
+        Amount(boost)
     }
 
-    pub fn to_sat(self) -> i64 {
+    pub fn to_boost(self) -> i64 {
         self.0
     }
 
@@ -63,16 +63,16 @@ impl Amount {
         let whole: i64 = if whole.is_empty() { 0 } else { whole.parse().map_err(|_| AmountError::TooLarge)? };
         let frac_padded = format!("{frac:0<8}");
         let frac: i64 = frac_padded.parse().map_err(|_| AmountError::NotANumber(s.to_string()))?;
-        let sats = whole.checked_mul(SATS_PER_COIN).and_then(|w| w.checked_add(frac)).ok_or(AmountError::TooLarge)?;
-        if sats > MAX_MONEY {
+        let boosts = whole.checked_mul(BOOSTS_PER_COIN).and_then(|w| w.checked_add(frac)).ok_or(AmountError::TooLarge)?;
+        if boosts > MAX_MONEY {
             return Err(AmountError::TooLarge);
         }
-        Ok(Amount(sats))
+        Ok(Amount(boosts))
     }
 
     /// Convert a JSON-RPC value (GlobalBoost Core returns amounts as decimal numbers).
     pub fn from_core(v: f64) -> Amount {
-        Amount((v * SATS_PER_COIN as f64).round() as i64)
+        Amount((v * BOOSTS_PER_COIN as f64).round() as i64)
     }
 
     /// Value to send to GlobalBoost Core as a JSON number with exactly 8 decimals.
@@ -85,8 +85,8 @@ impl Amount {
     pub fn format_coins(self, min_decimals: usize, group: bool) -> String {
         let neg = self.0 < 0;
         let abs = self.0.unsigned_abs();
-        let whole = abs / SATS_PER_COIN as u64;
-        let frac = abs % SATS_PER_COIN as u64;
+        let whole = abs / BOOSTS_PER_COIN as u64;
+        let frac = abs % BOOSTS_PER_COIN as u64;
         let mut frac_s = format!("{frac:08}");
         while frac_s.len() > min_decimals && frac_s.ends_with('0') {
             frac_s.pop();
@@ -159,7 +159,7 @@ mod tests {
     fn formats() {
         assert_eq!(Amount(123_450_000_000).format_coins(2, true), "1,234.50");
         assert_eq!(Amount(1).format_coins(2, false), "0.00000001");
-        assert_eq!(Amount(347 * SATS_PER_COIN).to_core_string(), "347.00000000");
+        assert_eq!(Amount(347 * BOOSTS_PER_COIN).to_core_string(), "347.00000000");
         assert_eq!(Amount(-50).format_coins(0, false), "-0.0000005");
         assert_eq!(Amount(5_000_000_000).to_string(), "50.00 BSTY");
     }

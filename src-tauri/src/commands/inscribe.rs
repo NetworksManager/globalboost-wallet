@@ -95,7 +95,7 @@ pub struct ItemView {
 pub struct Costs {
     pub commit_fee: u64,
     pub reveal_fees: u64,
-    /// Sats that travel with the inscriptions (stay yours when the destination is yours).
+    /// Boosts that travel with the inscriptions (stay yours when the destination is yours).
     pub postage: u64,
     /// Network fees in total.
     pub fees: u64,
@@ -262,7 +262,7 @@ pub async fn ord_inscribe_prepare(state: State<'_, AppState>, req: InscribeReque
     }
     let postage = req.postage.unwrap_or(DEFAULT_POSTAGE);
     if postage < DUST_LIMIT {
-        return Err(bad("postage", format!("Postage must be at least {DUST_LIMIT} sats.")));
+        return Err(bad("postage", format!("Postage must be at least {DUST_LIMIT} boosts.")));
     }
     // Know every inscription on our coins before choosing coins to spend.
     let mut warnings = Vec::new();
@@ -475,7 +475,7 @@ fn public_hidden(m: &ItemMeta) -> (Vec<String>, Vec<String>) {
         public.push(format!("That it shows the content of {}", &d[..12.min(d.len())]));
     }
     if let Some(r) = &m.reinscribes {
-        public.push(format!("That it shares a sat with {}", &r[..12.min(r.len())]));
+        public.push(format!("That it shares a boost with {}", &r[..12.min(r.len())]));
     }
     public.push(format!(
         "Who receives it: {}{}",
@@ -547,12 +547,12 @@ async fn draft_view(state: &AppState, id: &str, mut warnings: Vec<Warning>) -> A
         reveals.push(v);
     }
     let postage_total: u64 =
-        reveals.iter().map(|r| r.outputs.first().map(|o| o.amount.to_sat() as u64).unwrap_or(0)).sum();
+        reveals.iter().map(|r| r.outputs.first().map(|o| o.amount.to_boost() as u64).unwrap_or(0)).sum();
     let postage_away: u64 = items
         .iter()
         .zip(&reveals)
         .filter(|(m, _)| !m.destination_mine)
-        .map(|(_, r)| r.outputs.first().map(|o| o.amount.to_sat() as u64).unwrap_or(0))
+        .map(|(_, r)| r.outputs.first().map(|o| o.amount.to_boost() as u64).unwrap_or(0))
         .sum();
     let reveal_fees: u64 = fees.iter().sum();
     let fee_total = commit_fee + reveal_fees;

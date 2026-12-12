@@ -28,7 +28,7 @@ pub struct InscriptionCard {
 }
 
 impl InscriptionCard {
-    /// Split the sat point into (txid, vout, offset).
+    /// Split the boost point into (txid, vout, offset).
     pub fn satpoint(&self) -> Option<SatPoint> {
         self.location.as_deref().and_then(SatPoint::parse)
     }
@@ -103,7 +103,7 @@ pub struct InscriptionDetail {
     pub lost: bool,
     pub address: Option<String>,
     pub output_value: Option<u64>,
-    pub sat: Option<Value>,
+    pub boost: Option<Value>,
     pub sat_info: Option<Value>,
     pub metaprotocol: Option<String>,
     #[serde(default)]

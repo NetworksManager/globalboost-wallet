@@ -136,7 +136,7 @@ export function CoinsView() {
                     {u.frozen && <div><Snowflake size={15} aria-hidden="true" /> Frozen</div>}
                     {u.confirmations === 0 ? <div style={{ color: 'var(--warning)' }}>Unconfirmed</div> : <div className="muted">{u.confirmations.toLocaleString()} confirmations</div>}
                   </td>
-                  <td className="amount"><Amount sats={u.amount} unit={unit} /></td>
+                  <td className="amount"><Amount boosts={u.amount} unit={unit} /></td>
                   <td><Button size="sm" variant="ghost" icon={<Pencil aria-hidden="true" />} aria-label={`Edit label of coin ${shortId(u.outpoint)}`} onClick={() => setEditing(u)} /></td>
                 </tr>
               ))}
@@ -147,7 +147,7 @@ export function CoinsView() {
       )}
       <p className="row" aria-live="polite" style={{ marginTop: '1rem' }}>
         <strong>{sel.size} selected</strong>
-        {sel.size > 0 && <span>Total: <Amount sats={selTotal} unit={unit} /></span>}
+        {sel.size > 0 && <span>Total: <Amount boosts={selTotal} unit={unit} /></span>}
       </p>
       {editing && <LabelDialog utxo={editing} onClose={() => setEditing(null)} onSaved={() => { reload(); toast('success', 'Label saved.'); }} />}
     </>

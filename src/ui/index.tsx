@@ -127,9 +127,9 @@ export function Pill({ kind, icon, children, tip }: { kind?: 'ok' | 'warn' | 'ba
   return tip ? <Tip text={tip} below>{p}</Tip> : p;
 }
 
-export function Amount({ sats, unit, sign, className = '' }: { sats: number; unit: Unit; sign?: boolean; className?: string }) {
-  const cls = sign ? (sats > 0 ? 'pos' : sats < 0 ? 'neg' : '') : '';
-  return <span className={`amount num ${cls} ${className}`}>{formatAmount(sats, unit, { sign })}</span>;
+export function Amount({ boosts, unit, sign, className = '' }: { boosts: number; unit: Unit; sign?: boolean; className?: string }) {
+  const cls = sign ? (boosts > 0 ? 'pos' : boosts < 0 ? 'neg' : '') : '';
+  return <span className={`amount num ${cls} ${className}`}>{formatAmount(boosts, unit, { sign })}</span>;
 }
 
 /** Address or id in groups of four, easier to compare and read aloud. Screen readers get the plain text. */

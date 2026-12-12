@@ -206,7 +206,7 @@ pub fn is_allowed_content_path(path: &str) -> bool {
         "/r/inscription/",
         "/r/metadata/",
         "/r/children/",
-        "/r/sat/",
+        "/r/boost/",
     ];
     RECURSIVE.iter().any(|r| p == *r || (r.ends_with('/') && p.starts_with(r)) || p.starts_with("/r/blockhash/"))
 }

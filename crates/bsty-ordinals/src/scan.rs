@@ -2,8 +2,8 @@
 //!
 //! The wallet reads the transactions that created its own coins (GlobalBoost Core keeps
 //! them with their witnesses) and applies ord's rules for new inscriptions: an envelope
-//! in input `k` inscribes the first sat of that input, or the sat its pointer names when
-//! the pointer is inside the outputs, and sats move first in, first out. This finds
+//! in input `k` inscribes the first boost of that input, or the boost its pointer names when
+//! the pointer is inside the outputs, and boosts move first in, first out. This finds
 //! inscriptions made into the wallet (its own and ones sent to it at creation) before
 //! any indexer has seen them, so they are frozen right away. Inscriptions that arrived
 //! by a later transfer still come from Ordpool.

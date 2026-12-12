@@ -58,16 +58,16 @@ pub struct ItemPlan {
 pub struct PrepareOptions {
     pub items: Vec<ItemPlan>,
     pub postage: u64,
-    /// sat/vB for the commit and every reveal.
+    /// boost/vB for the commit and every reveal.
     pub fee_rate: f64,
-    /// Parent inscription held by this wallet, with its current sat point.
+    /// Parent inscription held by this wallet, with its current boost point.
     pub parent: Option<(InscriptionId, OutPoint, u64)>,
     /// Coin control for the commit. Empty: the wallet picks uninscribed coins itself.
     pub inputs: Vec<OutPoint>,
     /// Outpoints that must never fund the commit (coins holding inscriptions).
     pub exclude: BTreeSet<OutPoint>,
-    /// Reinscribe: put the new inscription on the sat of an inscription this wallet holds
-    /// (id, its output, offset of the sat). One inscription, no parent.
+    /// Reinscribe: put the new inscription on the boost of an inscription this wallet holds
+    /// (id, its output, offset of the boost). One inscription, no parent.
     pub reinscribe: Option<(InscriptionId, OutPoint, u64)>,
 }
 
@@ -142,7 +142,7 @@ async fn owned_output(wallet: &RpcClient, outpoint: OutPoint, what: &str) -> Res
         return Err(missing());
     }
     let script = ScriptBuf::from_bytes(hex::decode(spk["hex"].as_str().unwrap_or("")).map_err(|_| missing())?);
-    let value = bsty_chain::Amount::from_core(v["value"].as_f64().ok_or_else(missing)?).to_sat() as u64;
+    let value = bsty_chain::Amount::from_core(v["value"].as_f64().ok_or_else(missing)?).to_boost() as u64;
     Ok((TxOut { value: Amount::from_sat(value), script_pubkey: script }, address))
 }
 
@@ -202,7 +202,7 @@ pub async fn prepare(wallet: &RpcClient, network: Network, opts: PrepareOptions)
                 return_script: script_of(&ret, network)?,
             };
             if offset >= spec.txout.value.to_sat() {
-                return Err(FlowError::refused("The parent's sat point is outside its coin."));
+                return Err(FlowError::refused("The parent's boost point is outside its coin."));
             }
             (Some(spec), carriers)
         }
@@ -224,7 +224,7 @@ pub async fn prepare(wallet: &RpcClient, network: Network, opts: PrepareOptions)
         .map(|o| {
             Ok(Recipient {
                 address: address_of(&o.script_pubkey, network)?,
-                amount: bsty_chain::Amount::from_sat(o.value.to_sat() as i64),
+                amount: bsty_chain::Amount::from_boost(o.value.to_sat() as i64),
             })
         })
         .collect::<Result<_, FlowError>>()?;
@@ -299,12 +299,12 @@ async fn fund_commit(
     let ins: Vec<bsty_rpc::OutPoint> =
         selection.iter().map(|o| bsty_rpc::OutPoint { txid: o.txid.to_string(), vout: o.vout }).collect();
     let funded = wallet.wallet_create_funded_psbt(&ins, recipients, &fund).await?;
-    Ok((funded.psbt, funded.fee.to_sat() as u64))
+    Ok((funded.psbt, funded.fee.to_boost() as u64))
 }
 
 /// Reinscription commit: GlobalBoost Core shuffles the inputs it funds, so this one is
-/// laid out explicitly with the transfer planner. The inscribed sat must start the commit
-/// output, so the reveal puts the new inscription on that same sat.
+/// laid out explicitly with the transfer planner. The inscribed boost must start the commit
+/// output, so the reveal puts the new inscription on that same boost.
 async fn reinscription_commit(
     wallet: &RpcClient,
     network: Network,
@@ -317,7 +317,7 @@ async fn reinscription_commit(
     use crate::transfer::{plan, Candidate, TransferRequest, DUST_LIMIT};
     if offset != 0 && offset < DUST_LIMIT {
         return Err(FlowError::refused(format!(
-            "The inscribed sat is {offset} sats into its coin; too few to split off. Send the inscription to yourself first, then reinscribe."
+            "The inscribed boost is {offset} boosts into its coin; too few to split off. Send the inscription to yourself first, then reinscribe."
         )));
     }
     let unspent = wallet.list_unspent(1, false).await?;
@@ -325,7 +325,7 @@ async fn reinscription_commit(
         Some(Candidate {
             txid: u.txid.clone(),
             vout: u.vout,
-            value: u.amount.to_sat() as u64,
+            value: u.amount.to_boost() as u64,
             kind: kind_of_address(u.address.as_deref()?, network),
             inscribed: OutPoint::from_str(&format!("{}:{}", u.txid, u.vout))
                 .map(|o| exclude.contains(&o))
@@ -357,14 +357,14 @@ async fn reinscription_commit(
     .map_err(|e| FlowError::refused(e.to_string()))?;
     let pre_offset: u64 = p.outputs[..p.recipient_index].iter().map(|o| o.value).sum();
     if p.outputs[p.recipient_index].value != item.commit_value || pre_offset != offset {
-        return Err(FlowError::refused("Internal check failed: the inscribed sat would not start the commit output."));
+        return Err(FlowError::refused("Internal check failed: the inscribed boost would not start the commit output."));
     }
     let ins: Vec<bsty_rpc::OutPoint> =
         p.inputs.iter().map(|c| bsty_rpc::OutPoint { txid: c.txid.clone(), vout: c.vout }).collect();
     let outs: Vec<Recipient> = p
         .outputs
         .iter()
-        .map(|o| Recipient { address: o.address.clone(), amount: bsty_chain::Amount::from_sat(o.value as i64) })
+        .map(|o| Recipient { address: o.address.clone(), amount: bsty_chain::Amount::from_boost(o.value as i64) })
         .collect();
     let height = wallet.get_blockchain_info().await?.blocks as u32;
     let psbt = wallet.create_psbt(&ins, &outs, height, true).await?;
@@ -422,7 +422,7 @@ async fn select_funding(
         .filter_map(|u| {
             let op = OutPoint { txid: Txid::from_str(&u.txid).ok()?, vout: u.vout };
             let kind = u.address.as_deref().map(|a| kind_of_address(a, network)).unwrap_or(ScriptKind::P2pkh);
-            (!exclude.contains(&op)).then_some((op, u.amount.to_sat() as u64, kind))
+            (!exclude.contains(&op)).then_some((op, u.amount.to_boost() as u64, kind))
         })
         .collect();
     coins.sort_by_key(|(_, v, k)| (!matches!(k, ScriptKind::P2tr | ScriptKind::P2wpkh), std::cmp::Reverse(*v)));
@@ -439,7 +439,7 @@ async fn select_funding(
         }
     }
     Err(FlowError::refused(format!(
-        "Not enough spendable coins without inscriptions: about {} sats are needed. Coins need one confirmation.",
+        "Not enough spendable coins without inscriptions: about {} boosts are needed. Coins need one confirmation.",
         needed
     )))
 }

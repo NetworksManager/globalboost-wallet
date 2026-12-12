@@ -81,7 +81,7 @@ pub struct AppearanceSettings {
     pub reduce_motion: bool,
     /// Show advanced controls (raw PSBT, descriptors, script types) by default.
     pub advanced_mode: bool,
-    /// Units for amounts: "BSTY" or "sats".
+    /// Units for amounts: "BSTY" or "boosts".
     pub unit: String,
 }
 
@@ -109,7 +109,7 @@ pub struct OrdinalsSettings {
     /// Refuse to broadcast inscription transactions unless the node reaches its peers
     /// only through Tor (so the network cannot link them to this computer's IP address).
     pub broadcast_tor_only: bool,
-    /// Sats sent along with each new inscription.
+    /// Boosts sent along with each new inscription.
     pub default_postage: u64,
 }
 
@@ -235,7 +235,7 @@ impl Settings {
         if a.theme != "light" {
             a.theme = "dark".into();
         }
-        if a.unit != "sats" {
+        if a.unit != "boosts" {
             a.unit = "BSTY".into();
         }
         self.miner.cpu_priority = self.miner.cpu_priority.min(5);

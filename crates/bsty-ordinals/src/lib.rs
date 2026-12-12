@@ -1,7 +1,7 @@
 //! GlobalBoost Ordinals support.
 //!
 //! * [`client::OrdpoolClient`] reads the REST API of Ordpool GlobalBoost
-//!   (GlobalBoost/ordpool-globalboost): inscriptions, owners, sat points, history,
+//!   (GlobalBoost/ordpool-globalboost): inscriptions, owners, boost points, history,
 //!   the live mempool and recommended fees. It works against the public instance
 //!   (`https://ordpool.globalboost.ai`) or a self-hosted one, optionally over Tor.
 //! * [`satflow`] applies ord's first-in-first-out rule to a transaction so the

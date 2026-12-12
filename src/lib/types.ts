@@ -1,6 +1,6 @@
-// Types shared with the Rust backend (src-tauri/src/commands). Amounts are integer satoshis.
+// Types shared with the Rust backend (src-tauri/src/commands). Amounts are integer boosts.
 
-export type Sats = number;
+export type Boosts = number;
 export type Network = 'mainnet' | 'testnet' | 'signet' | 'regtest';
 export type Backend = 'local_node' | 'remote_node' | 'bundled_node';
 export type TorMode = 'off' | 'builtin' | 'external';
@@ -41,7 +41,7 @@ export interface Settings {
     high_contrast: boolean;
     reduce_motion: boolean;
     advanced_mode: boolean;
-    unit: 'BSTY' | 'sats';
+    unit: 'BSTY' | 'boosts';
   };
   ordinals: { enabled: boolean; server_url: string; protect_inscriptions: boolean; broadcast_tor_only: boolean; default_postage: number };
   ai: { scope: 'this_computer' | 'local_network'; default_endpoint: string; default_model: string; web_search: boolean; searxng_url: string };
@@ -100,7 +100,7 @@ export interface NodeDetails {
 export interface WalletAddress {
   address: string;
   label: string;
-  received: Sats;
+  received: Boosts;
 }
 
 export interface LocalNodeProbe {
@@ -127,10 +127,10 @@ export interface WalletList {
 
 export interface WalletOverview {
   name: string;
-  spendable: Sats;
-  pending: Sats;
-  immature: Sats;
-  watch_only_total: Sats | null;
+  spendable: Boosts;
+  pending: Boosts;
+  immature: Boosts;
+  watch_only_total: Boosts | null;
   encrypted: boolean;
   locked: boolean;
   unlocked_until: number | null;
@@ -150,7 +150,7 @@ export interface Utxo {
   address_kind: string | null;
   address_label: string | null;
   label: string | null;
-  amount: Sats;
+  amount: Boosts;
   confirmations: number;
   frozen: boolean;
   spendable: boolean;
@@ -160,8 +160,8 @@ export interface Utxo {
 
 export interface Tx {
   txid: string;
-  amount: Sats;
-  fee: Sats | null;
+  amount: Boosts;
+  fee: Boosts | null;
   confirmations: number;
   time: number;
   height: number | null;
@@ -187,7 +187,7 @@ export interface AddressCheck {
 
 export interface PsbtInput {
   outpoint: string;
-  amount: Sats | null;
+  amount: Boosts | null;
   address: string | null;
   mine: boolean;
   signed: boolean;
@@ -199,7 +199,7 @@ export interface PsbtOutput {
   index: number;
   address: string | null;
   script_type: string;
-  amount: Sats;
+  amount: Boosts;
   mine: boolean;
   change: boolean;
   label: string | null;
@@ -238,7 +238,7 @@ export interface PsbtView {
   txid: string;
   inputs: PsbtInput[];
   outputs: PsbtOutput[];
-  fee: Sats | null;
+  fee: Boosts | null;
   vsize: number | null;
   fee_rate: number | null;
   complete: boolean;
@@ -249,7 +249,7 @@ export interface PsbtView {
   inscription_flows: InscriptionFlow[];
   new_inscriptions: NewInscription[];
   warnings: Warning[];
-  sending_total: Sats;
+  sending_total: Boosts;
 }
 
 export interface FeeEstimates {
@@ -260,7 +260,7 @@ export interface FeeEstimates {
 }
 
 export interface SendRequest {
-  recipients: { address: string; amount_sats: Sats; subtract_fee: boolean; label?: string }[];
+  recipients: { address: string; amount_boosts: Boosts; subtract_fee: boolean; label?: string }[];
   inputs: string[];
   fee_rate: number | null;
   conf_target: number | null;
@@ -391,7 +391,7 @@ export interface InscriptionDetail {
   lost: boolean;
   address: string | null;
   outputValue: number | null;
-  sat: number | string | null;
+  boost: number | string | null;
   satInfo: { rarity?: string; name?: string; [k: string]: unknown } | null;
   metaprotocol: string | null;
   parents: { id: string; number: number | null }[];

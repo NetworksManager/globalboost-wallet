@@ -76,13 +76,13 @@ function SendInscription({ card, onClose }: { card: InscriptionCard; onClose: ()
           </Field>
           {notTaproot && <Callout kind="caution"><p>This is not a Taproot address. Make sure the recipient's wallet understands inscriptions, or it may spend it by accident.</p></Callout>}
           <Field label="Fee rate" htmlFor="ins-fee">
-            <div className="input-group" style={{ maxWidth: '14rem' }}><input id="ins-fee" className="input num" value={rate} onChange={(e) => { setRate(e.target.value); setPlan(null); }} /><span className="input-suffix">sat/vB</span></div>
+            <div className="input-group" style={{ maxWidth: '14rem' }}><input id="ins-fee" className="input num" value={rate} onChange={(e) => { setRate(e.target.value); setPlan(null); }} /><span className="input-suffix">boost/vB</span></div>
           </Field>
         </div>
       </div>
       {plan && (plan.also_moves ?? []).length > 0 && (
         <Callout kind="caution" title="Other inscriptions travel along">
-          <p>This coin also holds {plan.also_moves!.length} other inscription{plan.also_moves!.length === 1 ? '' : 's'} ({plan.also_moves!.map((i) => shortId(i, 6)).join(', ')}). They go to the same recipient. Several inscriptions on one sat cannot be separated.</p>
+          <p>This coin also holds {plan.also_moves!.length} other inscription{plan.also_moves!.length === 1 ? '' : 's'} ({plan.also_moves!.map((i) => shortId(i, 6)).join(', ')}). They go to the same recipient. Several inscriptions on one boost cannot be separated.</p>
         </Callout>
       )}
       {plan && (
@@ -91,7 +91,7 @@ function SendInscription({ card, onClose }: { card: InscriptionCard; onClose: ()
           <ol>
             {plan.outputs.map((o, i) => (
               <li key={i} style={{ marginBottom: '0.5rem' }}>
-                <strong>{o.role === 'recipient' ? 'Recipient receives the inscription' : o.role === 'padding' ? 'Sats before the inscription come back to you' : 'Change back to you'}</strong>: {formatAmount(o.value, 'BSTY')}
+                <strong>{o.role === 'recipient' ? 'Recipient receives the inscription' : o.role === 'padding' ? 'Boosts before the inscription come back to you' : 'Change back to you'}</strong>: {formatAmount(o.value, 'BSTY')}
                 {o.role === 'recipient' && <div className="small"><Chunked value={o.address} /></div>}
               </li>
             ))}
@@ -132,7 +132,7 @@ function Detail({ card, mine, onClose }: { card: InscriptionCard; mine: boolean;
           <dt>Type</dt><dd>{sealed ? 'Private note (encrypted)' : card.contentType} ({formatBytes(card.contentLength)})</dd>
           <dt>Owner</dt><dd>{d.data?.address ?? card.address ? <Chunked value={(d.data?.address ?? card.address)!} /> : '...'}{mine && <> <Pill kind="ok">You</Pill></>}</dd>
           <dt>Sat point</dt><dd className="mono small">{d.data?.location?.satpoint ?? card.location ?? 'lost'}</dd>
-          {!card.local && <><dt>Sat</dt><dd>{d.data?.sat != null ? String(d.data.sat) : '...'}{d.data?.satInfo?.rarity ? ` (${String(d.data.satInfo.rarity)})` : ''}</dd></>}
+          {!card.local && <><dt>Sat</dt><dd>{d.data?.boost != null ? String(d.data.boost) : '...'}{d.data?.satInfo?.rarity ? ` (${String(d.data.satInfo.rarity)})` : ''}</dd></>}
           <dt>Created</dt><dd>{card.genesisTime ? dateTime(card.genesisTime) : '...'}{card.genesisHeight ? `, block ${card.genesisHeight.toLocaleString()}` : ', waiting to be mined'}</dd>
           <dt>Postage</dt><dd>{card.outputValue != null ? formatAmount(card.outputValue, 'BSTY') : ''}</dd>
           {d.data?.metaprotocol && <><dt>Metaprotocol</dt><dd className="mono">{d.data.metaprotocol}</dd></>}
@@ -185,8 +185,8 @@ function Mempool() {
       </div>
       <div className="grid grid-3">
         <div className="card stat"><span className="stat-label">Waiting transactions</span><span className="stat-value">{s.count.toLocaleString()}</span></div>
-        <div className="card stat"><span className="stat-label">Next-block fee</span><span className="stat-value">{s.recommended.fastestFee} sat/vB</span></div>
-        <div className="card stat"><span className="stat-label">Economy fee</span><span className="stat-value">{s.recommended.economyFee} sat/vB</span></div>
+        <div className="card stat"><span className="stat-label">Next-block fee</span><span className="stat-value">{s.recommended.fastestFee} boost/vB</span></div>
+        <div className="card stat"><span className="stat-label">Economy fee</span><span className="stat-value">{s.recommended.economyFee} boost/vB</span></div>
       </div>
       <section aria-labelledby="pb-h">
         <h3 id="pb-h">Next blocks (projected)</h3>
@@ -194,9 +194,9 @@ function Mempool() {
           {s.projectedBlocks.map((b) => (
             <div key={b.index} className="block projected">
               <div className="small muted">Block +{b.index + 1}</div>
-              <div className="block-fee">~{b.medianFee.toFixed(1)} sat/vB</div>
+              <div className="block-fee">~{b.medianFee.toFixed(1)} boost/vB</div>
               <div className="small">{b.txCount} transactions</div>
-              <div className="small muted">{b.feeRange[0]} to {b.feeRange[b.feeRange.length - 1]} sat/vB</div>
+              <div className="small muted">{b.feeRange[0]} to {b.feeRange[b.feeRange.length - 1]} boost/vB</div>
             </div>
           ))}
         </div>
@@ -210,7 +210,7 @@ function Mempool() {
               {m.data.recent.map((t) => (
                 <tr key={t.txid}>
                   <td className="mono small">{shortId(t.txid, 10)}</td>
-                  <td className="num">{t.feeRate.toFixed(1)} sat/vB</td>
+                  <td className="num">{t.feeRate.toFixed(1)} boost/vB</td>
                   <td className="num">{t.vsize} vB</td>
                   <td>{t.inscriptions > 0 ? <Pill kind="info" icon={<Gem aria-hidden="true" />}>{t.inscriptions}</Pill> : <span className="faint">None</span>}</td>
                   <td className="amount">{formatAmount(t.value, unit)}</td>
@@ -247,7 +247,7 @@ export function Ordinals() {
 
   return (
     <>
-      <PageHead title="Ordinals" intro="GlobalBoost inscriptions: images, text and more written into individual sats. Create your own, publicly or as private notes, view them safely, and send them." helpTopic="ordinals" onHelp={(t) => navigate('help', { helpTopic: t })} />
+      <PageHead title="Ordinals" intro="GlobalBoost inscriptions: images, text and more written into individual boosts. Create your own, publicly or as private notes, view them safely, and send them." helpTopic="ordinals" onHelp={(t) => navigate('help', { helpTopic: t })} />
       <Tabs<Tab>
         label="Ordinals sections"
         value={tab}

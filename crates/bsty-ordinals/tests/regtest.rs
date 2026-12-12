@@ -65,7 +65,7 @@ async fn owned(w: &RpcClient, outpoint: &str) -> Option<i64> {
         .unwrap()
         .into_iter()
         .find(|u| format!("{}:{}", u.txid, u.vout) == outpoint)
-        .map(|u| u.amount.to_sat())
+        .map(|u| u.amount.to_boost())
 }
 
 #[tokio::test]
@@ -259,7 +259,7 @@ async fn inscribe_on_regtest() {
     assert!(flow::test(&node, &signed).await.is_err());
     // A second sweep finds nothing.
     assert!(flow::recovery_psbt_for(&w, net, &signed.recovery, 2.0).await.is_err());
-    println!("recovered {back} of {committed} sats with GlobalBoost Core alone");
+    println!("recovered {back} of {committed} boosts with GlobalBoost Core alone");
 
     // ---- 5. A private note: only the recipient key can read it.
     let alice = sealed::MessagingKey::from_seed(&[42u8; 32]).unwrap();
@@ -316,7 +316,7 @@ async fn inscribe_on_regtest() {
     assert!(flow::messaging_key(&ow).await.unwrap().public() != mine1.public(), "each wallet has its own key");
     println!("messaging key {}", sealed::encode_public(&mine1.public()));
 
-    // ---- 7. Reinscribe the private note's sat (offset 0) with a public reply.
+    // ---- 7. Reinscribe the private note's boost (offset 0) with a public reply.
     let note_id: InscriptionId = signed.inscription_ids[0].parse().unwrap();
     let note_loc = op(&format!("{}:0", signed.reveal_txids[0]));
     w.lock_unspent(false, &[freeze(&note_loc.to_string())], true).await.unwrap();
@@ -343,7 +343,7 @@ async fn inscribe_on_regtest() {
     mine(&node, &w, 1).await;
     let r = tx(&node, &signed.reveal_txids[0]).await;
     assert_eq!(parse_transaction(&r)[0].inscription.body.as_deref(), Some(b"reinscribed".as_slice()));
-    // Both inscriptions now share the first sat of the reveal's output 0, in this wallet.
+    // Both inscriptions now share the first boost of the reveal's output 0, in this wallet.
     assert!(owned(&w, &format!("{}:0", signed.reveal_txids[0])).await.is_some());
     println!("reinscribed {note_id} with {}", signed.inscription_ids[0]);
 }

@@ -1,14 +1,14 @@
-// Formatting helpers. Amounts are integer satoshis; parsing never uses floating point.
+// Formatting helpers. Amounts are integer boosts; parsing never uses floating point.
 
-export type Unit = 'BSTY' | 'sats';
+export type Unit = 'BSTY' | 'boosts';
 const COIN = 100_000_000;
 
-export function formatAmount(sats: number, unit: Unit = 'BSTY', opts: { sign?: boolean; minDecimals?: number; withUnit?: boolean } = {}): string {
+export function formatAmount(boosts: number, unit: Unit = 'BSTY', opts: { sign?: boolean; minDecimals?: number; withUnit?: boolean } = {}): string {
   const { sign = false, minDecimals = 2, withUnit = true } = opts;
-  const neg = sats < 0;
-  const abs = Math.abs(Math.round(sats));
+  const neg = boosts < 0;
+  const abs = Math.abs(Math.round(boosts));
   let body: string;
-  if (unit === 'sats') {
+  if (unit === 'boosts') {
     body = abs.toLocaleString('en-US');
   } else {
     const whole = Math.floor(abs / COIN);
@@ -16,25 +16,25 @@ export function formatAmount(sats: number, unit: Unit = 'BSTY', opts: { sign?: b
     while (frac.length > minDecimals && frac.endsWith('0')) frac = frac.slice(0, -1);
     body = whole.toLocaleString('en-US') + (frac ? '.' + frac : '');
   }
-  const s = (neg ? '−' : sign && sats > 0 ? '+' : '') + body;
-  return withUnit ? `${s} ${unit === 'sats' ? 'sats' : 'BSTY'}` : s;
+  const s = (neg ? '−' : sign && boosts > 0 ? '+' : '') + body;
+  return withUnit ? `${s} ${unit === 'boosts' ? 'boosts' : 'BSTY'}` : s;
 }
 
-/** Parse "1,234.5" BSTY (or whole sats) into integer sats. Returns an error message instead of throwing. */
-export function parseAmount(input: string, unit: Unit = 'BSTY'): { sats: number } | { error: string } {
+/** Parse "1,234.5" BSTY (or whole boosts) into integer boosts. Returns an error message instead of throwing. */
+export function parseAmount(input: string, unit: Unit = 'BSTY'): { boosts: number } | { error: string } {
   const t = input.replace(/[,_\s]/g, '');
   if (!t) return { error: 'Enter an amount.' };
-  if (unit === 'sats') {
-    if (!/^\d+$/.test(t)) return { error: 'Use whole numbers for sats.' };
-    return { sats: Number(t) };
+  if (unit === 'boosts') {
+    if (!/^\d+$/.test(t)) return { error: 'Use whole numbers for boosts.' };
+    return { boosts: Number(t) };
   }
   const m = /^(\d*)(?:\.(\d*))?$/.exec(t);
   if (!m || (m[1] === '' && (m[2] ?? '') === '')) return { error: 'Enter a number such as 12.5' };
   const frac = m[2] ?? '';
   if (frac.length > 8) return { error: 'BSTY has at most 8 decimal places.' };
-  const sats = Number(m[1] || '0') * COIN + Number(frac.padEnd(8, '0'));
-  if (!Number.isSafeInteger(sats) || sats > 21_000_000 * COIN) return { error: 'That amount is too large.' };
-  return { sats };
+  const boosts = Number(m[1] || '0') * COIN + Number(frac.padEnd(8, '0'));
+  if (!Number.isSafeInteger(boosts) || boosts > 21_000_000 * COIN) return { error: 'That amount is too large.' };
+  return { boosts };
 }
 
 export function shortId(id: string, n = 8): string {

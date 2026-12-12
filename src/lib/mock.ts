@@ -177,7 +177,7 @@ const privateNoteCard = (): T.InscriptionCard => ({
 });
 
 function demoPsbt(req: T.SendRequest | null, signed: boolean): T.PsbtView {
-  const recipients = req?.recipients ?? [{ address: addr('bech32', 'r1'), amount_sats: 100 * COIN, subtract_fee: false }];
+  const recipients = req?.recipients ?? [{ address: addr('bech32', 'r1'), amount_boosts: 100 * COIN, subtract_fee: false }];
   const inputs = (req && req.inputs.length ? utxos.filter((u) => req.inputs.includes(u.outpoint)) : [utxos[0]]).map((u) => ({
     outpoint: u.outpoint, amount: u.amount, address: u.address, mine: true, signed, label: u.label, inscriptions: u.inscriptions,
   }));
@@ -185,9 +185,9 @@ function demoPsbt(req: T.SendRequest | null, signed: boolean): T.PsbtView {
   const rate = req?.fee_rate ?? 2;
   const fee = Math.ceil(vsize * rate);
   const totalIn = inputs.reduce((a, i) => a + (i.amount ?? 0), 0);
-  const totalOut = recipients.reduce((a, r) => a + r.amount_sats, 0);
+  const totalOut = recipients.reduce((a, r) => a + r.amount_boosts, 0);
   const outputs: T.PsbtOutput[] = recipients.map((r, k) => ({
-    index: k, address: r.address, script_type: 'witness_v0_keyhash', amount: r.subtract_fee ? r.amount_sats - fee : r.amount_sats, mine: false, change: false, label: r.label ?? null,
+    index: k, address: r.address, script_type: 'witness_v0_keyhash', amount: r.subtract_fee ? r.amount_boosts - fee : r.amount_boosts, mine: false, change: false, label: r.label ?? null,
   }));
   const change = totalIn - totalOut - (recipients.some((r) => r.subtract_fee) ? 0 : fee);
   if (change > 546) outputs.push({ index: outputs.length, address: addr('bech32', 'change'), script_type: 'witness_v0_keyhash', amount: change, mine: true, change: true, label: 'Change' });
@@ -235,8 +235,8 @@ const mockPrivacy = (): T.BroadcastPrivacy => {
 function mockPrepare(req: T.InscribeRequest): MockDraft {
   if (!req.items.length) throw { code: 'no_items', message: 'Add something to inscribe.' };
   const postage = req.postage ?? settings.ordinals.default_postage;
-  if (postage < 546) throw { code: 'postage', message: 'Postage must be at least 546 sats.' };
-  if (!(req.fee_rate > 0)) throw { code: 'inscribe', message: 'the fee rate must be above zero and below 10,000 sat/vB' };
+  if (postage < 546) throw { code: 'postage', message: 'Postage must be at least 546 boosts.' };
+  if (!(req.fee_rate > 0)) throw { code: 'inscribe', message: 'the fee rate must be above zero and below 10,000 boost/vB' };
   const items: T.InscribeItemView[] = [];
   const previews: { type: string; body: string }[] = [];
   req.items.forEach((it, n) => {
@@ -433,7 +433,7 @@ const handlers: Record<string, (a: any) => unknown> = {
     const address = addr(kind === 'legacy' ? 'legacy' : kind === 'bech32m' ? 'bech32m' : 'bech32', 'new' + Math.random());
     const isBech = address.startsWith('gb1');
     const q = new URLSearchParams();
-    if (a.amountSats) q.set('amount', String(a.amountSats / COIN));
+    if (a.amountBoosts) q.set('amount', String(a.amountBoosts / COIN));
     if (a.label) q.set('label', a.label);
     const qs = q.toString();
     return { address, uri: `globalboost:${isBech ? address.toUpperCase() : address}${qs ? '?' + qs : ''}`, kind: kind === 'legacy' ? 'Legacy (P2PKH)' : kind === 'bech32m' ? 'Taproot (P2TR)' : 'Native SegWit (P2WPKH)' };
@@ -518,7 +518,7 @@ const handlers: Record<string, (a: any) => unknown> = {
       id: c.id, number: c.number, contentType: c.contentType, contentLength: c.contentLength, kind: c.kind, contentAvailable: true,
       genesis: { txid: c.id.slice(0, 64), height: c.genesisHeight, time: c.genesisTime, fee: 4120 },
       location: { txid: c.location!.split(':')[0], vout: 0, offset: 0, satpoint: c.location! }, lost: false, address: c.address ?? null,
-      outputValue: 10_000, sat: 23_512_000_000_000 + c.number, satInfo: { rarity: 'common', name: 'bstyxqzk' }, metaprotocol: null,
+      outputValue: 10_000, boost: 23_512_000_000_000 + c.number, satInfo: { rarity: 'common', name: 'bstyxqzk' }, metaprotocol: null,
       parents: [], children: [], transferCount: 2, confirmations: 470_312 - (c.genesisHeight ?? 0), previous: null, next: null,
     };
   },

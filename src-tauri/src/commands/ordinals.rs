@@ -84,7 +84,7 @@ pub fn inscribed_outpoints(state: &AppState) -> BTreeSet<bsty_ordinals::bitcoin:
 
 /// Coins above this value are not scanned for new inscriptions (inscriptions sit on small
 /// outputs; reinscriptions and created inscriptions are always checked via the records).
-const SCAN_MAX_SATS: i64 = 1_000_000;
+const SCAN_MAX_BOOSTS: i64 = 1_000_000;
 
 /// Inscriptions created into this wallet's coins, read from the transactions that made
 /// them (GlobalBoost Core keeps them with witnesses). No server is asked.
@@ -93,7 +93,7 @@ async fn local_cards(state: &AppState, utxos: &[crate::commands::wallet::UtxoVie
     let records = crate::commands::inscribe::load_records(state).unwrap_or_default();
     let created: BTreeSet<String> = records.iter().flat_map(|r| r.signed.reveal_txids.clone()).collect();
     let candidates: Vec<_> =
-        utxos.iter().filter(|u| u.amount.to_sat() <= SCAN_MAX_SATS || created.contains(&u.txid)).collect();
+        utxos.iter().filter(|u| u.amount.to_boost() <= SCAN_MAX_BOOSTS || created.contains(&u.txid)).collect();
     let txids: BTreeSet<String> = candidates.iter().map(|u| u.txid.clone()).collect();
     for txid in &txids {
         let cached = state.genesis_cache.lock().unwrap().get(txid).cloned();
@@ -173,7 +173,7 @@ async fn local_cards(state: &AppState, utxos: &[crate::commands::wallet::UtxoVie
             genesis_height: scanned.and_then(|s| s.height),
             genesis_time: scanned.and_then(|s| s.time),
             location: Some(loc.clone()),
-            output_value: Some(u.amount.to_sat() as u64),
+            output_value: Some(u.amount.to_boost() as u64),
             address: u.address.clone(),
             brc20: None,
             local: true,
@@ -196,7 +196,7 @@ async fn local_cards(state: &AppState, utxos: &[crate::commands::wallet::UtxoVie
                 genesis_height: height,
                 genesis_time: time,
                 location: Some(sp.clone()),
-                output_value: Some(u.amount.to_sat() as u64),
+                output_value: Some(u.amount.to_boost() as u64),
                 address: u.address.clone(),
                 brc20: None,
                 local: true,
@@ -319,7 +319,7 @@ pub async fn ord_plan_transfer(
         Some(Candidate {
             txid: u.txid.clone(),
             vout: u.vout,
-            value: u.amount.to_sat() as u64,
+            value: u.amount.to_boost() as u64,
             kind: script_kind(&addr),
             inscribed: inscribed.contains(&u.outpoint),
         })
@@ -363,7 +363,7 @@ pub async fn ord_build_transfer(state: State<'_, AppState>, plan: TransferPlan) 
     let outputs: Vec<Recipient> = plan
         .outputs
         .iter()
-        .map(|o| Recipient { address: o.address.clone(), amount: bsty_chain::Amount::from_sat(o.value as i64) })
+        .map(|o| Recipient { address: o.address.clone(), amount: bsty_chain::Amount::from_boost(o.value as i64) })
         .collect();
     let psbt = node.create_psbt(&inputs, &outputs, 0, true).await?;
     let filled = state.wallet_rpc()?.wallet_process_psbt(&psbt, false).await?;

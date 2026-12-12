@@ -1,5 +1,5 @@
 // Inscribe from the wallet: write text, an image or any file (or point to another
-// inscription) into a sat, publicly or as a private note, alone or in a batch, with an
+// inscription) into a boost, publicly or as a private note, alone or in a batch, with an
 // optional parent. Then review the commit and every reveal as transactions, sign with
 // the wallet, and broadcast now or later.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -280,7 +280,7 @@ function Composer({ mine, onPrepared }: { mine: InscriptionCard[]; onPrepared: (
   // Until the user types a rate, use the node's "normal" estimate.
   const rateNum = rate.trim() ? Number(rate) : fees.data?.normal ?? NaN;
   const postageNum = Math.floor(Number(postage));
-  const batchErr = !(rateNum > 0 && rateNum < 10_000) ? 'Enter a fee rate above 0 sat/vB.' : !(postageNum >= 546) ? 'Postage must be at least 546 sats.' : null;
+  const batchErr = !(rateNum > 0 && rateNum < 10_000) ? 'Enter a fee rate above 0 boost/vB.' : !(postageNum >= 546) ? 'Postage must be at least 546 boosts.' : null;
 
   const prepare = async () => {
     setShowErrors(true);
@@ -307,7 +307,7 @@ function Composer({ mine, onPrepared }: { mine: InscriptionCard[]; onPrepared: (
   return (
     <div className="stack">
       <Callout kind="info" title="How inscribing works">
-        <p>Two kinds of transaction write your content into a sat. The <strong>commit</strong> is paid and signed by your wallet, like any payment. Each <strong>reveal</strong> then puts one inscription on chain. Your keys stay in GlobalBoost Core; a one-time key signs each reveal and is erased straight after. If a reveal never confirms, <em>Recover</em> returns the funds with your wallet's own key.</p>
+        <p>Two kinds of transaction write your content into a boost. The <strong>commit</strong> is paid and signed by your wallet, like any payment. Each <strong>reveal</strong> then puts one inscription on chain. Your keys stay in GlobalBoost Core; a one-time key signs each reveal and is erased straight after. If a reveal never confirms, <em>Recover</em> returns the funds with your wallet's own key.</p>
       </Callout>
       {items.map((it, k) => (
         <ItemEditor
@@ -328,8 +328,8 @@ function Composer({ mine, onPrepared }: { mine: InscriptionCard[]; onPrepared: (
       <section className="card stack" aria-labelledby="batch-h">
         <h3 id="batch-h">Fees and provenance</h3>
         <div className="grid grid-2">
-          <Field label="Fee rate" htmlFor="ins-rate" hint={fees.data ? `${fees.data.source}: fast ${fees.data.fast}, normal ${fees.data.normal}, slow ${fees.data.slow} sat/vB.` : 'sat/vB'}>
-            <div className="input-group" style={{ maxWidth: '14rem' }}><input id="ins-rate" className="input num" inputMode="decimal" value={rate} placeholder={fees.data ? String(fees.data.normal) : ''} onChange={(e) => setRate(e.target.value)} /><span className="input-suffix">sat/vB</span></div>
+          <Field label="Fee rate" htmlFor="ins-rate" hint={fees.data ? `${fees.data.source}: fast ${fees.data.fast}, normal ${fees.data.normal}, slow ${fees.data.slow} boost/vB.` : 'boost/vB'}>
+            <div className="input-group" style={{ maxWidth: '14rem' }}><input id="ins-rate" className="input num" inputMode="decimal" value={rate} placeholder={fees.data ? String(fees.data.normal) : ''} onChange={(e) => setRate(e.target.value)} /><span className="input-suffix">boost/vB</span></div>
           </Field>
           <Field label="Parent inscription (optional)" htmlFor="ins-parent" hint="Children prove they were made by whoever owns the parent. The parent stays in this wallet.">
             <select id="ins-parent" className="input" value={parent} disabled={!!reinscribe} onChange={(e) => setParent(e.target.value)}>
@@ -341,18 +341,18 @@ function Composer({ mine, onPrepared }: { mine: InscriptionCard[]; onPrepared: (
         <details>
           <summary>Advanced: postage and reinscribing</summary>
           <div className="stack" style={{ marginTop: '0.75rem' }}>
-            <Field label="Postage" htmlFor="ins-postage" hint="Sats that travel with each inscription (at least 546). They stay with whoever holds it.">
-              <div className="input-group" style={{ maxWidth: '14rem' }}><input id="ins-postage" className="input num" inputMode="numeric" value={postage} onChange={(e) => setPostage(e.target.value)} /><span className="input-suffix">sats</span></div>
+            <Field label="Postage" htmlFor="ins-postage" hint="Boosts that travel with each inscription (at least 546). They stay with whoever holds it.">
+              <div className="input-group" style={{ maxWidth: '14rem' }}><input id="ins-postage" className="input num" inputMode="numeric" value={postage} onChange={(e) => setPostage(e.target.value)} /><span className="input-suffix">boosts</span></div>
             </Field>
-            <Field label="Reinscribe a sat this wallet holds" htmlFor="ins-reinscribe" hint="Puts the new inscription on the same sat as an existing one. Only for one inscription without a parent.">
+            <Field label="Reinscribe a boost this wallet holds" htmlFor="ins-reinscribe" hint="Puts the new inscription on the same boost as an existing one. Only for one inscription without a parent.">
               <select id="ins-reinscribe" className="input" value={reinscribe} disabled={items.length > 1 || !!parent} onChange={(e) => setReinscribe(e.target.value)}>
-                <option value="">No, use a fresh sat</option>
+                <option value="">No, use a fresh boost</option>
                 {owned.map((c) => <option key={c.id} value={c.id}>{c.local ? 'New' : `#${c.number}`} {c.contentType ?? c.kind} ({shortId(c.id, 6)})</option>)}
               </select>
             </Field>
             {reinscribe && (
               <Callout kind="caution" title="Reinscribing">
-                <p>Both inscriptions will live on the same sat and always move together. ord-globalboost numbers a reinscription as cursed (negative) until the jubilee, and some marketplaces treat it differently.</p>
+                <p>Both inscriptions will live on the same boost and always move together. ord-globalboost numbers a reinscription as cursed (negative) until the jubilee, and some marketplaces treat it differently.</p>
               </Callout>
             )}
           </div>
@@ -612,7 +612,7 @@ export function CreatedTab() {
         <Button size="sm" icon={<Upload aria-hidden="true" />} busy={busy === 'import'} onClick={importRecords}>Import</Button>
       </div>
       {recs.error && <Callout kind="caution"><p>{recs.error.message}</p></Callout>}
-      {recs.data && list.length === 0 && <Empty icon={<Gem size={32} />} title="Nothing created yet">Use the Inscribe tab to write text, an image or a file into a sat.</Empty>}
+      {recs.data && list.length === 0 && <Empty icon={<Gem size={32} />} title="Nothing created yet">Use the Inscribe tab to write text, an image or a file into a boost.</Empty>}
       {list.map((r) => (
         <section key={r.id} className="card stack" aria-labelledby={`rec-${r.id}`}>
           <div className="card-head">

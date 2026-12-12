@@ -26,7 +26,7 @@ export function PsbtDetails({ view, unit, level = 2, idPrefix = 'tx', summaryTit
         </div>
         <div className="grid grid-3">
           <div className="stat"><span className="stat-label">Sending</span><span className="stat-value">{formatAmount(view.sending_total, unit)}</span></div>
-          <div className="stat"><span className="stat-label">Network fee</span><span className="stat-value">{view.fee != null ? formatAmount(view.fee, unit) : 'unknown'}</span><span className="small muted">{view.fee_rate ? `${view.fee_rate.toFixed(2)} sat/vB, ${view.vsize} vB` : ''}</span></div>
+          <div className="stat"><span className="stat-label">Network fee</span><span className="stat-value">{view.fee != null ? formatAmount(view.fee, unit) : 'unknown'}</span><span className="small muted">{view.fee_rate ? `${view.fee_rate.toFixed(2)} boost/vB, ${view.vsize} vB` : ''}</span></div>
           <div className="stat"><span className="stat-label">Recipients</span><span className="stat-value">{recipients.length}</span><span className="small muted">{view.replaceable ? 'Fee can be raised later (RBF)' : 'Final, fee cannot be raised'}</span></div>
         </div>
       </section>
@@ -83,7 +83,7 @@ export function PsbtDetails({ view, unit, level = 2, idPrefix = 'tx', summaryTit
                 <div className="row">
                   <strong>#{k} {i.label ?? (i.mine ? 'Your coin' : 'Not from this wallet')}</strong>
                   <span className="spacer" />
-                  {i.amount != null ? <Amount sats={i.amount} unit={unit} /> : <span className="muted">value unknown</span>}
+                  {i.amount != null ? <Amount boosts={i.amount} unit={unit} /> : <span className="muted">value unknown</span>}
                 </div>
                 {i.address && <div className="small" style={{ marginTop: 4 }}><Chunked value={i.address} /></div>}
                 <div className="row small" style={{ marginTop: 6, gap: '0.5rem' }}>
@@ -102,7 +102,7 @@ export function PsbtDetails({ view, unit, level = 2, idPrefix = 'tx', summaryTit
                 <div className="row">
                   <strong>#{o.index} {o.change ? 'Change back to you' : o.mine ? 'To this wallet' : o.label ?? 'Recipient'}</strong>
                   <span className="spacer" />
-                  <Amount sats={o.amount} unit={unit} />
+                  <Amount boosts={o.amount} unit={unit} />
                 </div>
                 {o.address ? <div className="addr-box" style={{ marginTop: 6, fontSize: '1rem' }}><Chunked value={o.address} /></div> : <div className="small muted">{o.script_type}</div>}
               </li>

@@ -6,16 +6,16 @@ describe('amounts', () => {
     expect(formatAmount(123_450_000_000)).toBe('1,234.50 BSTY');
     expect(formatAmount(1)).toBe('0.00000001 BSTY');
     expect(formatAmount(-250 * 1e8)).toBe('−250.00 BSTY');
-    expect(formatAmount(5000, 'sats')).toBe('5,000 sats');
+    expect(formatAmount(5000, 'boosts')).toBe('5,000 boosts');
   });
 
   it('parses exactly without floating point drift', () => {
-    expect(parseAmount('0.1')).toEqual({ sats: 10_000_000 });
-    expect(parseAmount('1,234.56789012')).toEqual({ sats: 123_456_789_012 });
-    expect(parseAmount('.00000001')).toEqual({ sats: 1 });
+    expect(parseAmount('0.1')).toEqual({ boosts: 10_000_000 });
+    expect(parseAmount('1,234.56789012')).toEqual({ boosts: 123_456_789_012 });
+    expect(parseAmount('.00000001')).toEqual({ boosts: 1 });
     expect(parseAmount('0.123456789')).toHaveProperty('error');
     expect(parseAmount('abc')).toHaveProperty('error');
-    expect(parseAmount('546', 'sats')).toEqual({ sats: 546 });
+    expect(parseAmount('546', 'boosts')).toEqual({ boosts: 546 });
   });
 });
 

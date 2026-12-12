@@ -26,11 +26,11 @@ function useAddressCheck(address: string, network: Network) {
 }
 
 function RecipientRow({ row, index, onChange, onRemove, network, unit, canRemove }: {
-  row: Row; index: number; onChange: (r: Row) => void; onRemove: () => void; network: Network; unit: 'BSTY' | 'sats'; canRemove: boolean;
+  row: Row; index: number; onChange: (r: Row) => void; onRemove: () => void; network: Network; unit: 'BSTY' | 'boosts'; canRemove: boolean;
 }) {
   const check = useAddressCheck(row.address, network);
   const amt = row.sendAll || !row.amount ? null : parseAmount(row.amount, unit);
-  const amountError = amt && 'error' in amt ? amt.error : amt && 'sats' in amt && amt.sats < 546 ? 'The smallest amount you can send is 546 sats (0.00000546 BSTY).' : null;
+  const amountError = amt && 'error' in amt ? amt.error : amt && 'boosts' in amt && amt.boosts < 546 ? 'The smallest amount you can send is 546 boosts (0.00000546 BSTY).' : null;
   const n = index + 1;
   return (
     <fieldset className="stack">
@@ -128,7 +128,7 @@ export function Send() {
   const selectedTotal = (utxos.data ?? []).filter((u) => selected.has(u.outpoint)).reduce((a, u) => a + u.amount, 0);
   const sendTotal = rows.reduce((a, r) => {
     const p = parseAmount(r.amount, unit);
-    return a + (!r.sendAll && 'sats' in p ? p.sats : 0);
+    return a + (!r.sendAll && 'boosts' in p ? p.boosts : 0);
   }, 0);
 
   const review = async () => {
@@ -157,7 +157,7 @@ export function Send() {
       return;
     }
     if (feeMode === 'custom' && !(Number(customFee) >= 1)) {
-      setErr('The fee rate must be at least 1 sat/vB.');
+      setErr('The fee rate must be at least 1 boost/vB.');
       return;
     }
     const sendAllTotal = coinControl ? selectedTotal : wallet.spendable;
@@ -166,8 +166,8 @@ export function Send() {
       const view = await api.createPsbt({
         recipients: rows.map((r) => {
           const p = parseAmount(r.amount, unit);
-          const others = rows.filter((x) => x !== r).reduce((a, x) => { const q = parseAmount(x.amount, unit); return a + ('sats' in q ? q.sats : 0); }, 0);
-          return { address: r.address.trim(), amount_sats: r.sendAll ? sendAllTotal - others : 'sats' in p ? p.sats : 0, subtract_fee: r.sendAll, label: r.label || undefined };
+          const others = rows.filter((x) => x !== r).reduce((a, x) => { const q = parseAmount(x.amount, unit); return a + ('boosts' in q ? q.boosts : 0); }, 0);
+          return { address: r.address.trim(), amount_boosts: r.sendAll ? sendAllTotal - others : 'boosts' in p ? p.boosts : 0, subtract_fee: r.sendAll, label: r.label || undefined };
         }),
         inputs: coinControl ? [...selected] : [],
         fee_rate: feeRate,
@@ -228,17 +228,17 @@ export function Send() {
               value={feeMode}
               onChange={setFeeMode}
               options={[
-                { id: 'slow', label: `Slow${fees.data ? ` (${fees.data.slow} sat/vB)` : ''}`, tip: 'Cheapest. May take a few hours when blocks are full.' },
-                { id: 'normal', label: `Normal${fees.data ? ` (${fees.data.normal} sat/vB)` : ''}`, tip: 'Usually confirms within about an hour.' },
-                { id: 'fast', label: `Fast${fees.data ? ` (${fees.data.fast} sat/vB)` : ''}`, tip: 'Aims for the next block or two.' },
-                { id: 'custom', label: 'Custom', tip: 'Set the fee rate yourself, in satoshis per virtual byte.' },
+                { id: 'slow', label: `Slow${fees.data ? ` (${fees.data.slow} boost/vB)` : ''}`, tip: 'Cheapest. May take a few hours when blocks are full.' },
+                { id: 'normal', label: `Normal${fees.data ? ` (${fees.data.normal} boost/vB)` : ''}`, tip: 'Usually confirms within about an hour.' },
+                { id: 'fast', label: `Fast${fees.data ? ` (${fees.data.fast} boost/vB)` : ''}`, tip: 'Aims for the next block or two.' },
+                { id: 'custom', label: 'Custom', tip: 'Set the fee rate yourself, in boosts per virtual byte.' },
               ]}
             />
             {feeMode === 'custom' && (
               <Field label="Fee rate" htmlFor="custom-fee">
                 <div className="input-group" style={{ maxWidth: '14rem' }}>
                   <input id="custom-fee" className="input num" inputMode="decimal" value={customFee} onChange={(e) => setCustomFee(e.target.value)} />
-                  <span className="input-suffix">sat/vB</span>
+                  <span className="input-suffix">boost/vB</span>
                 </div>
               </Field>
             )}
@@ -289,7 +289,7 @@ export function Send() {
                           </td>
                           <td className="small">{u.address_kind ?? ''}</td>
                           <td className="num">{u.confirmations === 0 ? 'Unconfirmed' : u.confirmations.toLocaleString()}</td>
-                          <td className="amount"><Amount sats={u.amount} unit={unit} /></td>
+                          <td className="amount"><Amount boosts={u.amount} unit={unit} /></td>
                         </tr>
                       );
                     })}
@@ -299,7 +299,7 @@ export function Send() {
               <div className="row" style={{ marginTop: '0.75rem' }} aria-live="polite">
                 <strong>{selected.size} of {selectable.length} coins selected</strong>
                 <span className="spacer" />
-                <span>Selected: <Amount sats={selectedTotal} unit={unit} /></span>
+                <span>Selected: <Amount boosts={selectedTotal} unit={unit} /></span>
                 {sendTotal > 0 && selectedTotal < sendTotal && <span style={{ color: 'var(--danger)', fontWeight: 700 }}>Not enough to cover the amount</span>}
               </div>
             </>
