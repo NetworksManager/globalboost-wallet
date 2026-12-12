@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ord-broadcast-privacy"
+description = "Enables the ord_broadcast_privacy command without any pre-configured scope."
+commands.allow = ["ord_broadcast_privacy"]
+
+[[permission]]
+identifier = "deny-ord-broadcast-privacy"
+description = "Denies the ord_broadcast_privacy command without any pre-configured scope."
+commands.deny = ["ord_broadcast_privacy"]

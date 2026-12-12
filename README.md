@@ -29,7 +29,7 @@
 | **Review before you sign** | A transaction editor shows every input and output, your change, the exact fee and where any inscription goes, with plain-language warnings. |
 | **Multisig and hardware wallets** | M-of-N wallets (SegWit, wrapped SegWit, Taproot), set-up files for Coldcard, Passport, Keystone and Sparrow, PSBT by USB (HWI), SD card or animated QR (BBQr). |
 | **Built-in Tor** | One switch. The Tor client (Arti) runs inside the app; the wallet never falls back to a direct connection. |
-| **Ordinals** | Your inscriptions, the gallery, ownership and history, a sealed viewer, live mempool and fees from Ordpool GlobalBoost, and safe inscription transfers. |
+| **Ordinals** | Create inscriptions (text, images, any file, delegates, parent-child batches, reinscriptions) with keys kept in GlobalBoost Core, encrypted private notes, Tor-only and delayed broadcast, plus your inscriptions, the gallery, ownership and history, a sealed viewer, live mempool and fees from Ordpool GlobalBoost, and safe inscription transfers. See [docs/INSCRIBING.md](docs/INSCRIBING.md). |
 | **Paper wallets** | The BSTY Paper Wallet tools, fully offline: single, print, BIP38, bulk, brain, vanity, split keys and key checking (old GlobalBoost-Y keys too). |
 | **Private AI Studio** | Chat with and compare AI models running on your own computer (Ollama, LM Studio, llama.cpp); the full GlobalBoost Studio opens in an isolated window. |
 | **Miner included** | The optimized yescrypt miner comes with the app. Start and stop solo or pool mining, pick threads and pay rewards to a new wallet address, one you already have, or any BSTY address. See your hashrate, blocks or shares, estimated earnings and the miner log. Your wallet can stay locked while mining. |
@@ -125,7 +125,7 @@ crates/
   bsty-chain/      chain parameters, addresses, WIF, amounts, URIs, xpubs
   bsty-rpc/        GlobalBoost Core JSON-RPC client (+ regtest integration test)
   bsty-tor/        built-in Tor (Arti) behind a loopback SOCKS5 bridge
-  bsty-ordinals/   Ordpool GlobalBoost client, sat-flow, inscription transfers
+  bsty-ordinals/   Ordpool GlobalBoost client, boost flow, transfers, inscribing, private notes
   bsty-miner/      bsty-miner supervisor and status parser
   bsty-node/       built-in node manager: start, adopt, watch and stop globalboostd
   bsty-ai/         local-only relay for AI model servers

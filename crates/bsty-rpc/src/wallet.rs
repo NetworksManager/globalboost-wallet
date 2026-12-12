@@ -25,7 +25,7 @@ pub struct Recipient {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FundOptions {
     pub add_inputs: bool,
-    /// Explicit fee rate in sat/vB. When `None`, `conf_target` is used.
+    /// Explicit fee rate in boost/vB. When `None`, `conf_target` is used.
     pub fee_rate_sat_vb: Option<f64>,
     pub conf_target: Option<u32>,
     /// Indexes of recipients that pay the fee ("send max" / subtract fee).
@@ -38,6 +38,9 @@ pub struct FundOptions {
     /// Place change at this output index (keeps the recipient at index 0).
     pub change_position: Option<u32>,
     pub include_watching: bool,
+    /// nLockTime. GlobalBoost Core's own sends use the current height (anti-fee-sniping),
+    /// so a transaction with it looks like any other wallet payment. `None` = 0.
+    pub locktime: Option<u32>,
 }
 
 impl Default for FundOptions {
@@ -52,6 +55,7 @@ impl Default for FundOptions {
             replaceable: true,
             change_position: None,
             include_watching: false,
+            locktime: None,
         }
     }
 }
@@ -89,6 +93,27 @@ impl RpcClient {
 
     pub async fn test_mempool_accept(&self, hex: &str) -> Result<Vec<MempoolAccept>, RpcError> {
         self.call("testmempoolaccept", json!([[hex]])).await
+    }
+
+    /// Test several raw transactions together, parents before children (a commit and
+    /// its reveals). Nothing is broadcast.
+    pub async fn test_mempool_accept_package(&self, hexes: &[String]) -> Result<Vec<MempoolAccept>, RpcError> {
+        self.call("testmempoolaccept", json!([hexes])).await
+    }
+
+    /// Raw hex of any transaction the node can find (mempool, wallet, or `-txindex`).
+    pub async fn get_raw_transaction(&self, txid: &str) -> Result<String, RpcError> {
+        self.call("getrawtransaction", json!([txid, false])).await
+    }
+
+    /// The unspent output at `txid:vout`, or `None` when it is spent or unknown.
+    pub async fn get_tx_out(&self, txid: &str, vout: u32, include_mempool: bool) -> Result<Option<Value>, RpcError> {
+        self.call("gettxout", json!([txid, vout, include_mempool])).await
+    }
+
+    /// Mempool entry of a transaction, or an RPC error -5 when it is not in the mempool.
+    pub async fn get_mempool_entry(&self, txid: &str) -> Result<Value, RpcError> {
+        self.call("getmempoolentry", json!([txid])).await
     }
 
     pub async fn decode_psbt(&self, psbt: &str) -> Result<(DecodedPsbt, Value), RpcError> {
@@ -271,7 +296,7 @@ impl RpcClient {
         o.insert("lockUnspents".into(), json!(false));
         if let Some(fr) = opts.fee_rate_sat_vb {
             if !(fr.is_finite() && fr > 0.0 && fr <= 10_000.0) {
-                return Err(RpcError::Refused { reason: format!("Fee rate {fr} sat/vB looks wrong.") });
+                return Err(RpcError::Refused { reason: format!("Fee rate {fr} boost/vB looks wrong.") });
             }
             o.insert("fee_rate".into(), json!(fr));
         } else if let Some(t) = opts.conf_target {
@@ -289,12 +314,18 @@ impl RpcClient {
         if let Some(p) = opts.change_position {
             o.insert("changePosition".into(), json!(p));
         }
-        self.wallet_call("walletcreatefundedpsbt", json!([ins, outs, 0, Value::Object(o), true])).await
+        let locktime = opts.locktime.unwrap_or(0);
+        self.wallet_call("walletcreatefundedpsbt", json!([ins, outs, locktime, Value::Object(o), true])).await
     }
 
     /// Sign what this wallet can sign. Returns the updated PSBT; `complete` when every input is signed.
     pub async fn wallet_process_psbt(&self, psbt: &str, sign: bool) -> Result<ProcessedPsbt, RpcError> {
         self.wallet_call("walletprocesspsbt", json!([psbt, sign, "DEFAULT", true])).await
+    }
+
+    /// Sign a message with the key of a legacy address (deterministic, RFC 6979).
+    pub async fn sign_message(&self, address: &str, message: &str) -> Result<String, RpcError> {
+        self.wallet_call("signmessage", json!([address, message])).await
     }
 
     pub async fn psbt_bump_fee(&self, txid: &str, fee_rate_sat_vb: f64) -> Result<Value, RpcError> {

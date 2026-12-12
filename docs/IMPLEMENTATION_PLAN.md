@@ -40,10 +40,39 @@ Status key: **Done** = in this repository with tests. **Next** = designed, not b
 
 | Module | Done | Next |
 |---|---|---|
-| Ordinals | Wallet inscriptions, auto-freeze, gallery with filters, detail with owner/satpoint/sat/history, sealed viewer (`ordcontent://` + sandbox), live mempool with projected blocks and fees, inscription transfer planner with padding and double sat-flow check | WebSocket push (`/api/v1/ws`) instead of polling; PSBT sell offers (SIGHASH_SINGLE\|ANYONECANPAY) with buyer-side verification; collections and parent/child browsing; inscribing from the wallet (commit/reveal) |
+| Ordinals | Wallet inscriptions, auto-freeze, gallery with filters, detail with owner/boost point/boost/history, sealed viewer (`ordcontent://` + sandbox), live mempool with projected blocks and fees, inscription transfer planner with padding and double boost-flow check, **inscribing from the wallet** (Phase 4a) | WebSocket push (`/api/v1/ws`) instead of polling; PSBT sell offers (SIGHASH_SINGLE\|ANYONECANPAY) with buyer-side verification; collections browsing |
 | Paper wallet | Single, print (3 per page), BIP38, bulk CSV, brain (with strength gate), vanity combine, Shamir split/rebuild, key details with 0.16/0.17 formats | Read BSTY Paper Wallet split shares (secrets.js format); EC-multiply BIP38 decrypt; print layout matching paperwallet.globalboost.ai artwork |
 | Private AI Studio | Local discovery, streaming chat, blind compare, loopback guard, opt-in SearxNG search, full Studio in an isolated window | Document chat over wallet-free local files; GlobalBoost-1 and GlobalBoost Builder model presets once published |
 | Mining | Solo via Core 25.1 RPC, pool via bundled bsty-miner, live stats, stops with the window | Idle-only mining; per-thread stats (`s` console command via a pipe); `--bench-sweep` helper |
+
+## Phase 4a. Inscribing (Done)
+
+Design, commands and limits: [INSCRIBING.md](INSCRIBING.md).
+
+| Step | Result |
+|---|---|
+| ord envelope encoder and parser matching ord / ord-globalboost (tags, 520-byte chunks, curse flags) | `bsty_ordinals::envelope` |
+| Commit/reveal with keys in GlobalBoost Core: wallet key as Taproot internal key (Core sweeps by key path), single-use session key for the envelope leaf, wiped after signing | `bsty_ordinals::inscribe` |
+| Reveals reviewed as PSBTs in the same analysis as the editor; new inscriptions traced in every PSBT; broadcast refused if one would go to fees | `PsbtView.new_inscriptions`, `PsbtDetails` |
+| Text, images, any file, delegates, metadata (JSON to CBOR), metaprotocol, postage, coin control | Inscribe tab |
+| Parent-child without curses (child first, fee carrier after the parent), chained batches | `Batch::reveal_psbt` |
+| Batches: one commit, one reveal per inscription | `flow::prepare` |
+| Reinscription with an explicit commit layout and warnings | `flow::reinscription_commit` |
+| Private notes: ECIES to `gbmsg1` messaging keys (derived from Core's deterministic signature) or Argon2id passphrase, XChaCha20-Poly1305, size padding | `bsty_ordinals::sealed`, unseal in the viewer |
+| Tor: Tor-only broadcast setting with a check of the node's peer proxy; delayed broadcast with jitter | `ord_broadcast_privacy`, `ord_inscribe_broadcast` |
+| Ownership without a server: scan of the wallet's own transactions, records of what it created, moved parents followed | `bsty_ordinals::scan`, `ord_wallet_inscriptions` |
+| Stronger sealed viewer: CSP `sandbox` directive, Permissions-Policy, iframe `allow` deny-list, GET only | `protocol.rs`, `Viewer.tsx` |
+| Records (no keys) with export/import; recovery of unrevealed commits through the editor | Created by me tab |
+| Tests against GlobalBoost Core 25.1.0 regtest, Ordpool parser cross-check, UI tests, axe audit | [TESTING.md](TESTING.md) |
+
+Next:
+
+1. **Brotli** content encoding (tag 9) for text, HTML, JSON and SVG.
+2. **Transfers tracked locally**: follow inscriptions the wallet sends to itself without Ordpool.
+3. **Multiple parents** once ord-globalboost reads them (today a second parent counts as a duplicate field).
+4. **Hardware signers for reveals**: a device policy for the envelope leaf would remove the session key for HW users.
+5. **Sell offers** (PSBT, SIGHASH_SINGLE|ANYONECANPAY) on top of the same review screen.
+6. Ask GlobalBoost/ord-globalboost to restore its pinned rust-globalboost commit, so it can be built and run in CI next to Ordpool's parser.
 
 ## Phase 5. Hardening and release (Next)
 

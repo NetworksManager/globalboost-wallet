@@ -4,6 +4,13 @@
 //!   `/content/<id>` and ord's recursive `/r/...` endpoints are allowed, fetched
 //!   from the configured Ordpool server (through Tor when on). Responses carry a
 //!   strict Content-Security-Policy so content cannot reach the network or the wallet.
+//!   The policy's `sandbox` directive gives every document an opaque origin even if it
+//!   is opened outside the viewer's sandboxed iframe, and a Permissions-Policy turns
+//!   off camera, microphone, location and similar features.
+//!   Three local sources are served the same way, from memory and never from the
+//!   network: `/draft/<draft>/<n>` (preview before inscribing), `/unsealed/<token>`
+//!   (a private note opened on this computer) and `/content/<id>` of an inscription this
+//!   wallet created that the Ordinals server has not indexed yet.
 //! * `studio://` serves the bundled GlobalBoost Studio. Its policy lets it talk to
 //!   model servers on this computer and nothing else, and its window has no access
 //!   to wallet commands (see capabilities/).
@@ -15,7 +22,43 @@ use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
 const CONTENT_CSP: &str =
     "default-src 'self' ordcontent: http://ordcontent.localhost 'unsafe-eval' 'unsafe-inline' data: blob:; \
-     connect-src 'self' ordcontent: http://ordcontent.localhost; form-action 'none'; base-uri 'none'";
+     connect-src 'self' ordcontent: http://ordcontent.localhost; form-action 'none'; base-uri 'none'; \
+     object-src 'none'; worker-src 'none'; manifest-src 'none'; sandbox allow-scripts";
+
+const PERMISSIONS: &str = "camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), \
+     payment=(), clipboard-read=(), clipboard-write=(), display-capture=(), fullscreen=(), publickey-credentials-get=()";
+
+fn content(ct: String, body: Vec<u8>, cache: bool) -> Response<Vec<u8>> {
+    // Never let content claim to be something the viewer would treat specially.
+    let ct = if ct.len() > 200 || ct.contains(['\r', '\n']) { "application/octet-stream".to_string() } else { ct };
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("Content-Type", ct)
+        .header("Content-Security-Policy", CONTENT_CSP)
+        .header("Permissions-Policy", PERMISSIONS)
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Cross-Origin-Resource-Policy", "same-origin")
+        .header("Referrer-Policy", "no-referrer")
+        .header("Cache-Control", if cache { "max-age=3600" } else { "no-store" })
+        .body(body)
+        .unwrap()
+}
+
+/// Content held by this app: draft previews, opened private notes, and inscriptions
+/// this wallet created (read back from their signed reveals).
+fn local(state: &AppState, path: &str) -> Option<(String, Vec<u8>)> {
+    if let Some(rest) = path.strip_prefix("/draft/") {
+        let (id, n) = rest.split_once('/')?;
+        let drafts = state.inscribe_drafts.lock().unwrap();
+        return drafts.get(id)?.previews.get(n.parse::<usize>().ok()?).cloned();
+    }
+    if let Some(token) = path.strip_prefix("/unsealed/") {
+        return state.unsealed.lock().unwrap().get(token).cloned();
+    }
+    let id = path.strip_prefix("/content/")?;
+    let records = crate::commands::inscribe::load_records(state).ok()?;
+    crate::inscriptions::local_content(&records, id)
+}
 
 const STUDIO_CSP: &str = "default-src 'self' studio: http://studio.localhost 'unsafe-inline' data: blob:; \
      connect-src 'self' http://localhost:* http://127.0.0.1:* http://[::1]:*; \
@@ -38,31 +81,36 @@ pub fn ordcontent<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec
         Some(q) => format!("{}?{q}", request.uri().path()),
         None => request.uri().path().to_string(),
     };
+    if request.method() != tauri::http::Method::GET {
+        responder.respond(text(StatusCode::METHOD_NOT_ALLOWED, "GET only"));
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
+        let p = path.split('?').next().unwrap_or("").to_string();
+        if p.starts_with("/draft/") || p.starts_with("/unsealed/") {
+            let resp = match local(&state, &p) {
+                Some((ct, body)) => content(ct, body, false),
+                None => text(StatusCode::NOT_FOUND, "not found"),
+            };
+            responder.respond(resp);
+            return;
+        }
         let resp = match ord_client(&state) {
-            Err(e) => text(StatusCode::SERVICE_UNAVAILABLE, &e.message),
+            Err(e) => match local(&state, &p) {
+                Some((ct, body)) => content(ct, body, false),
+                None => text(StatusCode::SERVICE_UNAVAILABLE, &e.message),
+            },
             Ok(client) => match client.proxy_path(&path).await {
-                Ok(c) => {
-                    // Never let content claim to be something the viewer would treat specially.
-                    let ct = if c.content_type.len() > 200 {
-                        "application/octet-stream".to_string()
-                    } else {
-                        c.content_type
-                    };
-                    Response::builder()
-                        .status(StatusCode::OK)
-                        .header("Content-Type", ct)
-                        .header("Content-Security-Policy", CONTENT_CSP)
-                        .header("X-Content-Type-Options", "nosniff")
-                        .header("Cross-Origin-Resource-Policy", "same-origin")
-                        .header("Cache-Control", "max-age=3600")
-                        .body(c.bytes)
-                        .unwrap()
-                }
-                Err(bsty_ordinals::OrdpoolError::NotFound) => text(StatusCode::NOT_FOUND, "not found"),
+                Ok(c) => content(c.content_type, c.bytes, true),
                 Err(bsty_ordinals::OrdpoolError::Invalid(_)) => text(StatusCode::FORBIDDEN, "not allowed"),
-                Err(e) => text(StatusCode::BAD_GATEWAY, &e.to_string()),
+                Err(e) => match local(&state, &p) {
+                    Some((ct, body)) => content(ct, body, false),
+                    None if matches!(e, bsty_ordinals::OrdpoolError::NotFound) => {
+                        text(StatusCode::NOT_FOUND, "not found")
+                    }
+                    None => text(StatusCode::BAD_GATEWAY, &e.to_string()),
+                },
             },
         };
         responder.respond(resp);

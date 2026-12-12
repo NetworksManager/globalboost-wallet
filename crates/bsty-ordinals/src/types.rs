@@ -14,17 +14,21 @@ pub struct InscriptionCard {
     pub content_length: Option<u64>,
     pub genesis_height: Option<u64>,
     pub genesis_time: Option<u64>,
-    /// Sat point `txid:vout:offset`, `None` when the inscription was lost.
+    /// Boost point (ord's "satpoint") `txid:vout:offset`, `None` when the inscription was lost.
     pub location: Option<String>,
     pub output_value: Option<u64>,
     #[serde(default)]
     pub address: Option<String>,
     #[serde(default)]
     pub brc20: Option<Value>,
+    /// Found by the wallet in its own transactions and not (yet) reported by the
+    /// Ordinals server, so `number` is not known (0).
+    #[serde(default)]
+    pub local: bool,
 }
 
 impl InscriptionCard {
-    /// Split the sat point into (txid, vout, offset).
+    /// Split the boost point into (txid, vout, offset).
     pub fn satpoint(&self) -> Option<SatPoint> {
         self.location.as_deref().and_then(SatPoint::parse)
     }
@@ -99,7 +103,10 @@ pub struct InscriptionDetail {
     pub lost: bool,
     pub address: Option<String>,
     pub output_value: Option<u64>,
-    pub sat: Option<Value>,
+    /// The inscribed boost's number. Ordpool (like ord) names this field `sat`; the wallet
+    /// reads either name and passes it on as `boost`.
+    #[serde(alias = "sat")]
+    pub boost: Option<Value>,
     pub sat_info: Option<Value>,
     pub metaprotocol: Option<String>,
     #[serde(default)]

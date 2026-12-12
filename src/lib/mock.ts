@@ -39,7 +39,7 @@ let settings: T.Settings = {
   node: { backend: 'bundled_node', network: 'mainnet', datadir: '', url: '', rpc_user: '', rpc_password: '', prune_mib: 2048, wallet: 'Everyday' },
   tor: { mode: 'builtin', external_proxy: '127.0.0.1:9050' },
   appearance: { theme: 'dark', font_scale: 1, ui_scale: 1, high_contrast: false, reduce_motion: false, advanced_mode: false, unit: 'BSTY' },
-  ordinals: { enabled: true, server_url: 'https://ordpool.globalboost.ai', protect_inscriptions: true },
+  ordinals: { enabled: true, server_url: 'https://ordpool.globalboost.ai', protect_inscriptions: true, broadcast_tor_only: false, default_postage: 10_000 },
   ai: { scope: 'this_computer', default_endpoint: 'http://localhost:11434/v1', default_model: 'globalboost-1', web_search: false, searxng_url: '' },
   miner: { threads: 4, pool_url: '', pool_user: '', pool_password: 'x', cpu_priority: 0 },
   boostr: { enabled: true, confirm_before_open: true },
@@ -151,7 +151,8 @@ function overview(): T.WalletOverview {
     external_signer: false,
     descriptors: true,
     tx_count: txs.length,
-    frozen_count: utxos.filter((u) => u.frozen).length,
+    frozen_count: utxos.filter((u) => u.frozen && u.safe).length,
+    frozen_value: utxos.filter((u) => u.frozen && u.safe).reduce((a, u) => a + u.amount, 0),
     inscription_count: 2,
   };
 }
@@ -170,8 +171,14 @@ const inscriptionCards = (): T.InscriptionCard[] =>
     address: i === 0 || i === 3 ? utxos[i === 0 ? 5 : 6].address : addr('bech32m', 'other' + i),
   }));
 
+/** A private note this wallet holds that the Ordinals server has not indexed yet. */
+const privateNoteCard = (): T.InscriptionCard => ({
+  id: txid('private-note') + 'i0', number: 0, contentType: 'application/x-bsty-sealed', kind: 'other', contentLength: 476,
+  genesisHeight: 470_311, genesisTime: now - 600, location: `${txid('private-note')}:0:0`, outputValue: 546, address: utxos[5].address, local: true,
+});
+
 function demoPsbt(req: T.SendRequest | null, signed: boolean): T.PsbtView {
-  const recipients = req?.recipients ?? [{ address: addr('bech32', 'r1'), amount_sats: 100 * COIN, subtract_fee: false }];
+  const recipients = req?.recipients ?? [{ address: addr('bech32', 'r1'), amount_boosts: 100 * COIN, subtract_fee: false }];
   const inputs = (req && req.inputs.length ? utxos.filter((u) => req.inputs.includes(u.outpoint)) : [utxos[0]]).map((u) => ({
     outpoint: u.outpoint, amount: u.amount, address: u.address, mine: true, signed, label: u.label, inscriptions: u.inscriptions,
   }));
@@ -179,9 +186,9 @@ function demoPsbt(req: T.SendRequest | null, signed: boolean): T.PsbtView {
   const rate = req?.fee_rate ?? 2;
   const fee = Math.ceil(vsize * rate);
   const totalIn = inputs.reduce((a, i) => a + (i.amount ?? 0), 0);
-  const totalOut = recipients.reduce((a, r) => a + r.amount_sats, 0);
+  const totalOut = recipients.reduce((a, r) => a + r.amount_boosts, 0);
   const outputs: T.PsbtOutput[] = recipients.map((r, k) => ({
-    index: k, address: r.address, script_type: 'witness_v0_keyhash', amount: r.subtract_fee ? r.amount_sats - fee : r.amount_sats, mine: false, change: false, label: r.label ?? null,
+    index: k, address: r.address, script_type: 'witness_v0_keyhash', amount: r.subtract_fee ? r.amount_boosts - fee : r.amount_boosts, mine: false, change: false, label: r.label ?? null,
   }));
   const change = totalIn - totalOut - (recipients.some((r) => r.subtract_fee) ? 0 : fee);
   if (change > 546) outputs.push({ index: outputs.length, address: addr('bech32', 'change'), script_type: 'witness_v0_keyhash', amount: change, mine: true, change: true, label: 'Change' });
@@ -191,11 +198,179 @@ function demoPsbt(req: T.SendRequest | null, signed: boolean): T.PsbtView {
     psbt: 'cHNidP8BAH0CAAAAAc' + bytesToHex(h(JSON.stringify(req) + signed)).slice(0, 40) + '==',
     txid: txid(JSON.stringify(req)), inputs, outputs, fee, vsize, fee_rate: rate, complete: signed,
     next: signed ? 'extractor' : 'signer', signed_inputs: signed ? inputs.length : 0, replaceable: true, locktime: 0,
-    inscription_flows: [], warnings, sending_total: totalOut,
+    inscription_flows: [], new_inscriptions: [], warnings, sending_total: totalOut,
   };
 }
 
 let lastPsbt: { req: T.SendRequest | null; view: T.PsbtView } | null = null;
+
+// ---- Inscribing (pretend). Same checks and wording as src-tauri/src/commands/inscribe.rs.
+const SEALED = 'application/x-bsty-sealed';
+export const MOCK_MESSAGING_KEY = 'gbmsg1qtwn5n5xkf3nh47ftx0crv5meuwp09hjnk2cgu938cnugdccg3x7jztu5uc';
+type MockDraft = { id: string; req: T.InscribeRequest; signed: boolean; created: number; items: T.InscribeItemView[]; previews: { type: string; body: string }[]; commit: T.PsbtView; reveals: T.PsbtView[] };
+const mockDrafts = new Map<string, MockDraft>();
+let inscribeRecords: T.InscribeRecord[] = [];
+const unsealed = new Map<string, { type: string; body: string }>();
+/** Test helper: no drafts, no records, wallet locked. */
+export function resetMockInscribe() {
+  mockDrafts.clear();
+  inscribeRecords = [];
+  unsealed.clear();
+  locked = true;
+  settings.ordinals.broadcast_tor_only = false;
+}
+const b64len = (b: string) => Math.floor((b.length * 3) / 4) - (b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0);
+const decodeB64 = (b: string) => { try { return atob(b); } catch { return ''; } };
+const mockPrivacy = (): T.BroadcastPrivacy => {
+  const priv = settings.tor.mode !== 'off';
+  const tor_only = settings.ordinals.broadcast_tor_only;
+  return {
+    tor_on: priv, node_relays_privately: priv, tor_only, can_broadcast: !tor_only || priv,
+    message: priv
+      ? 'Your node reaches its peers only through Tor, so the network does not see your IP address when it announces these transactions.'
+      : tor_only
+        ? 'Your node connects to peers directly. "Only broadcast inscriptions over Tor" is on, so broadcasting is blocked until the node uses Tor (turn on Tor and use the built-in node, or set -proxy for your own node).'
+        : 'Your node connects to peers directly, so peers can link these transactions to your IP address. Turn on Tor with the built-in node to hide it.',
+  };
+};
+function mockPrepare(req: T.InscribeRequest): MockDraft {
+  if (!req.items.length) throw { code: 'no_items', message: 'Add something to inscribe.' };
+  const postage = req.postage ?? settings.ordinals.default_postage;
+  if (postage < 546) throw { code: 'postage', message: 'Postage must be at least 546 boosts.' };
+  if (!(req.fee_rate > 0)) throw { code: 'inscribe', message: 'the fee rate must be above zero and below 10,000 boost/vB' };
+  const items: T.InscribeItemView[] = [];
+  const previews: { type: string; body: string }[] = [];
+  req.items.forEach((it, n) => {
+    const label = (m: string) => `Item ${n + 1}: ${m}`;
+    const size = it.body_base64 ? b64len(it.body_base64) : 0;
+    if (!size && !it.delegate) throw { code: 'empty', message: label('add content or a delegate') };
+    if (size && !it.content_type) throw { code: 'content_type', message: label('choose a content type') };
+    if (it.delegate && !/^[0-9a-f]{64}i\d+$/.test(it.delegate.trim())) throw { code: 'delegate', message: label('an inscription id looks like <64 hex characters>i<number>') };
+    if (it.metadata_json) { try { JSON.parse(it.metadata_json); } catch (e) { throw { code: 'metadata', message: `The metadata is not valid JSON: ${(e as Error).message}` }; } }
+    if (it.private) {
+      if (!it.private.passphrase && !it.private.include_self && !it.private.recipients.some((r) => r.trim())) throw { code: 'recipient', message: label('add a recipient\'s messaging key, include yourself, or use a passphrase') };
+      if (it.private.passphrase && it.private.passphrase.length < 12) throw { code: 'private', message: label('the passphrase must be at least 12 characters') };
+      if (!it.private.passphrase && it.private.include_self && locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
+      for (const r of it.private.recipients.filter((x) => x.trim())) if (!/^gbmsg1[02-9ac-hj-np-z]{50,}$/.test(r.trim())) throw { code: 'recipient', message: label('not a messaging key; it starts with gbmsg1') };
+    }
+    const priv = !!it.private;
+    const recipients = priv ? (it.private!.passphrase ? 0 : it.private!.recipients.filter((x) => x.trim()).length + (it.private!.include_self ? 1 : 0)) : 0;
+    const padded = priv ? Math.max(256, 2 ** Math.ceil(Math.log2(size + 40))) + 72 * recipients + 70 : size;
+    const dest = it.destination?.trim() || addr('bech32m', 'insc-dest' + n + Date.now());
+    const meta: T.InscribeItemMeta = {
+      content_type: priv ? SEALED : it.content_type ?? null, size: padded, destination: dest, destination_mine: !it.destination?.trim(), private: priv,
+      inner_content_type: priv ? it.content_type ?? null : null, recipients, metaprotocol: it.metaprotocol || null, has_metadata: !priv && !!it.metadata_json,
+      parent: req.parent || null, delegate: it.delegate?.trim() || null, reinscribes: req.reinscribe || null, inscription_id: null,
+    };
+    const pub = priv
+      ? [`That a private note exists, and its padded size (${padded} bytes)`, recipients ? `That ${recipients} messaging key(s) can open it (not whose)` : 'That it is sealed with a passphrase']
+      : [`The content${meta.content_type ? ` (${meta.content_type})` : ''}: anyone can view it, forever, and it cannot be deleted.`, ...(meta.has_metadata ? ['The metadata'] : [])];
+    if (meta.parent) pub.push(`That it is a child of ${meta.parent.slice(0, 12)}`);
+    if (meta.delegate) pub.push(`That it shows the content of ${meta.delegate.slice(0, 12)}`);
+    pub.push(`Who receives it: ${dest}${meta.destination_mine ? ' (this wallet)' : ''}`, 'Which of your coins paid for it, and your change address: this links your wallet to the inscription.');
+    const vsize = 120 + Math.ceil(padded / 4) + (req.parent ? 115 : 0);
+    items.push({ ...meta, preview_path: `/draft/x/${n}`, reveal_fee: Math.max(Math.ceil(vsize * req.fee_rate), req.parent ? 546 : 0), reveal_vsize: vsize, public: pub, hidden: priv ? ['The content, its real type and its metadata'] : [], curse_risks: (it.metadata_json?.length ?? 0) > 520 ? ['Metadata over 520 bytes is split into several pushes, which ord-globalboost counts as a duplicate field.'] : [] });
+    previews.push({ type: it.content_type ?? 'text/plain', body: decodeB64(it.body_base64 ?? '') });
+  });
+  const id = bytesToHex(h('draft' + Date.now() + Math.random())).slice(0, 24);
+  const funding = utxos.find((u) => !u.frozen && u.amount > 100_000)!;
+  const commitOuts: T.PsbtOutput[] = items.map((it, k) => ({ index: k, address: addr('bech32m', 'commit' + id + k), script_type: 'witness_v1_taproot', amount: postage + (req.parent ? 0 : it.reveal_fee), mine: false, change: false, label: `Commit for inscription ${k + 1} (only the reveal or this wallet can spend it)` }));
+  const commitVsize = 58 + 43 * (items.length + 1);
+  const commitFee = Math.ceil(commitVsize * req.fee_rate);
+  const committed = commitOuts.reduce((a, o) => a + o.amount, 0);
+  commitOuts.push({ index: commitOuts.length, address: addr('bech32m', 'chg' + id), script_type: 'witness_v1_taproot', amount: funding.amount - committed - commitFee, mine: true, change: true, label: null });
+  const commit: T.PsbtView = {
+    psbt: 'cHNidP8BAI' + id + '==', txid: txid('commit' + id),
+    inputs: [{ outpoint: funding.outpoint, amount: funding.amount, address: funding.address, mine: true, signed: false, label: funding.label, inscriptions: [] }],
+    outputs: commitOuts, fee: commitFee, vsize: commitVsize, fee_rate: req.fee_rate, complete: false, next: 'signer', signed_inputs: 0, replaceable: true, locktime: 470_312,
+    inscription_flows: [], new_inscriptions: [], warnings: [], sending_total: 0,
+  };
+  const reveals = items.map((it, k): T.PsbtView => ({
+    psbt: 'cHNidP8BAF' + id + k + '==', txid: txid('reveal' + id + k),
+    inputs: [{ outpoint: `${commit.txid}:${k}`, amount: commitOuts[k].amount, address: commitOuts[k].address, mine: false, signed: false, label: `Commit for inscription ${k + 1}`, inscriptions: [] }],
+    outputs: [{ index: 0, address: it.destination, script_type: 'witness_v1_taproot', amount: postage, mine: it.destination_mine, change: false, label: null }],
+    fee: it.reveal_fee, vsize: it.reveal_vsize, fee_rate: it.reveal_fee / it.reveal_vsize, complete: false, next: 'signer', signed_inputs: 0, replaceable: true, locktime: 0,
+    inscription_flows: [], new_inscriptions: [{ input: 0, content_type: it.content_type, size: it.size, sealed: it.private, parents: it.parent ? [it.parent] : [], delegate: it.delegate ?? null, to: 'output', output_index: 0, to_own_wallet: it.destination_mine, revealed: false }],
+    warnings: it.destination_mine ? [] : [{ level: 'caution', message: `This creates an inscription (${it.content_type ?? 'delegate'}) and sends it to output #0 (${it.destination}).` }],
+    sending_total: it.destination_mine ? 0 : postage,
+  }));
+  items.forEach((it, k) => { it.preview_path = `/draft/${id}/${k}`; });
+  const d: MockDraft = { id, req, signed: false, created: Date.now(), items, previews, commit, reveals };
+  mockDrafts.set(id, d);
+  return d;
+}
+function mockDraftView(d: MockDraft): T.InscribeDraft {
+  const fees = d.commit.fee! + d.items.reduce((a, i) => a + i.reveal_fee, 0);
+  const postage = d.reveals.reduce((a, r) => a + r.outputs[0].amount, 0);
+  const away = d.reveals.filter((r) => !r.outputs[0].mine).reduce((a, r) => a + r.outputs[0].amount, 0);
+  const warnings: T.Warning[] = [];
+  if (d.items.some((i) => !i.private)) warnings.push({ level: 'info', message: 'Inscriptions are permanent and public. Nobody, including you, can edit or delete them later.' });
+  if (d.items.some((i) => !i.destination_mine)) warnings.push({ level: 'caution', message: 'At least one inscription goes to an address outside this wallet. Check it carefully.' });
+  const ids = d.signed ? d.reveals.map((r) => `${r.txid}i0`) : [];
+  return {
+    id: d.id, stage: d.signed ? 'signed' : 'prepared', commit: d.commit, reveals: d.reveals,
+    items: d.items.map((i, k) => ({ ...i, inscription_id: ids[k] ?? null })),
+    costs: { commit_fee: d.commit.fee!, reveal_fees: fees - d.commit.fee!, postage, fees, total_spent: fees + away },
+    privacy: mockPrivacy(), warnings, expires_in_secs: d.signed ? 0 : Math.max(0, 1800 - Math.floor((Date.now() - d.created) / 1000)), inscription_ids: ids,
+  };
+}
+function mockRecordOf(d: MockDraft): T.InscribeRecord {
+  const v = mockDraftView(d);
+  return {
+    id: d.id, wallet: 'Everyday', network: 'mainnet', created_at: Math.floor(Date.now() / 1000), status: 'signed', broadcast_at: null, sent_at: null, error: null,
+    items: v.items, signed: { commit_txid: d.commit.txid, reveal_txids: d.reveals.map((r) => r.txid), inscription_ids: v.inscription_ids, parent_location: null, commit_fee: d.commit.fee!, reveal_fees: d.items.map((i) => i.reveal_fee) },
+    chain: { commit_confirmations: null, reveal_confirmations: d.reveals.map(() => null), recoverable: false }, total_fees: v.costs.fees,
+  };
+}
+const inscribeHandlers: Record<string, (a: any) => unknown> = {
+  ord_inscribe_prepare: (a) => mockDraftView(mockPrepare(a.req)),
+  ord_inscribe_draft: (a) => { const d = mockDrafts.get(a.id); if (!d) throw { code: 'draft_gone', message: 'This draft expired. Prepare the inscription again.' }; return mockDraftView(d); },
+  ord_inscribe_sign: (a) => {
+    const d = mockDrafts.get(a.id);
+    if (!d) throw { code: 'draft_gone', message: 'This draft expired. Prepare the inscription again.' };
+    if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
+    d.signed = true;
+    d.commit = { ...d.commit, complete: true, next: 'extractor', signed_inputs: d.commit.inputs.length, inputs: d.commit.inputs.map((i) => ({ ...i, signed: true })) };
+    d.reveals = d.reveals.map((r) => ({ ...r, complete: true, next: 'extractor', signed_inputs: r.inputs.length, inputs: r.inputs.map((i) => ({ ...i, signed: true })), new_inscriptions: r.new_inscriptions.map((n) => ({ ...n, revealed: true })) }));
+    inscribeRecords = [mockRecordOf(d), ...inscribeRecords.filter((r) => r.id !== d.id)];
+    return mockDraftView(d);
+  },
+  ord_inscribe_discard: (a) => {
+    const r = inscribeRecords.find((x) => x.id === a.id);
+    if (r && (r.status === 'broadcast' || r.status === 'recovered')) throw { code: 'already_sent', message: 'This inscription was already broadcast; it can no longer be discarded.' };
+    mockDrafts.delete(a.id);
+    inscribeRecords = inscribeRecords.filter((x) => x.id !== a.id);
+  },
+  ord_inscribe_broadcast: (a) => {
+    const r = inscribeRecords.find((x) => x.id === a.id);
+    if (!r) throw { code: 'not_found', message: 'That inscription record was not found.' };
+    const p = mockPrivacy();
+    if (!p.can_broadcast) throw { code: 'tor_only', message: p.message };
+    if (a.delayMinutes) {
+      Object.assign(r, { status: 'scheduled', broadcast_at: Math.floor(Date.now() / 1000) + a.delayMinutes * 60 });
+    } else {
+      Object.assign(r, { status: 'broadcast', sent_at: Math.floor(Date.now() / 1000), error: null, chain: { commit_confirmations: 0, reveal_confirmations: r.signed.reveal_txids.map(() => 0), recoverable: false } });
+      mockDrafts.delete(a.id);
+    }
+    return r;
+  },
+  ord_inscribe_cancel: (a) => { const r = inscribeRecords.find((x) => x.id === a.id)!; if (r.status === 'scheduled') Object.assign(r, { status: 'signed', broadcast_at: null }); return r; },
+  ord_inscribe_records: () => inscribeRecords,
+  ord_inscribe_recover: () => ({ ...demoPsbt(null, false), warnings: [{ level: 'info', message: 'This sends the funds locked for the inscription back to your wallet. The inscription will not be created.' }] }),
+  ord_inscribe_export: () => JSON.stringify({ version: 1, records: inscribeRecords }, null, 2),
+  ord_inscribe_import: (a) => { const f = JSON.parse(a.text); const add = (f.records ?? []).filter((r: T.InscribeRecord) => !inscribeRecords.some((x) => x.id === r.id)); inscribeRecords = [...inscribeRecords, ...add]; return add.length; },
+  ord_broadcast_privacy: () => mockPrivacy(),
+  ord_messaging_key: () => { if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' }; return { key: MOCK_MESSAGING_KEY }; },
+  ord_unseal: (a) => {
+    if (!a.passphrase && locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
+    if (a.passphrase && a.passphrase !== 'correct horse battery staple') throw { code: 'unseal', message: 'wrong passphrase' };
+    const token = bytesToHex(h('u' + a.id)).slice(0, 16);
+    const body = 'Meet at the usual place at noon. Bring the paper wallet.';
+    unsealed.set(token, { type: 'text/plain;charset=utf-8', body });
+    return { content_type: 'text/plain;charset=utf-8', kind: 'text', path: `/unsealed/${token}`, size: body.length, text: body, metadata: null };
+  },
+  ord_unseal_close: () => { unsealed.clear(); },
+};
 
 const handlers: Record<string, (a: any) => unknown> = {
   app_info: () => ({ version: '0.1.0', tor_embedded: true, platform: 'linux', cpus: 8, miner_bundled: true, node_bundled: true }),
@@ -259,7 +434,7 @@ const handlers: Record<string, (a: any) => unknown> = {
     const address = addr(kind === 'legacy' ? 'legacy' : kind === 'bech32m' ? 'bech32m' : 'bech32', 'new' + Math.random());
     const isBech = address.startsWith('gb1');
     const q = new URLSearchParams();
-    if (a.amountSats) q.set('amount', String(a.amountSats / COIN));
+    if (a.amountBoosts) q.set('amount', String(a.amountBoosts / COIN));
     if (a.label) q.set('label', a.label);
     const qs = q.toString();
     return { address, uri: `globalboost:${isBech ? address.toUpperCase() : address}${qs ? '?' + qs : ''}`, kind: kind === 'legacy' ? 'Legacy (P2PKH)' : kind === 'bech32m' ? 'Taproot (P2TR)' : 'Native SegWit (P2WPKH)' };
@@ -344,7 +519,7 @@ const handlers: Record<string, (a: any) => unknown> = {
       id: c.id, number: c.number, contentType: c.contentType, contentLength: c.contentLength, kind: c.kind, contentAvailable: true,
       genesis: { txid: c.id.slice(0, 64), height: c.genesisHeight, time: c.genesisTime, fee: 4120 },
       location: { txid: c.location!.split(':')[0], vout: 0, offset: 0, satpoint: c.location! }, lost: false, address: c.address ?? null,
-      outputValue: 10_000, sat: 23_512_000_000_000 + c.number, satInfo: { rarity: 'common', name: 'bstyxqzk' }, metaprotocol: null,
+      outputValue: 10_000, boost: 23_512_000_000_000 + c.number, satInfo: { rarity: 'common', name: 'bstyxqzk' }, metaprotocol: null,
       parents: [], children: [], transferCount: 2, confirmations: 470_312 - (c.genesisHeight ?? 0), previous: null, next: null,
     };
   },
@@ -361,7 +536,8 @@ const handlers: Record<string, (a: any) => unknown> = {
     recent: Array.from({ length: 8 }, (_, i) => ({ txid: txid('m' + i + Math.floor(Date.now() / 5000)), vsize: 141 + i * 37, fee: 300 + i * 140, feeRate: 2 + (i % 3), time: Math.floor(Date.now() / 1000) - i * 7, value: (i + 1) * 12.5 * COIN, inscriptions: i === 2 ? 1 : 0 })),
     server: settings.ordinals.server_url,
   }),
-  ord_wallet_inscriptions: () => ({ inscriptions: inscriptionCards().filter((_, i) => i === 0 || i === 3), protected_now: 0, addresses_checked: 9 }),
+  ord_wallet_inscriptions: () => ({ inscriptions: [...inscriptionCards().filter((_, i) => i === 0 || i === 3), privateNoteCard()], protected_now: 0, addresses_checked: 9, server_error: null, found_locally: 1 }),
+  ...inscribeHandlers,
   ord_plan_transfer: (a) => ({
     inputs: [{ txid: utxos[5].txid, vout: utxos[5].vout, value: 10_000, kind: 'p2tr', inscribed: true }, { txid: utxos[4].txid, vout: utxos[4].vout, value: utxos[4].amount, kind: 'p2wpkh', inscribed: false }],
     outputs: [{ address: a.recipient, value: 10_000, role: 'recipient' }, { address: addr('bech32m', 'chg'), value: utxos[4].amount - Math.ceil(232 * a.feeRate), role: 'change' }],

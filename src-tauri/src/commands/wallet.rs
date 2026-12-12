@@ -38,6 +38,8 @@ pub async fn open_wallet_inner(state: &AppState, name: &str) -> AppResult<()> {
     *state.wallet.write().unwrap() = Some(name.to_string());
     *state.labels.lock().unwrap() = LabelStore::open(&state.labels_path(name));
     state.wallet_inscriptions.write().unwrap().clear();
+    // Private notes opened for the previous wallet are closed.
+    state.unsealed.lock().unwrap().clear();
     let mut s = state.settings.write().unwrap();
     if s.node.wallet != name {
         s.node.wallet = name.to_string();
@@ -107,7 +109,9 @@ pub struct WalletOverview {
     pub external_signer: bool,
     pub descriptors: bool,
     pub tx_count: u64,
+    /// Frozen or inscription-holding coins left out of `spendable`, and their value.
     pub frozen_count: usize,
+    pub frozen_value: Amount,
     pub inscription_count: usize,
 }
 
@@ -116,20 +120,32 @@ pub async fn wallet_overview(state: State<'_, AppState>) -> AppResult<WalletOver
     let w = state.wallet_rpc()?;
     let info = w.get_wallet_info().await?;
     let bal = w.get_balances().await?;
-    let frozen = w.list_lock_unspent().await.map(|v| v.len()).unwrap_or(0);
     let watch_total = bal.watchonly.as_ref().map(|b| b.trusted + b.untrusted_pending + b.immature);
     let watch_only = info.is_watch_only();
+
+    // GlobalBoost Core counts frozen (locked) coins in its balance, but never spends them.
+    // Leave frozen and inscription-holding coins out of "spendable". Only coins Core counts
+    // as trusted ("safe") are in `trusted`; an unconfirmed coin from someone else is pending.
+    let utxos = collect_utxos(&state).await.unwrap_or_default();
+    let held: Vec<_> = utxos.iter().filter(|u| u.safe && (u.frozen || !u.inscriptions.is_empty())).collect();
+    let frozen_value: Amount = held.iter().map(|u| u.amount).sum();
+
     let (spendable, pending, immature) = if watch_only {
         // Watch-only wallets (multisig, hardware) report funds under "watchonly" on some versions.
         let b = bal.watchonly.clone().unwrap_or(bal.mine.clone());
         (
-            bal.mine.trusted.max(b.trusted),
+            Amount::from_boost(bal.mine.trusted.max(b.trusted).to_boost().saturating_sub(frozen_value.to_boost())),
             bal.mine.untrusted_pending.max(b.untrusted_pending),
             bal.mine.immature.max(b.immature),
         )
     } else {
-        (bal.mine.trusted, bal.mine.untrusted_pending, bal.mine.immature)
+        (
+            Amount::from_boost(bal.mine.trusted.to_boost().saturating_sub(frozen_value.to_boost())),
+            bal.mine.untrusted_pending,
+            bal.mine.immature,
+        )
     };
+
     Ok(WalletOverview {
         name: info.walletname.clone(),
         spendable,
@@ -143,7 +159,8 @@ pub async fn wallet_overview(state: State<'_, AppState>) -> AppResult<WalletOver
         external_signer: info.external_signer,
         descriptors: info.descriptors,
         tx_count: info.txcount,
-        frozen_count: frozen,
+        frozen_count: held.len(),
+        frozen_value,
         inscription_count: state.wallet_inscriptions.read().unwrap().len(),
     })
 }
@@ -315,7 +332,7 @@ pub async fn list_transactions(
         // Core lists send amounts without the fee and reports the fee separately (negative).
         // The wallet's net change is the sum of the entries plus the fee.
         if let Some(fee) = r.fee {
-            let outputs_net = r.amount.to_sat();
+            let outputs_net = r.amount.to_boost();
             r.category = if outputs_net == 0 {
                 "self".into()
             } else if outputs_net < 0 {
@@ -325,7 +342,7 @@ pub async fn list_transactions(
             };
             r.amount = r.amount + fee;
         } else if r.category == "mixed" {
-            r.category = if r.amount.to_sat() >= 0 { "receive".into() } else { "send".into() };
+            r.category = if r.amount.to_boost() >= 0 { "receive".into() } else { "send".into() };
         }
     }
     out.sort_by_key(|t| std::cmp::Reverse(t.time));
@@ -345,7 +362,7 @@ pub async fn new_address(
     state: State<'_, AppState>,
     label: String,
     kind: String,
-    amount_sats: Option<i64>,
+    amount_boosts: Option<i64>,
 ) -> AppResult<NewAddress> {
     if !["legacy", "p2sh-segwit", "bech32", "bech32m"].contains(&kind.as_str()) {
         return Err(AppError::new("bad_type", "Unknown address type"));
@@ -356,7 +373,7 @@ pub async fn new_address(
     let parsed = Address::parse(&address, network)?;
     let uri = PaymentUri {
         address: address.clone(),
-        amount: amount_sats.filter(|a| *a > 0).map(Amount::from_sat),
+        amount: amount_boosts.filter(|a| *a > 0).map(Amount::from_boost),
         label: Some(label.trim().to_string()).filter(|l| !l.is_empty()),
         message: None,
     }

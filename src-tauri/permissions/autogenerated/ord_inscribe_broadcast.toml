@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ord-inscribe-broadcast"
+description = "Enables the ord_inscribe_broadcast command without any pre-configured scope."
+commands.allow = ["ord_inscribe_broadcast"]
+
+[[permission]]
+identifier = "deny-ord-inscribe-broadcast"
+description = "Denies the ord_inscribe_broadcast command without any pre-configured scope."
+commands.deny = ["ord_inscribe_broadcast"]

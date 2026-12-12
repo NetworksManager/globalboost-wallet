@@ -199,6 +199,9 @@ pub fn is_allowed_content_path(path: &str) -> bool {
     if let Some(id) = p.strip_prefix("/content/") {
         return valid_inscription_id(id);
     }
+    // ord's recursive endpoints. These are protocol paths that inscriptions request
+    // literally (for example `/r/sat/<number>`), so they keep ord's names even though the
+    // wallet calls the smallest unit a boost.
     const RECURSIVE: [&str; 7] = [
         "/r/blockheight",
         "/r/blockhash",
@@ -222,6 +225,8 @@ mod tests {
         assert!(is_allowed_content_path(&format!("/content/{ID}")));
         assert!(is_allowed_content_path("/r/blockheight"));
         assert!(is_allowed_content_path(&format!("/r/children/{ID}")));
+        assert!(is_allowed_content_path("/r/sat/1234567890"), "ord's recursive sat endpoint");
+        assert!(!is_allowed_content_path("/r/boost/1234567890"), "not an ord endpoint");
         assert!(!is_allowed_content_path("/api/v1/address/Yabc"));
         assert!(!is_allowed_content_path("/content/../api"));
         assert!(!is_allowed_content_path("/content/notanid"));
@@ -238,6 +243,16 @@ mod tests {
     fn onion_needs_proxy() {
         assert!(OrdpoolClient::new("http://abc.onion", None).is_err());
         assert!(OrdpoolClient::new("http://abc.onion", Some("socks5h://127.0.0.1:9150")).is_ok());
+    }
+
+    #[test]
+    fn reads_ordpools_sat_field_as_boost() {
+        let json = r#"{"id":"x","number":7,"contentType":null,"contentEncoding":null,"contentLength":null,"kind":"text",
+            "contentAvailable":true,"genesis":{"height":1,"time":2,"txid":"t","fee":0},"location":null,"lost":false,
+            "address":null,"outputValue":null,"sat":2351200000000,"satInfo":null,"metaprotocol":null}"#;
+        let d: crate::types::InscriptionDetail = serde_json::from_str(json).unwrap();
+        assert_eq!(d.boost, Some(serde_json::json!(2351200000000u64)));
+        assert!(serde_json::to_value(&d).unwrap().get("boost").is_some(), "shown to the UI as boost");
     }
 
     #[test]

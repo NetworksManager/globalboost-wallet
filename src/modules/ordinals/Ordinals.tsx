@@ -1,24 +1,28 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowRight, Gem, Images, RefreshCw, Send as SendIcon, Share2, ShieldCheck, Wallet } from 'lucide-react';
+import { Activity, ArrowRight, Gem, Images, ListChecks, PenTool, RefreshCw, Send as SendIcon, Share2, ShieldCheck, Wallet } from 'lucide-react';
 import { useApp } from '../../lib/appstate';
 import { api } from '../../lib/api';
 import { decodeAddress } from '../../lib/bsty/address';
 import { PARAMS } from '../../lib/bsty/params';
 import { dateTime, formatAmount, formatBytes, shortId, timeAgo } from '../../lib/format';
 import { useLoad } from '../../lib/useLoad';
-import type { InscriptionCard, Network, TransferPlan } from '../../lib/types';
+import { SEALED_CONTENT_TYPE, type InscriptionCard, type Network, type TransferPlan } from '../../lib/types';
 import { Button, Callout, Chunked, CopyButton, Dialog, Empty, Field, PageHead, Pill, Segmented, TabPanel, Tabs } from '../../ui';
 import { InscriptionContent } from './Viewer';
+import { CreatedTab, InscribeTab, UnsealPanel } from './Inscribe';
 
-type Tab = 'mine' | 'gallery' | 'mempool';
+type Tab = 'mine' | 'inscribe' | 'created' | 'gallery' | 'mempool';
+
+const numberLabel = (c: InscriptionCard) => (c.local ? 'New' : `#${c.number.toLocaleString()}`);
 
 function Card({ c, onOpen }: { c: InscriptionCard; onOpen: (c: InscriptionCard) => void }) {
   return (
     <button className="ins-card" onClick={() => onOpen(c)}>
-      <div className="ins-thumb"><InscriptionContent id={c.id} kind={c.kind} number={c.number} contentLength={c.contentLength} compact /></div>
+      <div className="ins-thumb"><InscriptionContent id={c.id} kind={c.kind} number={c.number} contentLength={c.contentLength} contentType={c.contentType} compact /></div>
       <div className="ins-meta">
-        <strong><span className="sr-only">Open inscription </span>#{c.number}</strong>
-        <span className="small muted">{c.contentType ?? c.kind}</span>
+        <strong><span className="sr-only">Open inscription </span>{numberLabel(c)}</strong>
+        <span className="small muted">{c.contentType === SEALED_CONTENT_TYPE ? 'Private note' : c.contentType ?? c.kind}</span>
+        {c.local && <span className="small faint">Not on the Ordinals server yet</span>}
         {c.genesisTime && <span className="small faint">{timeAgo(c.genesisTime)}</span>}
       </div>
     </button>
@@ -44,7 +48,7 @@ function SendInscription({ card, onClose }: { card: InscriptionCard; onClose: ()
   }
   return (
     <Dialog
-      title={`Send inscription #${card.number}`}
+      title={`Send inscription ${numberLabel(card)}`}
       onClose={onClose}
       wide
       footer={
@@ -65,24 +69,29 @@ function SendInscription({ card, onClose }: { card: InscriptionCard; onClose: ()
       }
     >
       <div className="grid grid-2">
-        <div className="ins-thumb" style={{ borderRadius: 12, border: '1px solid var(--border)', maxHeight: 280 }}><InscriptionContent id={card.id} kind={card.kind} number={card.number} compact /></div>
+        <div className="ins-thumb" style={{ borderRadius: 12, border: '1px solid var(--border)', maxHeight: 280 }}><InscriptionContent id={card.id} kind={card.kind} number={card.number} contentType={card.contentType} compact /></div>
         <div className="stack">
           <Field label="Recipient address" htmlFor="ins-to" error={addrErr} hint="Use the recipient's Ordinals (Taproot, gb1p...) address.">
             <input id="ins-to" className="input mono" value={to} onChange={(e) => { setTo(e.target.value); setPlan(null); }} />
           </Field>
           {notTaproot && <Callout kind="caution"><p>This is not a Taproot address. Make sure the recipient's wallet understands inscriptions, or it may spend it by accident.</p></Callout>}
           <Field label="Fee rate" htmlFor="ins-fee">
-            <div className="input-group" style={{ maxWidth: '14rem' }}><input id="ins-fee" className="input num" value={rate} onChange={(e) => { setRate(e.target.value); setPlan(null); }} /><span className="input-suffix">sat/vB</span></div>
+            <div className="input-group" style={{ maxWidth: '14rem' }}><input id="ins-fee" className="input num" value={rate} onChange={(e) => { setRate(e.target.value); setPlan(null); }} /><span className="input-suffix">boost/vB</span></div>
           </Field>
         </div>
       </div>
+      {plan && (plan.also_moves ?? []).length > 0 && (
+        <Callout kind="caution" title="Other inscriptions travel along">
+          <p>This coin also holds {plan.also_moves!.length} other inscription{plan.also_moves!.length === 1 ? '' : 's'} ({plan.also_moves!.map((i) => shortId(i, 6)).join(', ')}). They go to the same recipient. Several inscriptions on one boost cannot be separated.</p>
+        </Callout>
+      )}
       {plan && (
         <section aria-label="Transfer plan">
           <h3>How the inscription moves</h3>
           <ol>
             {plan.outputs.map((o, i) => (
               <li key={i} style={{ marginBottom: '0.5rem' }}>
-                <strong>{o.role === 'recipient' ? 'Recipient receives the inscription' : o.role === 'padding' ? 'Sats before the inscription come back to you' : 'Change back to you'}</strong>: {formatAmount(o.value, 'BSTY')}
+                <strong>{o.role === 'recipient' ? 'Recipient receives the inscription' : o.role === 'padding' ? 'Boosts before the inscription come back to you' : 'Change back to you'}</strong>: {formatAmount(o.value, 'BSTY')}
                 {o.role === 'recipient' && <div className="small"><Chunked value={o.address} /></div>}
               </li>
             ))}
@@ -97,13 +106,14 @@ function SendInscription({ card, onClose }: { card: InscriptionCard; onClose: ()
 
 function Detail({ card, mine, onClose }: { card: InscriptionCard; mine: boolean; onClose: () => void }) {
   const { settings } = useApp();
-  const d = useLoad(() => api.ordInscription(card.id), [card.id]);
-  const t = useLoad(() => api.ordTransfers(card.id), [card.id]);
+  const d = useLoad(() => (card.local ? Promise.resolve(null) : api.ordInscription(card.id)), [card.id]);
+  const t = useLoad(() => (card.local ? Promise.resolve([]) : api.ordTransfers(card.id)), [card.id]);
+  const sealed = card.contentType === SEALED_CONTENT_TYPE;
   const [sending, setSending] = useState(false);
   const link = `${settings?.ordinals.server_url ?? 'https://ordpool.globalboost.ai'}/inscription/${card.id}`;
   if (sending) return <SendInscription card={card} onClose={onClose} />;
   return (
-    <Dialog title={`Inscription #${card.number.toLocaleString()}`} onClose={onClose} wide footer={
+    <Dialog title={card.local ? 'New inscription' : `Inscription #${card.number.toLocaleString()}`} onClose={onClose} wide footer={
       <>
         <CopyButton text={link} label="Copy link" />
         {mine && <Button variant="primary" icon={<SendIcon aria-hidden="true" />} onClick={() => setSending(true)}>Send</Button>}
@@ -111,24 +121,31 @@ function Detail({ card, mine, onClose }: { card: InscriptionCard; mine: boolean;
     }>
       <div className="grid grid-2">
         <div>
-          <div style={{ border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden', background: 'var(--code-bg)', minHeight: 240, display: 'grid', placeItems: 'center' }}>
-            <InscriptionContent id={card.id} kind={card.kind} number={card.number} contentLength={card.contentLength} />
-          </div>
+          {sealed ? <UnsealPanel id={card.id} /> : (
+            <div style={{ border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden', background: 'var(--code-bg)', minHeight: 240, display: 'grid', placeItems: 'center' }}>
+              <InscriptionContent id={card.id} kind={card.kind} number={card.number} contentLength={card.contentLength} contentType={card.contentType} />
+            </div>
+          )}
           <p className="small muted" style={{ marginTop: '0.5rem' }}><ShieldCheck size={16} aria-hidden="true" /> Shown in a sealed viewer: content cannot reach the internet or your wallet.</p>
         </div>
         <dl className="kv">
-          <dt>Type</dt><dd>{card.contentType} ({formatBytes(card.contentLength)})</dd>
-          <dt>Owner</dt><dd>{d.data?.address ? <Chunked value={d.data.address} /> : '...'}{mine && <> <Pill kind="ok">You</Pill></>}</dd>
-          <dt>Sat point</dt><dd className="mono small">{d.data?.location?.satpoint ?? card.location ?? 'lost'}</dd>
-          <dt>Sat</dt><dd>{d.data?.sat != null ? String(d.data.sat) : '...'}{d.data?.satInfo?.rarity ? ` (${String(d.data.satInfo.rarity)})` : ''}</dd>
-          <dt>Created</dt><dd>{card.genesisTime ? dateTime(card.genesisTime) : '...'}, block {card.genesisHeight?.toLocaleString()}</dd>
+          <dt>Type</dt><dd>{sealed ? 'Private note (encrypted)' : card.contentType} ({formatBytes(card.contentLength)})</dd>
+          <dt>Owner</dt><dd>{d.data?.address ?? card.address ? <Chunked value={(d.data?.address ?? card.address)!} /> : '...'}{mine && <> <Pill kind="ok">You</Pill></>}</dd>
+          <dt>Boost point</dt><dd className="mono small">{d.data?.location?.satpoint ?? card.location ?? 'lost'}</dd>
+          {!card.local && <><dt>Boost</dt><dd>{d.data?.boost != null ? String(d.data.boost) : '...'}{d.data?.satInfo?.rarity ? ` (${String(d.data.satInfo.rarity)})` : ''}</dd></>}
+          <dt>Created</dt><dd>{card.genesisTime ? dateTime(card.genesisTime) : '...'}{card.genesisHeight ? `, block ${card.genesisHeight.toLocaleString()}` : ', waiting to be mined'}</dd>
           <dt>Postage</dt><dd>{card.outputValue != null ? formatAmount(card.outputValue, 'BSTY') : ''}</dd>
-          <dt>Transfers</dt><dd>{d.data?.transferCount ?? '...'}</dd>
+          {d.data?.metaprotocol && <><dt>Metaprotocol</dt><dd className="mono">{d.data.metaprotocol}</dd></>}
+          {(d.data?.parents ?? []).length > 0 && <><dt>Parent</dt><dd>{d.data!.parents.map((p) => <div key={p.id}>{p.number != null ? `#${p.number.toLocaleString()} ` : ''}<span className="mono small">{shortId(p.id, 8)}</span></div>)}</dd></>}
+          {(d.data?.children ?? []).length > 0 && <><dt>Children</dt><dd>{d.data!.children.length}: {d.data!.children.slice(0, 6).map((p) => (p.number != null ? `#${p.number.toLocaleString()}` : shortId(p.id, 6))).join(', ')}{d.data!.children.length > 6 ? ', ...' : ''}</dd></>}
+          {d.data?.delegate && <><dt>Shows content of</dt><dd className="mono small">{shortId(d.data.delegate, 8)}</dd></>}
+          {!card.local && <><dt>Transfers</dt><dd>{d.data?.transferCount ?? '...'}</dd></>}
           <dt>Id</dt><dd className="mono small" style={{ wordBreak: 'break-all' }}>{card.id}</dd>
         </dl>
       </div>
-      <h3>History</h3>
-      {t.data ? (
+      {card.local && <Callout kind="info"><p>This wallet found this inscription in its own transactions. The Ordinals server will show its number, history and relatives once it has indexed the block.</p></Callout>}
+      {!card.local && <h3>History</h3>}
+      {card.local ? null : t.data ? (
         <ol>
           {t.data.map((x) => (
             <li key={x.txid + x.kind}>
@@ -168,8 +185,8 @@ function Mempool() {
       </div>
       <div className="grid grid-3">
         <div className="card stat"><span className="stat-label">Waiting transactions</span><span className="stat-value">{s.count.toLocaleString()}</span></div>
-        <div className="card stat"><span className="stat-label">Next-block fee</span><span className="stat-value">{s.recommended.fastestFee} sat/vB</span></div>
-        <div className="card stat"><span className="stat-label">Economy fee</span><span className="stat-value">{s.recommended.economyFee} sat/vB</span></div>
+        <div className="card stat"><span className="stat-label">Next-block fee</span><span className="stat-value">{s.recommended.fastestFee} boost/vB</span></div>
+        <div className="card stat"><span className="stat-label">Economy fee</span><span className="stat-value">{s.recommended.economyFee} boost/vB</span></div>
       </div>
       <section aria-labelledby="pb-h">
         <h3 id="pb-h">Next blocks (projected)</h3>
@@ -177,9 +194,9 @@ function Mempool() {
           {s.projectedBlocks.map((b) => (
             <div key={b.index} className="block projected">
               <div className="small muted">Block +{b.index + 1}</div>
-              <div className="block-fee">~{b.medianFee.toFixed(1)} sat/vB</div>
+              <div className="block-fee">~{b.medianFee.toFixed(1)} boost/vB</div>
               <div className="small">{b.txCount} transactions</div>
-              <div className="small muted">{b.feeRange[0]} to {b.feeRange[b.feeRange.length - 1]} sat/vB</div>
+              <div className="small muted">{b.feeRange[0]} to {b.feeRange[b.feeRange.length - 1]} boost/vB</div>
             </div>
           ))}
         </div>
@@ -193,7 +210,7 @@ function Mempool() {
               {m.data.recent.map((t) => (
                 <tr key={t.txid}>
                   <td className="mono small">{shortId(t.txid, 10)}</td>
-                  <td className="num">{t.feeRate.toFixed(1)} sat/vB</td>
+                  <td className="num">{t.feeRate.toFixed(1)} boost/vB</td>
                   <td className="num">{t.vsize} vB</td>
                   <td>{t.inscriptions > 0 ? <Pill kind="info" icon={<Gem aria-hidden="true" />}>{t.inscriptions}</Pill> : <span className="faint">None</span>}</td>
                   <td className="amount">{formatAmount(t.value, unit)}</td>
@@ -230,13 +247,15 @@ export function Ordinals() {
 
   return (
     <>
-      <PageHead title="Ordinals" intro="GlobalBoost inscriptions: images, text and more written into individual sats. View them safely, see who owns them, and send yours." helpTopic="ordinals" onHelp={(t) => navigate('help', { helpTopic: t })} />
+      <PageHead title="Ordinals" intro="GlobalBoost inscriptions: images, text and more written into individual boosts. Create your own, publicly or as private notes, view them safely, and send them." helpTopic="ordinals" onHelp={(t) => navigate('help', { helpTopic: t })} />
       <Tabs<Tab>
         label="Ordinals sections"
         value={tab}
         onChange={setTab}
         tabs={[
           { id: 'mine', label: 'My inscriptions', icon: <Wallet aria-hidden="true" /> },
+          { id: 'inscribe', label: 'Inscribe', icon: <PenTool aria-hidden="true" /> },
+          { id: 'created', label: 'Created by me', icon: <ListChecks aria-hidden="true" /> },
           { id: 'gallery', label: 'Gallery', icon: <Images aria-hidden="true" /> },
           { id: 'mempool', label: 'Live mempool', icon: <Activity aria-hidden="true" /> },
         ]}
@@ -248,13 +267,18 @@ export function Ordinals() {
           {mine.loading && !mine.data && wallet && <div className="skeleton" style={{ height: '12rem' }} />}
           {mine.data && (
             <>
+              {mine.data.server_error && (
+                <Callout kind="caution" title="The Ordinals server could not be asked">
+                  <p>{mine.data.server_error} Inscriptions this wallet found in its own transactions are still listed and protected; inscriptions sent to you later appear once the server can be reached.</p>
+                </Callout>
+              )}
               <div className="row" style={{ marginBottom: '1rem' }}>
-                <span className="muted">Checked {mine.data.addresses_checked} addresses with coins. {settings?.ordinals.protect_inscriptions ? 'Coins holding inscriptions are frozen automatically.' : ''}</span>
+                <span className="muted">{mine.data.server_error ? '' : `Checked ${mine.data.addresses_checked} addresses with coins. `}{mine.data.found_locally ? `${mine.data.found_locally} found by the wallet itself. ` : ''}{settings?.ordinals.protect_inscriptions ? 'Coins holding inscriptions are frozen automatically.' : ''}</span>
                 <span className="spacer" />
                 <Button size="sm" icon={<RefreshCw aria-hidden="true" />} onClick={() => mine.reload()}>Check again</Button>
               </div>
               {mine.data.inscriptions.length === 0 ? (
-                <Empty icon={<Gem size={32} />} title="No inscriptions in this wallet">Receive inscriptions on a Taproot (gb1p) address from the Receive screen.</Empty>
+                <Empty icon={<Gem size={32} />} title="No inscriptions in this wallet">Create one on the Inscribe tab, or receive inscriptions on a Taproot (gb1p) address from the Receive screen.</Empty>
               ) : (
                 <div className="gallery">{mine.data.inscriptions.map((c) => <Card key={c.id} c={c} onOpen={(x) => setOpen({ c: x, mine: true })} />)}</div>
               )}
@@ -284,6 +308,16 @@ export function Ordinals() {
               </div>
             </>
           )}
+        </TabPanel>
+      )}
+      {tab === 'inscribe' && (
+        <TabPanel id="inscribe">
+          {!wallet ? <Callout kind="info"><p>Open a wallet to inscribe.</p></Callout> : <InscribeTab mine={mine.data?.inscriptions ?? []} onDone={() => { mine.reload(); setTab('created'); }} />}
+        </TabPanel>
+      )}
+      {tab === 'created' && (
+        <TabPanel id="created">
+          {!wallet ? <Callout kind="info"><p>Open a wallet to see what it created.</p></Callout> : <CreatedTab />}
         </TabPanel>
       )}
       {tab === 'mempool' && <TabPanel id="mempool"><Mempool /></TabPanel>}

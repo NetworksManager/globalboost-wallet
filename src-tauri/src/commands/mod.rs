@@ -5,6 +5,7 @@
 pub mod ai;
 pub mod app;
 pub mod boostr;
+pub mod inscribe;
 pub mod labels;
 pub mod miner;
 pub mod multisig;

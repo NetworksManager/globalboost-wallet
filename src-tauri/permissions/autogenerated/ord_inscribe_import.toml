@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ord-inscribe-import"
+description = "Enables the ord_inscribe_import command without any pre-configured scope."
+commands.allow = ["ord_inscribe_import"]
+
+[[permission]]
+identifier = "deny-ord-inscribe-import"
+description = "Denies the ord_inscribe_import command without any pre-configured scope."
+commands.deny = ["ord_inscribe_import"]

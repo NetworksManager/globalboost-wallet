@@ -58,7 +58,7 @@ Spacing uses a 4 px base (`--space-1` to `--space-7`), radius 12 px for cards an
 | `Field` | Label, control, hint, error, success message | Errors use `role="alert"` and an icon; hint/error ids for `aria-describedby` |
 | `Callout` | Info, success, caution, danger boxes with icon and title | Optional `role="alert"`/`status` |
 | `Pill` | Compact status (node, Tor, signatures) | Text plus icon, optional tooltip |
-| `Amount` | Formats sats as BSTY or sats with tabular numbers | Uses a real minus sign |
+| `Amount` | Formats boosts as BSTY or boosts with tabular numbers | Uses a real minus sign |
 | `Chunked` | Addresses and ids in groups of 4 with alternating shade | Screen readers get the whole string once |
 | `CopyButton` | Copy with "Copied" confirmation | Live region announces the change |
 | `QrCode` | QR image with white quiet zone | Meaningful `alt` text |
@@ -68,6 +68,7 @@ Spacing uses a 4 px base (`--space-1` to `--space-7`), radius 12 px for cards an
 | `Dialog` | Modal dialogs | Focus trap, Escape to close, focus returns, `aria-modal` |
 | `PageHead` | Page title, intro and Guide button | Title receives focus on navigation so it is announced |
 | `Empty` | Friendly empty states with the next action | |
+| `PsbtDetails` | What a transaction does: summary, warnings, inscriptions it creates, where existing inscriptions go, inputs and outputs. Shared by the transaction editor and the Inscribe review | Headings at level 2 or 3 and an id prefix, so several can sit on one page without duplicate ids |
 
 ## Screens
 
@@ -77,22 +78,22 @@ Spacing uses a 4 px base (`--space-1` to `--space-7`), radius 12 px for cards an
 * Skip link, toasts in a polite live region (errors stay until dismissed), unlock dialog on demand.
 
 ### Overview
-Spendable balance in large type, pending and maturing amounts, Send/Receive buttons, connection card with sync progress, recent activity list, and a **safety checklist** (password, Tor, own node, inscription protection, recent backup) with one-click fixes.
+Spendable balance in large type (frozen and inscription-holding coins left out, with a note stating their value in boosts and BSTY), pending and maturing amounts, Send/Receive buttons, connection card with sync progress, recent activity list, and a **safety checklist** (password, Tor, own node, inscription protection, recent backup) with one-click fixes.
 
 ### Send
-Recipient cards (address with live validation and grouped echo, amount with unit, label, send-everything), "Add another recipient", fee speed (slow/normal/fast with sat/vB, custom), coin control table (inscribed and frozen coins disabled with reasons, running total and shortfall warning), Review button. Pasting a `globalboost:` link fills amount and label.
+Recipient cards (address with live validation and grouped echo, amount with unit, label, send-everything), "Add another recipient", fee speed (slow/normal/fast with boost/vB, custom), coin control table (inscribed and frozen coins disabled with reasons, running total and shortfall warning), Review button. Pasting a `globalboost:` link fills amount and label.
 
 ### Receive
 Address type as large choice cards with plain explanations, label and requested amount, QR of the payment link, grouped address, copy buttons, reminder to read the address aloud, hardware wallet note.
 
 ### Coins
-Filter (all, spendable, frozen, with inscriptions), selection toolbar (Freeze, Unfreeze, Spend selected), table with label, outpoint, type, status (inscriptions, frozen, confirmations), amount and edit button.
+Filter (all, spendable, frozen, with inscriptions), selection toolbar (Freeze, Unfreeze, Spend selected), table with label, outpoint, type, status (inscriptions, frozen, confirmations), amount and edit button. The list shows at once; the coins' inscriptions are looked up in the background (once per visit) and the list refreshes when they arrive.
 
 ### History
 Search box, label import/export (BIP-329), table with date, type icon and words, label and short txid, status, signed amount, edit label, "Speed up" for unconfirmed replaceable sends.
 
 ### Transaction editor
-Loader (paste or open `.psbt`), Summary (sending, fee and rate, recipients, RBF), warnings as callouts, "Where inscriptions go", inputs and outputs columns (recipient outputs outlined in accent), actions (Sign, Broadcast, Save PSBT file, Show as QR, Copy, Combine signatures, Add wallet details), raw PSBT in advanced mode, confirmation dialog listing every recipient before broadcast.
+Loader (paste or open `.psbt`), Summary (sending, fee and rate, recipients, RBF), warnings as callouts, "Inscriptions this creates" (any PSBT with an envelope, signed or not), "Where inscriptions go", inputs and outputs columns (recipient outputs outlined in accent), actions (Sign, Broadcast, Save PSBT file, Show as QR, Copy, Combine signatures, Add wallet details), raw PSBT in advanced mode, confirmation dialog listing every recipient before broadcast.
 
 ### Multisig
 Four-step wizard with a visible step list: Policy (name, N, M, address type, warnings for 1-of-N and N-of-N), Cosigners (name, fingerprint, path, xpub per key), Check (first five addresses, save set-up file and descriptors), Create (optional rescan).
@@ -101,7 +102,11 @@ Four-step wizard with a visible step list: Policy (name, N, M, address type, war
 Wallet list with Open; protect section (back up, encrypt); create wallet with type cards (standard, hardware, watch-only); import a paper wallet key.
 
 ### Ordinals
-Tabs: My inscriptions (gallery, re-check, auto-freeze notice), Gallery (type filter, paging), Live mempool (counts, recommended fees, projected blocks, latest transactions, 10 s auto-refresh toggle). Detail dialog with sealed viewer, ownership, satpoint, sat, history, copy link, Send. Send dialog shows the transfer plan in words before building the PSBT.
+Tabs: My inscriptions (gallery, re-check, auto-freeze notice, notice when the Ordinals server cannot be reached, "New" for inscriptions the wallet found itself), Inscribe, Created by me, Gallery (type filter, paging), Live mempool (counts, recommended fees, projected blocks, latest transactions, 10 s auto-refresh toggle). Detail dialog with sealed viewer (or the private-note panel: open with the wallet's messaging key or a passphrase), ownership, boost point, boost, metaprotocol, parent, children, delegate, history, copy link, Send. Send dialog shows the transfer plan in words before building the PSBT.
+
+**Inscribe** (`Inscribe.tsx`): one card per inscription (Text with format, Image or file with detected content type and preview, or Point to another as a delegate; receiver: this wallet or another address with a non-Taproot caution; Public or Private note with recipients' messaging keys, "let me read it too", passphrase and size padding; more options for metadata JSON and metaprotocol), "Add another inscription", fees and provenance (fee rate from the node's estimate, optional parent, advanced postage and reinscribing). Every field is checked before anything is sent. **Review**: each inscription with preview, type, size, receiver, reveal fee, "Anyone will be able to see" and "Only the recipients can see" lists and numbering cautions; cost; Tor broadcast status; the commit and each reveal in collapsible `PsbtDetails`; Sign, then Broadcast now or Broadcast later (10 minutes to 24 hours) behind a confirmation that the inscriptions are permanent.
+
+**Created by me**: records with status (signed, scheduled, waiting to be mined, confirmed, not sent, recovered), ids with copy buttons, fees and confirmations, Broadcast now, Cancel schedule, Recover funds (opens the transaction editor), Discard, Export and Import, and "My messaging key" (shown after unlocking, with QR and copy).
 
 ### Paper wallet
 "Offline" badge, private-key caution, tabs (single, print, bulk, brain, vanity, split, check a key). Private keys and their QR codes are hidden until "Show private key". Print preview never shows the secret; the printout does.
@@ -113,7 +118,7 @@ Tabs: My inscriptions (gallery, re-check, auto-freeze notice), Gallery (type fil
 Solo/Pool switch, thread slider, payout address or pool details, Start/Stop, status (state and code path, own and network hashrate, blocks found, expected time to a block, or pool shares, efficiency and log).
 
 ### Settings
-Tabs: Connection (node location cards, network, data folder detection, credentials, encryption warning), Privacy and Tor (mode cards, proxy, status, node Tor advice), Appearance and reading (theme, text size, interface zoom, maximum contrast, reduced motion, advanced details, unit, live preview), Ordinals (server, privacy note, protection), AI Studio (scope, preferred model, web search opt-in), Diagnostics (versions, bundled tools, log tail).
+Tabs: Connection (node location cards, network, data folder detection, credentials, encryption warning), Privacy and Tor (mode cards, proxy, status, node Tor advice), Appearance and reading (theme, text size, interface zoom, maximum contrast, reduced motion, advanced details, unit, live preview), Ordinals (server, privacy note, protection, only broadcast inscriptions over Tor, default postage), AI Studio (scope, preferred model, web search opt-in), Diagnostics (versions, bundled tools, log tail).
 
 ### Help
 Searchable list of guides with a reading pane: getting started, connecting a node, Tor, coin control, receiving, reviewing and broadcasting, multisig, hardware wallets, Ordinals, paper wallets, AI Studio, mining, reading comfort and keyboard, backups and security.

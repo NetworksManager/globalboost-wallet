@@ -81,7 +81,7 @@ pub struct AppearanceSettings {
     pub reduce_motion: bool,
     /// Show advanced controls (raw PSBT, descriptors, script types) by default.
     pub advanced_mode: bool,
-    /// Units for amounts: "BSTY" or "sats".
+    /// Units for amounts: "BSTY" or "boosts".
     pub unit: String,
 }
 
@@ -106,6 +106,11 @@ pub struct OrdinalsSettings {
     pub server_url: String,
     /// Freeze UTXOs that hold inscriptions so normal sends never spend them.
     pub protect_inscriptions: bool,
+    /// Refuse to broadcast inscription transactions unless the node reaches its peers
+    /// only through Tor (so the network cannot link them to this computer's IP address).
+    pub broadcast_tor_only: bool,
+    /// Boosts sent along with each new inscription.
+    pub default_postage: u64,
 }
 
 impl Default for OrdinalsSettings {
@@ -114,6 +119,8 @@ impl Default for OrdinalsSettings {
             enabled: true,
             server_url: bsty_ordinals::client::DEFAULT_ORDPOOL_URL.into(),
             protect_inscriptions: true,
+            broadcast_tor_only: false,
+            default_postage: bsty_ordinals::transfer::DEFAULT_POSTAGE,
         }
     }
 }
@@ -228,10 +235,16 @@ impl Settings {
         if a.theme != "light" {
             a.theme = "dark".into();
         }
-        if a.unit != "sats" {
+        // "sats" was the name before the smallest unit became a boost; keep that choice.
+        if a.unit == "sats" {
+            a.unit = "boosts".into();
+        }
+        if a.unit != "boosts" {
             a.unit = "BSTY".into();
         }
         self.miner.cpu_priority = self.miner.cpu_priority.min(5);
+        self.ordinals.default_postage =
+            self.ordinals.default_postage.clamp(bsty_ordinals::transfer::DUST_LIMIT, 1_000_000);
         if self.node.prune_mib > 0 {
             self.node.prune_mib = self.node.prune_mib.max(bsty_node::MIN_PRUNE_MIB);
         }
@@ -275,6 +288,14 @@ mod tests {
         assert_eq!(s.appearance.font_scale, 2.0);
         assert_eq!(s.appearance.theme, "dark");
         assert_eq!(s.node.network, Network::Mainnet);
+    }
+
+    #[test]
+    fn a_saved_sats_unit_becomes_boosts() {
+        let s: Settings = serde_json::from_str(r#"{"appearance":{"unit":"sats"}}"#).unwrap();
+        assert_eq!(s.clamp().appearance.unit, "boosts");
+        let s: Settings = serde_json::from_str(r#"{"appearance":{"unit":"boosts"}}"#).unwrap();
+        assert_eq!(s.clamp().appearance.unit, "boosts");
     }
 
     #[test]

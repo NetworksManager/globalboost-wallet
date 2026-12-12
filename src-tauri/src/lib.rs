@@ -2,6 +2,9 @@
 
 mod commands;
 mod error;
+#[cfg(test)]
+mod inscribe_regtest;
+mod inscriptions;
 mod labels;
 mod protocol;
 mod settings;
@@ -48,6 +51,7 @@ pub fn run() {
                 tor_dir: data_dir.join("tor"),
                 node_datadir: data_dir.join("node"),
                 log_dir: data_dir.join("logs"),
+                inscriptions_dir: data_dir.join("inscriptions"),
                 bin_dir: std::env::current_exe()?.parent().map(|p| p.to_path_buf()).unwrap_or_default(),
                 home: app.path().home_dir().ok(),
             };
@@ -73,6 +77,11 @@ pub fn run() {
                 node_reindex_next: std::sync::atomic::AtomicBool::new(false),
                 ai_jobs: Mutex::new(Default::default()),
                 wallet_inscriptions: RwLock::new(Vec::new()),
+                inscribe_drafts: Mutex::new(Default::default()),
+                inscribe_jobs: Mutex::new(Default::default()),
+                records_lock: Mutex::new(()),
+                unsealed: Mutex::new(Default::default()),
+                genesis_cache: Mutex::new(Default::default()),
             };
             app.manage(state);
             Ok(())
@@ -153,6 +162,20 @@ pub fn run() {
             commands::ordinals::ord_wallet_inscriptions,
             commands::ordinals::ord_plan_transfer,
             commands::ordinals::ord_build_transfer,
+            commands::inscribe::ord_inscribe_prepare,
+            commands::inscribe::ord_inscribe_draft,
+            commands::inscribe::ord_inscribe_sign,
+            commands::inscribe::ord_inscribe_discard,
+            commands::inscribe::ord_inscribe_broadcast,
+            commands::inscribe::ord_inscribe_cancel,
+            commands::inscribe::ord_inscribe_records,
+            commands::inscribe::ord_inscribe_recover,
+            commands::inscribe::ord_inscribe_export,
+            commands::inscribe::ord_inscribe_import,
+            commands::inscribe::ord_broadcast_privacy,
+            commands::inscribe::ord_messaging_key,
+            commands::inscribe::ord_unseal,
+            commands::inscribe::ord_unseal_close,
             commands::ai::ai_discover,
             commands::ai::ai_models,
             commands::ai::ai_chat,

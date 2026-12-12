@@ -41,4 +41,10 @@ tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url.workspace = true
 base64.workspace = true
+hex.workspace = true
+ciborium.workspace = true
 open = "5"
+
+[dev-dependencies]
+# Mock runtime for the regtest test of the inscribe commands (src/inscribe_regtest.rs).
+tauri = { version = "2", features = ["test"] }

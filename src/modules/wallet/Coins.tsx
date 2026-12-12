@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Gem, Pencil, Snowflake, Sun, ArrowUpRight } from 'lucide-react';
 import { useApp } from '../../lib/appstate';
 import { api } from '../../lib/api';
@@ -33,6 +33,15 @@ function LabelDialog({ utxo, onClose, onSaved }: { utxo: Utxo; onClose: () => vo
 export function CoinsView() {
   const { wallet, unit, navigate, toast, refreshWallet, dataVersion, bumpData } = useApp();
   const { data, loading, error, reload } = useLoad(() => (wallet ? api.listUtxos() : Promise.resolve([] as Utxo[])), [wallet?.name, dataVersion]);
+  // Coins only know their inscriptions once the wallet has looked them up (the Ordinals
+  // screen may not have been opened yet). Look them up in the background once per visit,
+  // so the list shows at once even when the Ordinals server is slow (Tor), then refresh it.
+  useEffect(() => {
+    if (!wallet) return;
+    let live = true;
+    api.ordWalletInscriptions().then(() => { if (live) reload(); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [wallet?.name]);
   const [filter, setFilter] = useState<'all' | 'spendable' | 'frozen' | 'inscribed'>('all');
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<Utxo | null>(null);
@@ -136,7 +145,7 @@ export function CoinsView() {
                     {u.frozen && <div><Snowflake size={15} aria-hidden="true" /> Frozen</div>}
                     {u.confirmations === 0 ? <div style={{ color: 'var(--warning)' }}>Unconfirmed</div> : <div className="muted">{u.confirmations.toLocaleString()} confirmations</div>}
                   </td>
-                  <td className="amount"><Amount sats={u.amount} unit={unit} /></td>
+                  <td className="amount"><Amount boosts={u.amount} unit={unit} /></td>
                   <td><Button size="sm" variant="ghost" icon={<Pencil aria-hidden="true" />} aria-label={`Edit label of coin ${shortId(u.outpoint)}`} onClick={() => setEditing(u)} /></td>
                 </tr>
               ))}
@@ -147,7 +156,7 @@ export function CoinsView() {
       )}
       <p className="row" aria-live="polite" style={{ marginTop: '1rem' }}>
         <strong>{sel.size} selected</strong>
-        {sel.size > 0 && <span>Total: <Amount sats={selTotal} unit={unit} /></span>}
+        {sel.size > 0 && <span>Total: <Amount boosts={selTotal} unit={unit} /></span>}
       </p>
       {editing && <LabelDialog utxo={editing} onClose={() => setEditing(null)} onSaved={() => { reload(); toast('success', 'Label saved.'); }} />}
     </>

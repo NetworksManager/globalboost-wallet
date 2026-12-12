@@ -103,7 +103,7 @@ pub async fn miner_status(state: State<'_, AppState>) -> AppResult<MinerStatus> 
             st.network_hashrate = Some(info.networkhashps);
             st.difficulty = Some(info.difficulty);
             st.height = Some(info.blocks);
-            let reward = params.block_subsidy(info.blocks + 1).to_sat() as f64 / 100_000_000.0;
+            let reward = params.block_subsidy(info.blocks + 1).to_boost() as f64 / 100_000_000.0;
             st.block_reward = Some(reward);
             if let Some(im) = &info.internalminer {
                 if im.hashespersec > 0.0 && info.networkhashps > 0.0 {

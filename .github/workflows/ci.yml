@@ -178,12 +178,22 @@ jobs:
         run: |
           core-bin/globalboostd --version | head -1
           mkdir -p "$DATADIR"
-          core-bin/globalboostd -regtest -datadir="$DATADIR" -fallbackfee=0.0001 -daemon
+          core-bin/globalboostd -regtest -datadir="$DATADIR" -fallbackfee=0.0001 -txindex=1 -daemon
           core-bin/globalboost-cli -regtest -datadir="$DATADIR" -rpcwait -rpcwaittimeout=60 getblockchaininfo > /dev/null
       - name: Create, mine, coin control, sign, broadcast, freeze, multisig
         env:
           GBW_REGTEST_DATADIR: ${{ env.DATADIR }}
         run: cargo test -p bsty-rpc --test regtest --locked -- --nocapture
+      - name: Inscribing (commit/reveal, parents, delegates, recovery by key path, private notes, reinscription)
+        env:
+          GBW_REGTEST_DATADIR: ${{ env.DATADIR }}
+        run: cargo test -p bsty-ordinals --test regtest --locked -- --nocapture
+      # The app's own Inscribe commands, called through Tauri's mock runtime.
+      - uses: ./.github/actions/linux-deps
+      - name: Inscribe commands (prepare, sign, Tor-only, schedule, broadcast, find without Ordpool, recover)
+        env:
+          GBW_REGTEST_DATADIR: ${{ env.DATADIR }}
+        run: cargo test -p globalboost-wallet --no-default-features --locked inscribe_regtest -- --nocapture
       - name: Built-in node manager (start, take over, mine, stop, notice exits)
         env:
           GBW_GLOBALBOOSTD: ${{ github.workspace }}/core-bin/globalboostd

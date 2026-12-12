@@ -107,12 +107,12 @@ impl ChainParams {
         const COIN: i64 = 100_000_000;
         let halvings = height / self.halving_interval as u64;
         if halvings >= 64 {
-            return crate::Amount::from_sat(0);
+            return crate::Amount::from_boost(0);
         }
         if height < EARLY_REWARD_HEIGHT {
-            return crate::Amount::from_sat(347 * COIN);
+            return crate::Amount::from_boost(347 * COIN);
         }
-        crate::Amount::from_sat((50 * COIN) >> halvings)
+        crate::Amount::from_boost((50 * COIN) >> halvings)
     }
 
     pub fn blocks_per_day(&self) -> f64 {
@@ -236,17 +236,17 @@ mod tests {
     fn block_subsidy_matches_core() {
         let m = Network::Mainnet.params();
         // 347 BSTY before height 17,291 on every network.
-        assert_eq!(m.block_subsidy(1).to_sat(), 347 * 100_000_000);
-        assert_eq!(m.block_subsidy(17_290).to_sat(), 347 * 100_000_000);
-        assert_eq!(m.block_subsidy(17_291).to_sat(), 50 * 100_000_000);
+        assert_eq!(m.block_subsidy(1).to_boost(), 347 * 100_000_000);
+        assert_eq!(m.block_subsidy(17_290).to_boost(), 347 * 100_000_000);
+        assert_eq!(m.block_subsidy(17_291).to_boost(), 50 * 100_000_000);
         // Halvings count from height 0 every 240,000 blocks.
-        assert_eq!(m.block_subsidy(239_999).to_sat(), 50 * 100_000_000);
-        assert_eq!(m.block_subsidy(240_000).to_sat(), 25 * 100_000_000);
-        assert_eq!(m.block_subsidy(470_312).to_sat(), 25 * 100_000_000);
-        assert_eq!(m.block_subsidy(480_000).to_sat(), 1_250_000_000);
-        assert_eq!(m.block_subsidy(240_000 * 64).to_sat(), 0);
+        assert_eq!(m.block_subsidy(239_999).to_boost(), 50 * 100_000_000);
+        assert_eq!(m.block_subsidy(240_000).to_boost(), 25 * 100_000_000);
+        assert_eq!(m.block_subsidy(470_312).to_boost(), 25 * 100_000_000);
+        assert_eq!(m.block_subsidy(480_000).to_boost(), 1_250_000_000);
+        assert_eq!(m.block_subsidy(240_000 * 64).to_boost(), 0);
         // Regtest halves every 150 blocks, but the 347 rule comes first (as in Core).
-        assert_eq!(Network::Regtest.params().block_subsidy(200).to_sat(), 347 * 100_000_000);
+        assert_eq!(Network::Regtest.params().block_subsidy(200).to_boost(), 347 * 100_000_000);
         assert_eq!(m.blocks_per_day(), 144.0);
     }
 

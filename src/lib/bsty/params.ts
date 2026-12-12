@@ -28,4 +28,4 @@ export const BITCOIN_FOR_TESTS: ChainParams = {
   network: 'mainnet', p2pkh: 0, p2sh: 5, wif: 0x80, legacyWif: [], hrp: 'bc', rpcPort: 8332, ticker: 'BTC', uriScheme: 'bitcoin',
 };
 
-export const SATS_PER_COIN = 100_000_000n;
+export const BOOSTS_PER_COIN = 100_000_000n;

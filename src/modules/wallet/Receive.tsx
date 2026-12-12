@@ -30,7 +30,7 @@ export function Receive() {
   const generate = async () => {
     setBusy(true);
     try {
-      setAddr(await api.newAddress(label, kind, amt && 'sats' in amt ? amt.sats : undefined));
+      setAddr(await api.newAddress(label, kind, amt && 'boosts' in amt ? amt.boosts : undefined));
     } catch (e) {
       toast('error', (e as { message: string }).message);
     } finally {

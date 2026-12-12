@@ -41,6 +41,13 @@ hex = "0.4"
 base64 = "0.22"
 url = "2"
 tracing = "0.1"
+# Transactions, PSBTs, Taproot and Schnorr signing for inscriptions (bsty-ordinals).
+bitcoin = { version = "0.32", default-features = false, features = ["std", "rand-std"] }
+ciborium = "0.2"
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+argon2 = "0.5"
+zeroize = "1"
 
 [profile.release]
 codegen-units = 1

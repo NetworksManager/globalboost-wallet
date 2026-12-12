@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { base64 } from '@scure/base';
 import {
-  ArrowRight, Download, FileUp, Gem, Merge, Pause, PenLine, Play, QrCode as QrIcon, Radio, RefreshCw, SkipForward, Trash2,
+  ArrowRight, Download, FileUp, Merge, Pause, PenLine, Play, QrCode as QrIcon, Radio, RefreshCw, SkipForward, Trash2,
 } from 'lucide-react';
 import { useApp, withUnlock } from '../../lib/appstate';
 import { api, isTauri, pickFile, pickSavePath, saveText } from '../../lib/api';
 import { bbqrParts } from '../../lib/bsty/bbqr';
 import { formatAmount, shortId } from '../../lib/format';
 import type { PsbtView } from '../../lib/types';
-import { Amount, Button, Callout, Chunked, CopyButton, Dialog, Field, PageHead, Pill, QrCode } from '../../ui';
+import { Button, Callout, Chunked, CopyButton, Dialog, Field, PageHead, QrCode } from '../../ui';
+import { PsbtDetails } from './PsbtDetails';
 
 function AnimatedQr({ psbt }: { psbt: string }) {
   const parts = (() => {
@@ -112,7 +113,6 @@ export function TxEditor() {
 
   const danger = view.warnings.filter((w) => w.level === 'danger');
   const recipients = view.outputs.filter((o) => !o.mine);
-  const status = view.complete ? 'Ready to broadcast' : view.signed_inputs > 0 ? `Partly signed (${view.signed_inputs} of ${view.inputs.length} inputs)` : 'Not signed yet';
 
   const broadcast = async () => {
     setBusy('broadcast');
@@ -154,78 +154,7 @@ export function TxEditor() {
         actions={<Button variant="ghost" icon={<Trash2 aria-hidden="true" />} onClick={() => { openEditor(null); setView(null); }}>Discard</Button>}
       />
 
-      <section className="card" aria-labelledby="sum-h">
-        <div className="card-head">
-          <h2 id="sum-h">Summary</h2>
-          <Pill kind={view.complete ? 'ok' : 'warn'}>{status}</Pill>
-        </div>
-        <div className="grid grid-3">
-          <div className="stat"><span className="stat-label">Sending</span><span className="stat-value">{formatAmount(view.sending_total, unit)}</span></div>
-          <div className="stat"><span className="stat-label">Network fee</span><span className="stat-value">{view.fee != null ? formatAmount(view.fee, unit) : 'unknown'}</span><span className="small muted">{view.fee_rate ? `${view.fee_rate.toFixed(2)} sat/vB, ${view.vsize} vB` : ''}</span></div>
-          <div className="stat"><span className="stat-label">Recipients</span><span className="stat-value">{recipients.length}</span><span className="small muted">{view.replaceable ? 'Fee can be raised later (RBF)' : 'Final, fee cannot be raised'}</span></div>
-        </div>
-      </section>
-
-      {view.warnings.length > 0 && (
-        <div className="stack" style={{ marginTop: '1.25rem' }} role="region" aria-label="Warnings">
-          {view.warnings.map((w, i) => (
-            <Callout key={i} kind={w.level === 'info' ? 'info' : w.level} title={w.level === 'danger' ? 'Stop and check' : w.level === 'caution' ? 'Please check' : undefined}>
-              <p>{w.message}</p>
-            </Callout>
-          ))}
-        </div>
-      )}
-
-      {view.inscription_flows.length > 0 && (
-        <section className="card" style={{ marginTop: '1.25rem' }} aria-labelledby="flow-h">
-          <h2 id="flow-h"><Gem aria-hidden="true" style={{ verticalAlign: '-4px', marginRight: 8 }} />Where inscriptions go</h2>
-          <ul>
-            {view.inscription_flows.map((f) => (
-              <li key={f.inscription_id}>
-                Inscription <span className="mono">{shortId(f.inscription_id, 6)}</span> from input #{f.from_input}{' '}
-                {f.to === 'fee' ? <strong style={{ color: 'var(--danger)' }}>is paid to the miner and lost</strong> : <>goes to output #{f.output_index} {f.to_own_wallet ? '(stays in this wallet)' : <strong>(the recipient)</strong>}</>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <div className="grid grid-2" style={{ marginTop: '1.25rem' }}>
-        <section className="card" aria-labelledby="in-h">
-          <h2 id="in-h">From: {view.inputs.length} input{view.inputs.length === 1 ? '' : 's'}</h2>
-          <ol className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-            {view.inputs.map((i, k) => (
-              <li key={i.outpoint} className="card" style={{ padding: '1rem', boxShadow: 'none' }}>
-                <div className="row">
-                  <strong>#{k} {i.label ?? (i.mine ? 'Your coin' : 'Not from this wallet')}</strong>
-                  <span className="spacer" />
-                  {i.amount != null ? <Amount sats={i.amount} unit={unit} /> : <span className="muted">value unknown</span>}
-                </div>
-                {i.address && <div className="small" style={{ marginTop: 4 }}><Chunked value={i.address} /></div>}
-                <div className="row small" style={{ marginTop: 6, gap: '0.5rem' }}>
-                  {i.signed ? <Pill kind="ok">Signed</Pill> : <Pill kind="warn">Needs signature</Pill>}
-                  {i.inscriptions.length > 0 && <Pill kind="info" icon={<Gem aria-hidden="true" />}>Inscription</Pill>}
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
-        <section className="card" aria-labelledby="out-h">
-          <h2 id="out-h">To: {view.outputs.length} output{view.outputs.length === 1 ? '' : 's'}</h2>
-          <ol className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-            {view.outputs.map((o) => (
-              <li key={o.index} className="card" style={{ padding: '1rem', boxShadow: 'none', borderColor: o.mine ? 'var(--border)' : 'var(--accent)' }}>
-                <div className="row">
-                  <strong>#{o.index} {o.change ? 'Change back to you' : o.mine ? 'To this wallet' : o.label ?? 'Recipient'}</strong>
-                  <span className="spacer" />
-                  <Amount sats={o.amount} unit={unit} />
-                </div>
-                {o.address ? <div className="addr-box" style={{ marginTop: 6, fontSize: '1rem' }}><Chunked value={o.address} /></div> : <div className="small muted">{o.script_type}</div>}
-              </li>
-            ))}
-          </ol>
-        </section>
-      </div>
+      <PsbtDetails view={view} unit={unit} />
 
       <section className="card" style={{ marginTop: '1.25rem' }} aria-labelledby="act-h">
         <h2 id="act-h">Next steps</h2>

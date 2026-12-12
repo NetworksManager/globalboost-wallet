@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ord-inscribe-export"
+description = "Enables the ord_inscribe_export command without any pre-configured scope."
+commands.allow = ["ord_inscribe_export"]
+
+[[permission]]
+identifier = "deny-ord-inscribe-export"
+description = "Denies the ord_inscribe_export command without any pre-configured scope."
+commands.deny = ["ord_inscribe_export"]

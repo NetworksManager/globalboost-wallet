@@ -1,6 +1,6 @@
-// Types shared with the Rust backend (src-tauri/src/commands). Amounts are integer satoshis.
+// Types shared with the Rust backend (src-tauri/src/commands). Amounts are integer boosts.
 
-export type Sats = number;
+export type Boosts = number;
 export type Network = 'mainnet' | 'testnet' | 'signet' | 'regtest';
 export type Backend = 'local_node' | 'remote_node' | 'bundled_node';
 export type TorMode = 'off' | 'builtin' | 'external';
@@ -41,9 +41,9 @@ export interface Settings {
     high_contrast: boolean;
     reduce_motion: boolean;
     advanced_mode: boolean;
-    unit: 'BSTY' | 'sats';
+    unit: 'BSTY' | 'boosts';
   };
-  ordinals: { enabled: boolean; server_url: string; protect_inscriptions: boolean };
+  ordinals: { enabled: boolean; server_url: string; protect_inscriptions: boolean; broadcast_tor_only: boolean; default_postage: number };
   ai: { scope: 'this_computer' | 'local_network'; default_endpoint: string; default_model: string; web_search: boolean; searxng_url: string };
   miner: { threads: number; pool_url: string; pool_user: string; pool_password: string; cpu_priority: number };
   boostr: { enabled: boolean; confirm_before_open: boolean };
@@ -100,7 +100,7 @@ export interface NodeDetails {
 export interface WalletAddress {
   address: string;
   label: string;
-  received: Sats;
+  received: Boosts;
 }
 
 export interface LocalNodeProbe {
@@ -127,10 +127,10 @@ export interface WalletList {
 
 export interface WalletOverview {
   name: string;
-  spendable: Sats;
-  pending: Sats;
-  immature: Sats;
-  watch_only_total: Sats | null;
+  spendable: Boosts;
+  pending: Boosts;
+  immature: Boosts;
+  watch_only_total: Boosts | null;
   encrypted: boolean;
   locked: boolean;
   unlocked_until: number | null;
@@ -138,7 +138,9 @@ export interface WalletOverview {
   external_signer: boolean;
   descriptors: boolean;
   tx_count: number;
+  /** Frozen or inscription-holding coins left out of `spendable`, and their value. */
   frozen_count: number;
+  frozen_value: Boosts;
   inscription_count: number;
 }
 
@@ -150,7 +152,7 @@ export interface Utxo {
   address_kind: string | null;
   address_label: string | null;
   label: string | null;
-  amount: Sats;
+  amount: Boosts;
   confirmations: number;
   frozen: boolean;
   spendable: boolean;
@@ -160,8 +162,8 @@ export interface Utxo {
 
 export interface Tx {
   txid: string;
-  amount: Sats;
-  fee: Sats | null;
+  amount: Boosts;
+  fee: Boosts | null;
   confirmations: number;
   time: number;
   height: number | null;
@@ -187,7 +189,7 @@ export interface AddressCheck {
 
 export interface PsbtInput {
   outpoint: string;
-  amount: Sats | null;
+  amount: Boosts | null;
   address: string | null;
   mine: boolean;
   signed: boolean;
@@ -199,7 +201,7 @@ export interface PsbtOutput {
   index: number;
   address: string | null;
   script_type: string;
-  amount: Sats;
+  amount: Boosts;
   mine: boolean;
   change: boolean;
   label: string | null;
@@ -218,12 +220,27 @@ export interface Warning {
   message: string;
 }
 
+/** An inscription a transaction creates, and where it lands. */
+export interface NewInscription {
+  input: number;
+  content_type: string | null;
+  size: number;
+  sealed: boolean;
+  parents: string[];
+  delegate: string | null;
+  to: 'output' | 'fee' | 'unknown';
+  output_index: number | null;
+  to_own_wallet: boolean;
+  /** Signed: the content is already in the witness. */
+  revealed: boolean;
+}
+
 export interface PsbtView {
   psbt: string;
   txid: string;
   inputs: PsbtInput[];
   outputs: PsbtOutput[];
-  fee: Sats | null;
+  fee: Boosts | null;
   vsize: number | null;
   fee_rate: number | null;
   complete: boolean;
@@ -232,8 +249,9 @@ export interface PsbtView {
   replaceable: boolean;
   locktime: number;
   inscription_flows: InscriptionFlow[];
+  new_inscriptions: NewInscription[];
   warnings: Warning[];
-  sending_total: Sats;
+  sending_total: Boosts;
 }
 
 export interface FeeEstimates {
@@ -244,7 +262,7 @@ export interface FeeEstimates {
 }
 
 export interface SendRequest {
-  recipients: { address: string; amount_sats: Sats; subtract_fee: boolean; label?: string }[];
+  recipients: { address: string; amount_boosts: Boosts; subtract_fee: boolean; label?: string }[];
   inputs: string[];
   fee_rate: number | null;
   conf_target: number | null;
@@ -359,6 +377,8 @@ export interface InscriptionCard {
   outputValue: number | null;
   address?: string | null;
   brc20?: unknown;
+  /** Found by the wallet in its own transactions; not on the Ordinals server yet (number unknown). */
+  local?: boolean;
 }
 
 export interface InscriptionDetail {
@@ -373,11 +393,12 @@ export interface InscriptionDetail {
   lost: boolean;
   address: string | null;
   outputValue: number | null;
-  sat: number | string | null;
+  boost: number | string | null;
   satInfo: { rarity?: string; name?: string; [k: string]: unknown } | null;
   metaprotocol: string | null;
   parents: { id: string; number: number | null }[];
   children: { id: string; number: number | null }[];
+  delegate?: string | null;
   transferCount: number | null;
   confirmations: number | null;
   previous: string | null;
@@ -406,6 +427,111 @@ export interface WalletInscriptions {
   inscriptions: InscriptionCard[];
   protected_now: number;
   addresses_checked: number;
+  server_error?: string | null;
+  found_locally?: number;
+}
+
+// ---- Inscribing ----
+
+export const SEALED_CONTENT_TYPE = 'application/x-bsty-sealed';
+
+export interface PrivateRequest {
+  recipients: string[];
+  include_self: boolean;
+  passphrase?: string | null;
+  pad: boolean;
+}
+
+export interface InscribeItemRequest {
+  content_type?: string | null;
+  body_base64?: string | null;
+  destination?: string | null;
+  metadata_json?: string | null;
+  metaprotocol?: string | null;
+  delegate?: string | null;
+  private?: PrivateRequest | null;
+}
+
+export interface InscribeRequest {
+  items: InscribeItemRequest[];
+  parent?: string | null;
+  reinscribe?: string | null;
+  fee_rate: number;
+  postage?: number | null;
+  inputs?: string[];
+}
+
+export interface InscribeItemMeta {
+  content_type: string | null;
+  size: number;
+  destination: string;
+  destination_mine: boolean;
+  private: boolean;
+  inner_content_type?: string | null;
+  recipients: number;
+  metaprotocol?: string | null;
+  has_metadata: boolean;
+  parent?: string | null;
+  delegate?: string | null;
+  reinscribes?: string | null;
+  inscription_id?: string | null;
+}
+
+export interface InscribeItemView extends InscribeItemMeta {
+  preview_path: string | null;
+  reveal_fee: number;
+  reveal_vsize: number;
+  public: string[];
+  hidden: string[];
+  curse_risks: string[];
+}
+
+export interface BroadcastPrivacy {
+  tor_on: boolean;
+  node_relays_privately: boolean | null;
+  tor_only: boolean;
+  can_broadcast: boolean;
+  message: string;
+}
+
+export interface InscribeDraft {
+  id: string;
+  stage: 'prepared' | 'signed';
+  commit: PsbtView;
+  reveals: PsbtView[];
+  items: InscribeItemView[];
+  costs: { commit_fee: number; reveal_fees: number; postage: number; fees: number; total_spent: number };
+  privacy: BroadcastPrivacy;
+  warnings: Warning[];
+  expires_in_secs: number;
+  inscription_ids: string[];
+}
+
+export type InscribeStatus = 'signed' | 'scheduled' | 'broadcast' | 'failed' | 'recovered';
+
+export interface InscribeRecord {
+  id: string;
+  wallet: string;
+  network: string;
+  created_at: number;
+  status: InscribeStatus;
+  broadcast_at?: number | null;
+  sent_at?: number | null;
+  error?: string | null;
+  items: InscribeItemMeta[];
+  signed: { commit_txid: string; reveal_txids: string[]; inscription_ids: string[]; parent_location?: string | null; commit_fee: number; reveal_fees: number[] };
+  chain: { commit_confirmations: number | null; reveal_confirmations: (number | null)[]; recoverable: boolean };
+  total_fees: number;
+}
+
+export interface Unsealed {
+  content_type: string;
+  kind: InscriptionKind;
+  /** Path on ordcontent:// for the sealed viewer. */
+  path: string;
+  size: number;
+  text: string | null;
+  metadata: unknown;
 }
 
 export interface MempoolView {
@@ -428,6 +554,8 @@ export interface TransferPlan {
   fee: number;
   vsize: number;
   recipient_index: number;
+  /** Other inscriptions on the same coin; they go to the recipient too. */
+  also_moves?: string[];
 }
 
 export interface AiEndpoint {

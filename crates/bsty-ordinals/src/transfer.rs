@@ -7,7 +7,7 @@
 //! ```text
 //! inputs:  [inscription UTXO] [funding UTXO ...]
 //! outputs: [padding back to you, only when the inscription is not at offset 0]
-//!          [recipient: postage, starts exactly at the inscribed sat]
+//!          [recipient: postage, starts exactly at the inscribed boost]
 //!          [change back to you]
 //! ```
 
@@ -17,7 +17,7 @@ use thiserror::Error;
 
 /// Outputs below this are non-standard and will not relay.
 pub const DUST_LIMIT: u64 = 546;
-/// Sats sent along with an inscription when the user does not choose (ord's default).
+/// Boosts sent along with an inscription when the user does not choose (ord's default).
 pub const DEFAULT_POSTAGE: u64 = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,7 +64,7 @@ pub struct Candidate {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TransferRequest {
     pub inscription_utxo: Candidate,
-    /// Offset of the inscribed sat inside `inscription_utxo`.
+    /// Offset of the inscribed boost inside `inscription_utxo`.
     pub offset: u64,
     pub recipient: String,
     pub recipient_kind: ScriptKind,
@@ -97,17 +97,20 @@ pub struct TransferPlan {
     pub fee: u64,
     pub vsize: u64,
     pub recipient_index: usize,
+    /// Other inscriptions on the same coin; they go to the recipient too.
+    #[serde(default)]
+    pub also_moves: Vec<String>,
 }
 
 #[derive(Debug, Error, PartialEq)]
 pub enum TransferError {
     #[error("the inscription offset is outside its output")]
     BadOffset,
-    #[error("postage must be at least {DUST_LIMIT} sats")]
+    #[error("postage must be at least {DUST_LIMIT} boosts")]
     PostageTooSmall,
     #[error("fee rate must be above zero")]
     BadFeeRate,
-    #[error("not enough uninscribed funds to pay the fee; {needed} more sats are needed")]
+    #[error("not enough uninscribed funds to pay the fee; {needed} more boosts are needed")]
     InsufficientFunds { needed: u64 },
     #[error("internal check failed: the inscription would not reach the recipient")]
     FlowCheck,
@@ -137,7 +140,7 @@ pub fn plan(req: &TransferRequest) -> Result<TransferPlan, TransferError> {
         return Err(TransferError::BadFeeRate);
     }
 
-    // Leading sats before the inscribed sat. Large enough → return them as padding;
+    // Leading boosts before the inscribed boost. Large enough → return them as padding;
     // too small to stand alone → they ride along in the recipient output.
     let (padding, recipient_value) =
         if req.offset >= DUST_LIMIT { (Some(req.offset), req.postage) } else { (None, req.offset + req.postage) };
@@ -204,7 +207,7 @@ fn finish(
         _ => return Err(TransferError::FlowCheck),
     }
     debug_assert_eq!(in_values.iter().sum::<u64>(), out_values.iter().sum::<u64>() + fee);
-    Ok(TransferPlan { inputs, outputs, fee, vsize, recipient_index })
+    Ok(TransferPlan { inputs, outputs, fee, vsize, recipient_index, also_moves: vec![] })
 }
 
 #[cfg(test)]
@@ -246,7 +249,7 @@ mod tests {
 
     #[test]
     fn big_inscription_output_returns_padding() {
-        // Inscription sits 50,000 sats into a 1 BSTY output.
+        // Inscription sits 50,000 boosts into a 1 BSTY output.
         let p = plan(&req(100_000_000, 50_000, vec![])).unwrap();
         assert_eq!(p.outputs[0].role, OutputRole::Padding);
         assert_eq!(p.outputs[0].value, 50_000);

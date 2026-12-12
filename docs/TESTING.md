@@ -4,12 +4,15 @@
 
 | Suite | Command | Count | Covers |
 |---|---|---|---|
-| Rust unit tests | `cargo test --workspace` | 79 | Chain parameters and block rewards matching Core (347 BSTY, then 50 halving), addresses (all types, typos, wrong network, Bitcoin rejected), WIF incl. 0.16/0.17, amounts, URIs, xpub/SLIP-132, RPC client against a local HTTP server (cookie auth, wallet routing, error mapping, coin-control request body), miner log parser and supervisor (fake miner process), SOCKS5 bridge, Ordpool types and content allow-list, sat-flow, inscription transfer planner, AI endpoint guard and SSE streaming, settings, BIP-329 labels, multisig descriptors and set-up file, PSBT text forms, Boostr room links (shared vectors; nothing but a clean name can change the link), built-in node arguments (prune, Tor proxy, rebuild, own RPC port per network) and friendly messages for a node that exits, miner earnings estimate and solo miner states |
+| Rust unit tests | `cargo test --workspace` | 106 | Chain parameters and block rewards matching Core (347 BSTY, then 50 halving), addresses (all types, typos, wrong network, Bitcoin rejected), WIF incl. 0.16/0.17, amounts, URIs, xpub/SLIP-132, RPC client against a local HTTP server (cookie auth, wallet routing, error mapping, coin-control request body), miner log parser and supervisor (fake miner process), SOCKS5 bridge, Ordpool types and content allow-list (including ord's `/r/sat/` endpoint and Ordpool's `sat` field shown as boost), boost flow, inscription transfer planner, AI endpoint guard and SSE streaming, settings, BIP-329 labels, multisig descriptors and set-up file, PSBT text forms, Boostr room links (shared vectors; nothing but a clean name can change the link), built-in node arguments (prune, Tor proxy, rebuild, own RPC port per network) and friendly messages for a node that exits, miner earnings estimate and solo miner states; inscribing: ord envelope bytes and round trips (all tags, 520-byte chunks, ord-globalboost's duplicate/pushnum/even-tag flags), inscription id wire form, reveal signature and control block, parent layout and boost-flow checks, recovery PSBT fields, private notes (recipients, passphrase, tampering, padding, `gbmsg1` keys), genesis scan, inscription records (owner-only file, merge), proxy-only peer check, a saved "sats" unit kept as boosts |
 | Regtest integration | `GBW_REGTEST_DATADIR=… cargo test -p bsty-rpc --test regtest -- --nocapture` | 1 (long) | Real GlobalBoost Core: descriptor wallet with password, every address type parsed and matched to the node's scriptPubKey, yescrypt mining to maturity, coin-controlled PSBT, decode/analyze, locked-wallet error -13, sign, finalize, testmempoolaccept, broadcast, freeze with lockunspent, built-in miner RPC, watch-only 2-of-3 multisig import |
+| Inscribing on regtest | `GBW_REGTEST_DATADIR=… cargo test -p bsty-ordinals --test regtest -- --nocapture` | 1 (long) | `bsty_ordinals::flow` against real GlobalBoost Core: text inscription (locked wallet asks for the password), image with CBOR metadata and metaprotocol to another wallet, inscribed coins never fund a commit, a frozen parent with two chained children (one a delegate) and the parent returned at the same offset, an unrevealed commit swept back by key path signed by Core alone, a private note only its key opens, the wallet's messaging key derived twice the same way, a reinscription; every reveal read back from the mined block |
+| Inscribe commands on regtest | `GBW_REGTEST_DATADIR=… cargo test -p globalboost-wallet --no-default-features inscribe_regtest -- --nocapture` | 1 (long) | The app's commands through Tauri's mock runtime with a real `AppState` and the Ordinals server unreachable: prepare and review, sign after unlocking, Tor-only refusal, schedule and cancel, broadcast, inscriptions found and frozen by the wallet's own scan, content served locally, a private note opened with the wallet key, children of a frozen parent, recovery through `sign_psbt`/`broadcast_psbt`, discard rules, export and import |
+| Ordpool compatibility | `node tools/ordinals/crosscheck_ordpool.mjs <ordpool-parser> <decoded tx JSON…>` | manual | Ordpool's own parser (`ordpool-parser` 2.0.3) reads the regtest reveals exactly as intended: text, PNG with CBOR metadata and metaprotocol, parent and delegate ids, private note content type, reinscription |
 | Built-in node | `GBW_GLOBALBOOSTD=/path/to/globalboostd cargo test -p bsty-node --test managed -- --nocapture` | 1 (long) | The real node the app bundles, on regtest: start, wait until ready, a second manager adopts the running node, a password-locked wallet mines with the built-in miner (`setgenerate`), clean stop, a node stopped behind the wallet's back is reported with a friendly message, restart |
 | Node and miner binaries | `tools/sidecars/smoke-test.sh <folder> <target>` | per platform | The exact `globalboostd` and `bsty-miner` that go into the installers: both start, the miner's known-answer self-test passes for the processor's code path, and the node mines regtest blocks with its built-in miner |
-| TypeScript unit and component tests | `npm test` | 72 | Address codec vs. the Rust vectors and BIP-86, key derivation (key 1 → `YAhiNWqo…`), WIF formats, brain wallet, vanity combination, **published BIP38 vectors**, Shamir split/rebuild and typo detection, BBQr, amount parsing, tooltips with `aria-describedby`, tab keyboard handling, grouped addresses, theme toggle, text scaling, dialog initial focus, Boostr room names (shared vectors with Rust, random private rooms) and the Boostr flows in the full app: the Receive, Send and History buttons open `boostr.live/join/<address>`, free-form names, the explanation shown before anything opens, locked wallet, "open straight away", turned off in Settings, and the built-in node and miner: Node and Miner in the menu and on Overview, node details, stopping and starting with a "Starting node" pill and automatic reconnect, disk space choice, the first-launch welcome, solo mining to a wallet address with earnings and log while the wallet stays locked, "Another address" validation, pool mining with an address from the wallet |
-| Accessibility audit | `python3 tools/e2e/a11y_audit.py` | 38 page checks | axe-core WCAG 2.0/2.1/2.2 A+AA on all 16 screens, Miner in pool mode, the Boostr dialog and the first-launch welcome in dark and light mode (mock backend); also fails on uncaught script errors |
+| TypeScript unit and component tests | `npm test` | 81 | Address codec vs. the Rust vectors and BIP-86, key derivation (key 1 → `YAhiNWqo…`), WIF formats, brain wallet, vanity combination, **published BIP38 vectors**, Shamir split/rebuild and typo detection, BBQr, amount parsing, tooltips with `aria-describedby`, tab keyboard handling, grouped addresses, theme toggle, text scaling, dialog initial focus, Boostr room names (shared vectors with Rust, random private rooms) and the Boostr flows in the full app: the Receive, Send and History buttons open `boostr.live/join/<address>`, free-form names, the explanation shown before anything opens, locked wallet, "open straight away", turned off in Settings, and the built-in node and miner: Node and Miner in the menu and on Overview, node details, stopping and starting with a "Starting node" pill and automatic reconnect, disk space choice, the first-launch welcome, solo mining to a wallet address with earnings and log while the wallet stays locked, "Another address" validation, pool mining with an address from the wallet; the Inscribe flow in the full app: prepare, what becomes public, the commit and reveal reviews, sign after unlocking, broadcast, Created by me, field validation before anything is sent, private notes asking to unlock for the messaging key, Tor-only refusal, opening a private note with a passphrase, the messaging key, and new inscriptions (or one going to fees) in the transaction review; the Overview's frozen-coins note with the real frozen value |
+| Accessibility audit | `python3 tools/e2e/a11y_audit.py` | 50 page checks | axe-core WCAG 2.0/2.1/2.2 A+AA on all 16 screens, Miner in pool mode, the Boostr dialog, the first-launch welcome, and Ordinals > Inscribe (composer with private-note options, review, signed review, broadcast-later dialog, Created by me, a private note) in dark and light mode (mock backend); also fails on uncaught script errors |
 | Screenshot tour | `python3 tools/e2e/screenshots.py '<targets>'` | n/a | Visual review in dark, light, maximum contrast and 150% text |
 
 Every suite above except the screenshot tour runs automatically on each pull request in
@@ -23,8 +26,10 @@ and both kinds of Mac and runs the smoke test on each. See [RELEASING.md](RELEAS
 Start the regtest node for the integration test:
 
 ```sh
-globalboostd -regtest -datadir=/tmp/gb-regtest -fallbackfee=0.0001 -daemon
+globalboostd -regtest -datadir=/tmp/gb-regtest -fallbackfee=0.0001 -txindex=1 -daemon
 GBW_REGTEST_DATADIR=/tmp/gb-regtest cargo test -p bsty-rpc --test regtest -- --nocapture
+GBW_REGTEST_DATADIR=/tmp/gb-regtest cargo test -p bsty-ordinals --test regtest -- --nocapture
+GBW_REGTEST_DATADIR=/tmp/gb-regtest cargo test -p globalboost-wallet --no-default-features inscribe_regtest -- --nocapture
 globalboost-cli -regtest -datadir=/tmp/gb-regtest stop
 ```
 
@@ -38,6 +43,11 @@ python3 tools/e2e/a11y_audit.py
 ```
 
 ## Verified against GlobalBoost Core 25.1.0
+
+Inscribing was verified the same way (December 2026): GlobalBoost Core 25.1.0 built from
+GlobalBoost-Y `v25.1.0`, regtest with `-txindex=1`. Both inscribing tests above pass. The
+reveal transactions they produced were also decoded with `ordpool-parser`, the parser
+Ordpool uses, which read every inscription as intended.
 
 The regtest integration test above passes against GlobalBoost Core 25.1.0 built from
 GlobalBoost-Y (`/GlobalBoostCore:25.1.0/`): 347 BSTY block rewards, every address type
@@ -80,9 +90,11 @@ started the node again with its data and connected without asking.
 ### Backend integration (regtest)
 1. **Tor**: start the built-in client against a local chutney network; assert no direct
    connection is attempted when Tor is on but not ready (`tor_not_ready`).
-2. **Inscription transfer end to end**: run `ord-globalboost` in regtest, inscribe, let the
-   wallet find it, plan and broadcast a transfer, assert ord reports the new owner and that
-   change/padding stayed with the wallet.
+2. **Inscription transfer end to end with ord-globalboost**: run `ord-globalboost` in
+   regtest next to the wallet's own inscribing test, assert it numbers the wallet's
+   inscriptions as blessed, links children to the parent, then plan and broadcast a
+   transfer and assert the new owner. Blocked today: ord-globalboost's lockfile pins a
+   rust-globalboost commit that no longer exists on GitHub, so it cannot be built.
 3. **Protection**: with protection on, `ord_wallet_inscriptions` locks the outputs; a normal
    `create_psbt` with automatic selection never includes them; coin control including them
    is refused.

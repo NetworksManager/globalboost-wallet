@@ -19,6 +19,8 @@ pub struct Paths {
     pub tor_dir: PathBuf,
     pub node_datadir: PathBuf,
     pub log_dir: PathBuf,
+    /// Records of inscriptions this wallet created (no keys inside).
+    pub inscriptions_dir: PathBuf,
     /// Folder holding bundled sidecar binaries (bsty-miner, globalboostd).
     pub bin_dir: PathBuf,
     pub home: Option<PathBuf>,
@@ -69,8 +71,18 @@ pub struct AppState {
     /// Rebuild the built-in node's database on its next start (back to keeping all blocks, or repair).
     pub node_reindex_next: AtomicBool,
     pub ai_jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
-    /// Inscriptions found on the open wallet's outputs (refreshed from Ordpool).
+    /// Inscriptions found on the open wallet's outputs (Ordpool plus the wallet's own scan).
     pub wallet_inscriptions: RwLock<Vec<InscriptionCard>>,
+    /// Unsigned inscription drafts with their session keys. Memory only.
+    pub inscribe_drafts: Mutex<HashMap<String, crate::inscriptions::Draft>>,
+    /// Scheduled broadcasts running in this process.
+    pub inscribe_jobs: Mutex<std::collections::HashSet<String>>,
+    /// Serializes read-modify-write of the records file.
+    pub records_lock: Mutex<()>,
+    /// Opened private notes (token -> content type, plain bytes). Memory only.
+    pub unsealed: Mutex<HashMap<String, (String, Vec<u8>)>>,
+    /// New inscriptions found in the transactions that created wallet coins, by txid.
+    pub genesis_cache: Mutex<crate::inscriptions::GenesisCache>,
 }
 
 impl AppState {

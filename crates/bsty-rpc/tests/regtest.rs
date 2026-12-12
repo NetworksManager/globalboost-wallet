@@ -56,7 +56,7 @@ async fn wallet_flow_on_regtest() {
     let mine_to = w.get_new_address("mining", "bech32").await.unwrap();
     let _: Value = node.call("generatetoaddress", json!([101, mine_to])).await.unwrap();
     let bal = w.get_balances().await.unwrap();
-    assert!(bal.mine.trusted.to_sat() > 0, "matured reward: {:?}", bal.mine);
+    assert!(bal.mine.trusted.to_boost() > 0, "matured reward: {:?}", bal.mine);
     println!("spendable after 101 blocks: {}", bal.mine.trusted);
 
     // Coin control: spend exactly one chosen coin.
@@ -67,7 +67,7 @@ async fn wallet_flow_on_regtest() {
     let funded = w
         .wallet_create_funded_psbt(
             &[OutPoint { txid: coin.txid.clone(), vout: coin.vout }],
-            &[Recipient { address: dest.clone(), amount: Amount::from_sat(1_234_567_890) }],
+            &[Recipient { address: dest.clone(), amount: Amount::from_boost(1_234_567_890) }],
             &opts,
         )
         .await

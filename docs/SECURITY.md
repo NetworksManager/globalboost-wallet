@@ -8,7 +8,12 @@
 | Signing the wrong thing | Every transaction is shown in the editor first: inputs, outputs, own/change marking, exact fee, inscription movement and warnings. Broadcasting asks for confirmation and runs `testmempoolaccept` first. |
 | Losing an inscription | Inscribed coins are frozen, refused for normal sends, transfers use an explicit input/output layout, and every PSBT is traced with ord's FIFO rule; a transfer that would pay an inscription to fees is blocked. |
 | Network observers | Built-in Tor with no fallback; the UI cannot open network connections (CSP); only Rust does, after applying the Tor policy. |
-| Malicious inscription content | Served from a separate scheme with a strict CSP and `nosniff`; HTML only in `sandbox="allow-scripts"` iframes; SVG only as images; size cap 8 MB. |
+| Malicious inscription content | Served from a separate scheme with a strict CSP and `nosniff`; the CSP's `sandbox allow-scripts` directive keeps every document in an opaque origin even outside the viewer's iframe; a Permissions-Policy (and the iframe's `allow` list) turns off camera, microphone, location, USB, payments and clipboard; HTML only in `sandbox="allow-scripts"` iframes; SVG only as images; GET only; size cap 8 MB. |
+| Inscribing: keys | The commit is funded and signed by GlobalBoost Core. Each commit output's Taproot internal key is a fresh key of the Core wallet. The envelope leaf is signed by a session key that exists only in memory, can only reveal that exact inscription, signs once with SIGHASH_DEFAULT and is wiped immediately; unsigned drafts and their keys are dropped after 30 minutes. Records on disk hold no key. See [INSCRIBING.md](INSCRIBING.md). |
+| Inscribing: funds stuck between commit and reveal | Core alone can sweep a commit output back through the key path (PSBT with internal key, BIP-32 origin and merkle root). *Created by me > Recover funds* builds it for the normal review screen. Tested against GlobalBoost Core 25.1.0. |
+| Inscribing: wrong transaction signed | The commit and every reveal are shown with the editor's analysis; every new inscription is traced to its output; the signed reveal is parsed again and must hold exactly the planned inscription; commit and reveals pass `testmempoolaccept` together before anything is sent; a PSBT that would pay a new inscription to fees is refused. Coins holding inscriptions never fund a commit, and new inscriptions are frozen at once. |
+| Inscribing: linking you to an inscription | All traffic follows the Tor setting. The review shows whether the node relays only through a proxy, and *Only broadcast inscriptions over Tor* blocks broadcasting otherwise. Broadcast later (with jitter) hides the moment you made it. The review lists what becomes public, including the coins that paid for it. |
+| Private notes | Encrypted on this computer (XChaCha20-Poly1305; content key wrapped per recipient with HKDF over secp256k1 ECDH, or Argon2id for a passphrase) before the transaction is built; the header is authenticated; sizes are padded. The wallet's messaging key comes from Core's deterministic signature, so its secret never leaves Core. Opened notes stay in memory and are cleared when the viewer closes or the wallet changes. |
 | AI prompts leaking | Model servers must be on this computer (or the user's LAN when allowed); the Studio window's CSP allows only localhost; web search is opt-in. |
 | A compromised web page inside the app | Window capabilities: the Studio window can call no commands; the main window only the listed ones. |
 | Leaving the wallet for video calls | Boostr rooms open in the system browser, never inside the wallet window, so camera and microphone permissions stay with the browser. The only command involved builds `https://boostr.live/join/<name>` itself and accepts only names made of letters, digits, `-` and `_`, so the UI cannot use it to open any other site. A dialog explains what Boostr can see before each room opens; rooms can be turned off in Settings. |
@@ -33,7 +38,21 @@
 * Hardware wallets display Bitcoin-style addresses and units for BSTY.
 * `freezePrototype` is off because a UI dependency writes to `Object.prototype`;
   re-enable it once dependencies allow.
-* Strings holding passwords are not zeroized in the UI's JavaScript memory.
+* Strings holding passwords are not zeroized in the UI's JavaScript memory (this includes
+  private-note passphrases and the note text before it is sealed).
+* Inscribing: the session key lives in the app's memory from Prepare until Sign (at most
+  30 minutes). Anyone who could read that memory could only reveal the planned inscription
+  to its planned destination, but could take the commit output's postage and fee.
+* Inscribing: a reveal cannot be fee-bumped (its key is gone); bumping the commit makes
+  the reveal invalid and needs *Recover funds*. Some hardware wallets refuse the key-path
+  signature with a script-tree tweak that recovery uses.
+* The inscription records file (app data folder) is not encrypted: it holds the signed
+  transactions, the content of public inscriptions, and the real content type of private
+  notes (never their content or any key).
+* The messaging key can be recreated by anything that can ask Core to sign the fixed
+  message with the wallet's first legacy key; only sign that message in this wallet.
+* Private notes reveal that a note exists, its padded size, the number of keys that can
+  open it and its receiver; a passphrase is only as strong as its length.
 * Pool mining connects straight to the pool, not through Tor, and `stratum+tcp` is not
   encrypted: the pool and the network see your IP address and your payout address. The
   Miner screen says so when Tor is on.

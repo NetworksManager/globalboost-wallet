@@ -48,6 +48,17 @@ impl From<bsty_ordinals::OrdpoolError> for AppError {
     }
 }
 
+impl From<bsty_ordinals::flow::FlowError> for AppError {
+    fn from(e: bsty_ordinals::flow::FlowError) -> Self {
+        match e {
+            // Keep node errors (e.g. -13 wallet locked) so the UI can ask to unlock.
+            bsty_ordinals::flow::FlowError::Rpc(r) => r.into(),
+            bsty_ordinals::flow::FlowError::Inscribe(i) => AppError::new("inscribe", i.to_string()),
+            bsty_ordinals::flow::FlowError::Refused(m) => AppError::new("inscribe", m),
+        }
+    }
+}
+
 impl From<bsty_ordinals::transfer::TransferError> for AppError {
     fn from(e: bsty_ordinals::transfer::TransferError) -> Self {
         AppError::new("inscription_transfer", e.to_string())

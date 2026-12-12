@@ -91,7 +91,7 @@ export const api = {
   listUtxos: () => call<T.Utxo[]>('list_utxos'),
   setUtxoFrozen: (outpoints: string[], frozen: boolean) => call<void>('set_utxo_frozen', { outpoints, frozen }),
   listTransactions: (count = 200, skip = 0) => call<T.Tx[]>('list_transactions', { count, skip }),
-  newAddress: (label: string, kind: string, amountSats?: number) => call<T.NewAddress>('new_address', { label, kind, amountSats: amountSats ?? null }),
+  newAddress: (label: string, kind: string, amountBoosts?: number) => call<T.NewAddress>('new_address', { label, kind, amountBoosts: amountBoosts ?? null }),
   setAddressLabel: (address: string, label: string) => call<void>('set_address_label', { address, label }),
   checkAddress: (address: string) => call<T.AddressCheck>('check_address', { address }),
   listAddresses: () => call<T.WalletAddress[]>('list_addresses'),
@@ -135,6 +135,22 @@ export const api = {
   ordPlanTransfer: (inscriptionId: string, recipient: string, feeRate: number, postage?: number) =>
     call<T.TransferPlan>('ord_plan_transfer', { inscriptionId, recipient, feeRate, postage: postage ?? null }),
   ordBuildTransfer: (plan: T.TransferPlan) => call<T.PsbtView>('ord_build_transfer', { plan }),
+  // inscribing (commit/reveal; see bsty_ordinals::flow)
+  ordInscribePrepare: (req: T.InscribeRequest) => call<T.InscribeDraft>('ord_inscribe_prepare', { req }),
+  ordInscribeDraft: (id: string) => call<T.InscribeDraft>('ord_inscribe_draft', { id }),
+  ordInscribeSign: (id: string) => call<T.InscribeDraft>('ord_inscribe_sign', { id }),
+  ordInscribeDiscard: (id: string) => call<void>('ord_inscribe_discard', { id }),
+  /** delayMinutes empty or 0: broadcast now. */
+  ordInscribeBroadcast: (id: string, delayMinutes?: number) => call<T.InscribeRecord>('ord_inscribe_broadcast', { id, delayMinutes: delayMinutes ?? null }),
+  ordInscribeCancel: (id: string) => call<T.InscribeRecord>('ord_inscribe_cancel', { id }),
+  ordInscribeRecords: () => call<T.InscribeRecord[]>('ord_inscribe_records'),
+  ordInscribeRecover: (id: string, feeRate: number) => call<T.PsbtView>('ord_inscribe_recover', { id, feeRate }),
+  ordInscribeExport: () => call<string>('ord_inscribe_export'),
+  ordInscribeImport: (text: string) => call<number>('ord_inscribe_import', { text }),
+  ordBroadcastPrivacy: () => call<T.BroadcastPrivacy>('ord_broadcast_privacy'),
+  ordMessagingKey: () => call<{ key: string }>('ord_messaging_key'),
+  ordUnseal: (id: string, passphrase?: string) => call<T.Unsealed>('ord_unseal', { id, passphrase: passphrase ?? null }),
+  ordUnsealClose: () => call<void>('ord_unseal_close'),
   // AI
   aiDiscover: () => call<T.AiEndpoint[]>('ai_discover'),
   aiModels: (baseUrl: string) => call<string[]>('ai_models', { baseUrl }),
