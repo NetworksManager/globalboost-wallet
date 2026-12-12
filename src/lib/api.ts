@@ -107,7 +107,9 @@ export const api = {
   signPsbt: (psbt: string) => call<T.PsbtView>('sign_psbt', { psbt }),
   updatePsbt: (psbt: string) => call<T.PsbtView>('update_psbt', { psbt }),
   combinePsbts: (psbts: string[]) => call<T.PsbtView>('combine_psbts', { psbts }),
-  broadcastPsbt: (psbt: string, label?: string) => call<{ txid: string }>('broadcast_psbt', { psbt, label: label ?? null }),
+  broadcastPsbt: (psbt: string, label?: string, torOnly?: boolean) => call<{ txid: string }>('broadcast_psbt', { psbt, label: label ?? null, torOnly: torOnly ?? null }),
+  broadcastPrivacy: (torOnly?: boolean) => call<T.BroadcastPrivacy>('broadcast_privacy', { torOnly: torOnly ?? null }),
+  payjoinSend: (psbt: string, label?: string, torOnly?: boolean) => call<T.PayjoinOutcome>('payjoin_send', { psbt, label: label ?? null, torOnly: torOnly ?? null }),
   bumpFee: (txid: string, feeRate: number) => call<T.PsbtView>('bump_fee', { txid, feeRate }),
   // multisig
   multisigPreview: (spec: T.MultisigSpec) => call<T.MultisigPreview>('multisig_preview', { spec }),
@@ -126,6 +128,12 @@ export const api = {
   soloStop: () => call<void>('solo_stop'),
   poolStart: (config: T.PoolConfig) => call<T.PoolSnapshot>('pool_start', { config }),
   poolStop: () => call<T.PoolSnapshot>('pool_stop'),
+  minerSweepStart: (options: T.SweepOptions) => call<T.SweepSnapshot>('miner_sweep_start', { options }),
+  minerSweepStatus: () => call<T.SweepSnapshot>('miner_sweep_status'),
+  minerSweepCancel: () => call<T.SweepSnapshot>('miner_sweep_cancel'),
+  minerUseSweep: () => call<T.MinerTuning>('miner_use_sweep'),
+  minerTuningSave: (tuning: T.MinerTuning) => call<T.MinerTuning>('miner_tuning_save', { tuning }),
+  minerHugepageSetup: (threads: number) => call<T.HugePageSetup>('miner_hugepage_setup', { threads }),
   // ordinals
   ordInscriptions: (page: number, kind?: string) => call<T.InscriptionsPage>('ord_inscriptions', { page, kind: kind ?? null }),
   ordInscription: (id: string) => call<T.InscriptionDetail>('ord_inscription', { id }),

@@ -2,13 +2,17 @@
 //! * solo: the node's built-in yescrypt miner (GlobalBoost Core 25.1+), which uses the
 //!   same optimized proof-of-work code as bsty-miner and pays whole blocks to an address;
 //! * pool: bsty-miner, the stratum client, for steadier payouts from a pool.
+//!
+//! bsty-miner also tunes itself for this CPU: the bench sweep measures thread placements
+//! (cores, SMT siblings, L3 domains) and recommends a thread count and CPU list, and
+//! `--setup-hugepages` explains (or, with administrator rights, applies) huge pages.
 
 use crate::error::{AppError, AppResult};
 use crate::settings::Backend;
 use crate::state::AppState;
-use bsty_miner::{PoolConfig, PoolSnapshot};
+use bsty_miner::{HugePageSetup, Placement, PoolConfig, PoolSnapshot, SweepOptions, SweepSnapshot};
 use bsty_rpc::types::InternalMiner;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 #[derive(Serialize)]
@@ -34,6 +38,8 @@ pub struct MinerStatus {
     pub solo_log: Vec<String>,
     pub pool: PoolSnapshot,
     pub pool_binary_found: bool,
+    /// A bench sweep is measuring (mining is unavailable meanwhile).
+    pub sweep_running: bool,
 }
 
 /// Average coins per day for `hashrate` against the whole network.
@@ -96,6 +102,7 @@ pub async fn miner_status(state: State<'_, AppState>) -> AppResult<MinerStatus> 
         solo_log: Vec::new(),
         pool,
         pool_binary_found: state.sidecar("bsty-miner").exists(),
+        sweep_running: state.bench_sweep.running(),
     };
     if let Ok(node) = state.node() {
         if let Ok(info) = node.get_mining_info().await {
@@ -143,6 +150,9 @@ pub async fn miner_status(state: State<'_, AppState>) -> AppResult<MinerStatus> 
 #[tauri::command]
 pub async fn solo_start(state: State<'_, AppState>, threads: i32, address: Option<String>) -> AppResult<String> {
     let node = state.node()?;
+    if state.bench_sweep.running() {
+        return Err(sweep_busy());
+    }
     let cpus = std::thread::available_parallelism().map(|n| n.get() as i32).unwrap_or(1);
     if threads < 1 || threads > cpus {
         return Err(AppError::new("threads", format!("Choose between 1 and {cpus} threads.")));
@@ -188,6 +198,9 @@ pub async fn pool_start(state: State<'_, AppState>, config: PoolConfig) -> AppRe
             "This copy of the wallet does not include bsty-miner. Install the wallet from the official release, which includes it.",
         ));
     }
+    if state.bench_sweep.running() {
+        return Err(sweep_busy());
+    }
     state.pool_miner.start(&config).await?;
     {
         let mut s = state.settings.write().unwrap();
@@ -196,6 +209,9 @@ pub async fn pool_start(state: State<'_, AppState>, config: PoolConfig) -> AppRe
         s.miner.pool_password = config.password.clone();
         s.miner.threads = config.threads;
         s.miner.cpu_priority = config.cpu_priority;
+        s.miner.placement = config.placement;
+        s.miner.cpu_list = config.cpu_list.clone().unwrap_or_default();
+        s.miner.hugepages = config.hugepages;
         let _ = s.save(&state.paths.settings_file);
     }
     Ok(state.pool_miner.snapshot())
@@ -205,6 +221,135 @@ pub async fn pool_start(state: State<'_, AppState>, config: PoolConfig) -> AppRe
 pub async fn pool_stop(state: State<'_, AppState>) -> AppResult<PoolSnapshot> {
     state.pool_miner.stop().await;
     Ok(state.pool_miner.snapshot())
+}
+
+fn sweep_busy() -> AppError {
+    AppError::new("sweep_running", "A bench sweep is measuring. Wait for it to finish, or stop it, then start mining.")
+}
+
+fn no_miner() -> AppError {
+    AppError::new(
+        "no_miner_binary",
+        "This copy of the wallet does not include bsty-miner. Install the wallet from the official release, which includes it.",
+    )
+}
+
+/// Measure thread placements with `bsty-miner --bench-sweep`. Takes a few minutes and every
+/// CPU, so mining must be stopped. Progress arrives as `miner-sweep` events.
+#[tauri::command]
+pub async fn miner_sweep_start(state: State<'_, AppState>, options: SweepOptions) -> AppResult<SweepSnapshot> {
+    if !state.sidecar("bsty-miner").exists() {
+        return Err(no_miner());
+    }
+    if state.pool_miner.poll().await.running {
+        return Err(AppError::new(
+            "mining",
+            "Stop pool mining first: the bench sweep needs every CPU to measure fairly.",
+        ));
+    }
+    if let Ok(node) = state.node() {
+        if let Ok(info) = node.get_mining_info().await {
+            if info.internalminer.is_some_and(|m| m.generate) {
+                return Err(AppError::new(
+                    "mining",
+                    "Stop solo mining first: the bench sweep needs every CPU to measure fairly.",
+                ));
+            }
+        }
+    }
+    {
+        let mut s = state.settings.write().unwrap();
+        s.miner.sweep_step_secs = options.step_secs;
+        let _ = s.save(&state.paths.settings_file);
+    }
+    state.bench_sweep.start(&options).await?;
+    Ok(state.bench_sweep.snapshot())
+}
+
+#[tauri::command]
+pub async fn miner_sweep_status(state: State<'_, AppState>) -> AppResult<SweepSnapshot> {
+    Ok(state.bench_sweep.snapshot())
+}
+
+#[tauri::command]
+pub async fn miner_sweep_cancel(state: State<'_, AppState>) -> AppResult<SweepSnapshot> {
+    state.bench_sweep.cancel().await;
+    Ok(state.bench_sweep.snapshot())
+}
+
+/// The miner's tuning settings, as the Miner page edits them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MinerTuning {
+    pub threads: u32,
+    pub placement: Placement,
+    pub cpu_list: String,
+    pub hugepages: bool,
+}
+
+fn tuning_of(s: &crate::settings::MinerSettings) -> MinerTuning {
+    MinerTuning { threads: s.threads, placement: s.placement, cpu_list: s.cpu_list.clone(), hugepages: s.hugepages }
+}
+
+/// Use the last bench sweep's recommendation: its thread count, CPU list (or no pinning
+/// when the OS measured faster) and huge page choice. Returns the saved tuning.
+#[tauri::command]
+pub async fn miner_use_sweep(state: State<'_, AppState>) -> AppResult<MinerTuning> {
+    let r = state.bench_sweep.snapshot().result.ok_or_else(|| {
+        AppError::new("no_sweep", "Run a bench sweep first. Its recommendation appears when it finishes.")
+    })?;
+    let mut s = state.settings.write().unwrap();
+    s.miner.threads = r.threads.max(1);
+    s.miner.cpu_list = r.cpu_list.clone().unwrap_or_default();
+    if r.not_pinned {
+        s.miner.placement = Placement::Os;
+    } else if r.cpu_list.is_none() {
+        s.miner.placement = Placement::Physical;
+    }
+    s.miner.hugepages = !r.no_hugepages;
+    s.miner.last_sweep = Some(r);
+    s.save(&state.paths.settings_file)?;
+    Ok(tuning_of(&s.miner))
+}
+
+/// Save the tuning controls without starting the miner.
+#[tauri::command]
+pub async fn miner_tuning_save(state: State<'_, AppState>, tuning: MinerTuning) -> AppResult<MinerTuning> {
+    let cpus = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
+    if tuning.threads == 0 || tuning.threads > cpus {
+        return Err(AppError::new("threads", format!("Choose between 1 and {cpus} threads.")));
+    }
+    // Same checks as starting the pool miner with these settings.
+    PoolConfig {
+        url: "stratum+tcp://check.invalid:3333".into(),
+        user: "check".into(),
+        password: "x".into(),
+        threads: tuning.threads,
+        cpu_priority: 0,
+        tls_verify: true,
+        placement: tuning.placement,
+        cpu_list: Some(tuning.cpu_list.clone()),
+        hugepages: tuning.hugepages,
+    }
+    .validate()?;
+    let mut s = state.settings.write().unwrap();
+    s.miner.threads = tuning.threads;
+    s.miner.placement = tuning.placement;
+    s.miner.cpu_list = tuning.cpu_list.trim().to_string();
+    s.miner.hugepages = tuning.hugepages;
+    s.save(&state.paths.settings_file)?;
+    Ok(tuning_of(&s.miner))
+}
+
+/// Run `bsty-miner --setup-hugepages` for this thread count. It explains the steps for this
+/// system and tests an allocation. If the wallet runs with root or administrator rights,
+/// bsty-miner also applies them (reserves the pages, or grants "Lock pages in memory").
+#[tauri::command]
+pub async fn miner_hugepage_setup(state: State<'_, AppState>, threads: u32) -> AppResult<HugePageSetup> {
+    let bin = state.sidecar("bsty-miner");
+    if !bin.exists() {
+        return Err(no_miner());
+    }
+    Ok(bsty_miner::hugepage_setup(&bin, threads).await?)
 }
 
 #[cfg(test)]

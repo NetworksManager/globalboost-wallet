@@ -41,8 +41,9 @@ let settings: T.Settings = {
   appearance: { theme: 'dark', font_scale: 1, ui_scale: 1, high_contrast: false, reduce_motion: false, advanced_mode: false, unit: 'BSTY' },
   ordinals: { enabled: true, server_url: 'https://ordpool.globalboost.ai', protect_inscriptions: true, broadcast_tor_only: false, default_postage: 10_000 },
   ai: { scope: 'this_computer', default_endpoint: 'http://localhost:11434/v1', default_model: 'globalboost-1', web_search: false, searxng_url: '' },
-  miner: { threads: 4, pool_url: '', pool_user: '', pool_password: 'x', cpu_priority: 0 },
+  miner: { threads: 4, pool_url: '', pool_user: '', pool_password: 'x', cpu_priority: 0, placement: 'physical', cpu_list: '', hugepages: true, sweep_step_secs: 15, last_sweep: null },
   boostr: { enabled: true, confirm_before_open: true },
+  privacy: { broadcast_tor_only: false, payjoin: true, payjoin_fallback: true },
 };
 
 /** Boostr links the pretend backend was asked to open (the mock never opens a browser). */
@@ -112,6 +113,14 @@ let pool: T.PoolSnapshot = {
   stats: { connected: false, pool_url: null, user: null, code_path: null, sha256: null, hashrate: 0, hashrate_15m: null, accepted: 0, submitted: 0, stale: 0, efficiency: null, block_candidates: 0, last_error: null, height: null },
   log_tail: [],
 };
+const noSweep = (): T.SweepSnapshot => ({ running: false, started_at: null, finished_at: null, options: null, steps: [], result: null, error: null, cancelled: false, stats: structuredClone(pool.stats), log_tail: [] });
+let sweep: T.SweepSnapshot = noSweep();
+let sweepTimer: ReturnType<typeof setTimeout> | null = null;
+/** A bench sweep on the mock's 8-thread CPU (4 cores with SMT, 8 MB L3): 4 threads win. */
+const SWEEP_PLAN: [string, number, string, number][] = [
+  ['1 core', 1, '0', 1080], ['2 cores', 2, '0-1', 2150], ['4 cores (one thread per core)', 4, '0-3', 4260],
+  ['4 cores + 2 SMT', 6, '0-5', 4180], ['4 cores + 4 SMT (all logical CPUs)', 8, '0-7', 3790],
+];
 let solo: T.InternalMiner = {
   generate: false, genproclimit: 0, hashespersec: 0, state: 'stopped', address: '', blocksfound: 1, blocksstale: 0,
   lastblockheight: 469_140, lastblocktime: now - 6 * 86400, totalhashes: 0, codepath: 'avx2', sha256: 'SHA-NI', uptime: 0,
@@ -199,6 +208,9 @@ function demoPsbt(req: T.SendRequest | null, signed: boolean): T.PsbtView {
     txid: txid(JSON.stringify(req)), inputs, outputs, fee, vsize, fee_rate: rate, complete: signed,
     next: signed ? 'extractor' : 'signer', signed_inputs: signed ? inputs.length : 0, replaceable: true, locktime: 0,
     inscription_flows: [], new_inscriptions: [], warnings, sending_total: totalOut,
+    payjoin: req?.payjoin && settings.privacy.payjoin && /^(https:|http:\/\/[^/]+\.onion)/i.test(req.payjoin.endpoint)
+      ? { host: new URL(req.payjoin.endpoint).host, onion: new URL(req.payjoin.endpoint).host.endsWith('.onion'), address: recipients[req.payjoin.recipient]?.address ?? '' }
+      : null,
   };
 }
 
@@ -218,18 +230,19 @@ export function resetMockInscribe() {
   unsealed.clear();
   locked = true;
   settings.ordinals.broadcast_tor_only = false;
+  settings.privacy = { broadcast_tor_only: false, payjoin: true, payjoin_fallback: true };
 }
 const b64len = (b: string) => Math.floor((b.length * 3) / 4) - (b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0);
 const decodeB64 = (b: string) => { try { return atob(b); } catch { return ''; } };
-const mockPrivacy = (): T.BroadcastPrivacy => {
+const mockPrivacy = (forTx = false, txChoice = false): T.BroadcastPrivacy => {
   const priv = settings.tor.mode !== 'off';
-  const tor_only = settings.ordinals.broadcast_tor_only;
+  const tor_only = settings.privacy.broadcast_tor_only || (forTx ? txChoice : settings.ordinals.broadcast_tor_only);
   return {
     tor_on: priv, node_relays_privately: priv, tor_only, can_broadcast: !tor_only || priv,
     message: priv
       ? 'Your node reaches its peers only through Tor, so the network does not see your IP address when it announces these transactions.'
       : tor_only
-        ? 'Your node connects to peers directly. "Only broadcast inscriptions over Tor" is on, so broadcasting is blocked until the node uses Tor (turn on Tor and use the built-in node, or set -proxy for your own node).'
+        ? 'Your node connects to peers directly. "Only broadcast over Tor" is on, so broadcasting is blocked until the node uses Tor (turn on Tor and use the built-in node, or set -proxy for your own node).'
         : 'Your node connects to peers directly, so peers can link these transactions to your IP address. Turn on Tor with the built-in node to hide it.',
   };
 };
@@ -464,7 +477,18 @@ const handlers: Record<string, (a: any) => unknown> = {
     return view;
   },
   combine_psbts: () => demoPsbt(null, true),
+  broadcast_privacy: (a) => mockPrivacy(true, !!a.torOnly),
+  payjoin_send: (a) => {
+    const p = mockPrivacy(true, !!a.torOnly);
+    if (!p.can_broadcast) throw { code: 'tor_only', message: p.message };
+    const v = lastPsbt?.view;
+    if (!v?.payjoin) throw { code: 'no_payjoin', message: 'This payment has no PayJoin offer. Broadcast it normally.' };
+    const r = handlers.broadcast_psbt({ psbt: a.psbt, label: a.label }) as { txid: string };
+    return { txid: r.txid, payjoined: true, receiver_inputs: 1, fallback_reason: null };
+  },
   broadcast_psbt: (a) => {
+    const p = mockPrivacy(true, !!a.torOnly);
+    if (!p.can_broadcast) throw { code: 'tor_only', message: p.message };
     const v = lastPsbt?.view;
     const id = v?.txid ?? txid('b' + Date.now());
     txs = [{ txid: id, amount: -(v?.sending_total ?? 0) - (v?.fee ?? 0), fee: -(v?.fee ?? 0), confirmations: 0, time: Math.floor(Date.now() / 1000), height: null, category: 'send', address: v?.outputs[0]?.address ?? null, label: a.label ?? null, replaceable: true, abandoned: false }, ...txs];
@@ -492,7 +516,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   },
   miner_status: () => ({
     cpus: 8, solo_supported: true, solo: structuredClone(solo), network_hashrate: 184_000, difficulty: 0.0421, height: 470_312,
-    expected_block_secs: solo.hashespersec > 0 ? (600 * 184_000) / solo.hashespersec : null, pool: structuredClone(pool), pool_binary_found: true,
+    expected_block_secs: solo.hashespersec > 0 ? (600 * 184_000) / solo.hashespersec : null, pool: structuredClone(pool), pool_binary_found: true, sweep_running: sweep.running,
     solo_state_text: solo.generate ? 'Mining' : 'Stopped', block_reward: 25,
     solo_bsty_per_day: solo.generate && solo.hashespersec > 0 ? (solo.hashespersec / 184_000) * 144 * 25 : null,
     pool_bsty_per_day: pool.running ? (pool.stats.hashrate / 184_000) * 144 * 25 : null,
@@ -507,11 +531,65 @@ const handlers: Record<string, (a: any) => unknown> = {
   },
   solo_stop: () => { if (soloTimer) clearInterval(soloTimer); solo = { ...solo, generate: false, genproclimit: 0, hashespersec: 0, state: 'stopped' }; },
   pool_start: (a) => {
-    pool = { ...pool, running: true, started_at: now, threads: a.config.threads, stats: { ...pool.stats, connected: true, pool_url: a.config.url, user: a.config.user, code_path: 'avx2', sha256: 'SHA-NI', hashrate: 1040 * a.config.threads, accepted: 0, submitted: 0 } };
+    if (sweep.running) throw { code: 'sweep_running', message: 'A bench sweep is measuring. Wait for it to finish, or stop it, then start mining.' };
+    settings.miner = { ...settings.miner, threads: a.config.threads, placement: a.config.placement ?? 'physical', cpu_list: a.config.cpu_list ?? '', hugepages: a.config.hugepages ?? true };
+    const huge = a.config.hugepages !== false;
+    pool = { ...pool, running: true, started_at: now, threads: a.config.threads, stats: { ...pool.stats, connected: true, pool_url: a.config.url, user: a.config.user, code_path: 'avx2', sha256: 'SHA-NI', hashrate: 1040 * a.config.threads, accepted: 0, submitted: 0,
+      cpu_summary: '8 logical, 4 physical cores, 1 L3 domain, 8 MB L3, 512 KB L2 per core',
+      memory: `${a.config.threads} x 2 MB = ${a.config.threads * 2} MB (${a.config.threads > 4 ? `${a.config.threads * 2} MB, L3 is only 8 MB` : `${a.config.threads * 2} MB of 8 MB L3`})`,
+      over_l3: a.config.threads > 4, l3_suggested_threads: a.config.threads > 4 ? 4 : null,
+      hugepages: huge ? 'all' : 'off', hugepages_text: huge ? `all ${a.config.threads} scratchpads on 2 MB pages (${a.config.threads} THP)` : `off (--no-hugepages), ${a.config.threads} scratchpads on 4 KB pages`, hugepages_why: null, hugepages_fix: null } };
     pool.log_tail = [`[${new Date().toLocaleTimeString()}] Hash code path: avx2, SHA-256: SHA-NI, self-test passed`, `[${new Date().toLocaleTimeString()}] Connected to ${a.config.url}`, `[${new Date().toLocaleTimeString()}] Authorized as ${a.config.user}`];
     return pool;
   },
   pool_stop: () => { pool = { ...pool, running: false, stats: { ...pool.stats, connected: false } }; return pool; },
+  miner_sweep_start: (a) => {
+    if (pool.running || solo.generate) throw { code: 'mining', message: 'Stop mining first: the bench sweep needs every CPU to measure fairly.' };
+    const t = () => `[${new Date().toLocaleTimeString()}]`;
+    sweep = { ...noSweep(), running: true, started_at: Math.floor(Date.now() / 1000), options: a.options,
+      stats: { ...pool.stats, code_path: 'avx2', sha256: 'SHA-NI', cpu_summary: '8 logical, 4 physical cores, 1 L3 domain, 8 MB L3, 512 KB L2 per core', memory: '8 x 2 MB = 16 MB (16 MB, L3 is only 8 MB)', over_l3: true, l3_suggested_threads: 4, hugepages: 'all', hugepages_text: 'all 8 scratchpads on 2 MB pages (8 THP)' } };
+    settings.miner.sweep_step_secs = a.options.step_secs;
+    let i = 0;
+    const tick = () => {
+      if (!sweep.running) return;
+      if (i < SWEEP_PLAN.length) {
+        const [label, n, cpus, rate] = SWEEP_PLAN[i];
+        sweep = { ...sweep, steps: [...sweep.steps, { step: i + 1, steps: SWEEP_PLAN.length, check: false, label, hashrate: rate, per_thread: rate / n, cpus }], log_tail: [...sweep.log_tail, `${t()}   [${i + 1}/${SWEEP_PLAN.length}] ${label}`] };
+        i += 1;
+        emit('miner-sweep', sweep);
+        sweepTimer = setTimeout(tick, 120);
+        return;
+      }
+      const result: T.SweepResult = {
+        threads: 4, hashrate: 4260, cpu_list: '0-3', not_pinned: false, no_hugepages: false, impl_name: null, code_path: 'avx2',
+        placement_label: '4 cores (one thread per core)', pinning_gain_pct: 3.1, hugepages_gain_pct: 6.4,
+        scratchpad_note: '4 x 2 MB = 8 MB, 8 MB of 8 MB L3', fewer_threads_note: null, notes: [],
+        launch_command: 'bsty-miner -o stratum+tcp://POOL_HOST:PORT -u YOUR_BSTY_ADDRESS.WORKER -p x -t 4 --cpu-list 0-3',
+        table: ['Thread sweep results (avx2, 2 MB pages, 15 s per step):'], measured_at: Math.floor(Date.now() / 1000),
+      };
+      sweep = { ...sweep, running: false, finished_at: Math.floor(Date.now() / 1000), result };
+      emit('miner-sweep', sweep);
+    };
+    sweepTimer = setTimeout(tick, 120);
+    return sweep;
+  },
+  miner_sweep_status: () => sweep,
+  miner_sweep_cancel: () => { if (sweepTimer) clearTimeout(sweepTimer); if (sweep.running) sweep = { ...sweep, running: false, cancelled: true, finished_at: Math.floor(Date.now() / 1000) }; emit('miner-sweep', sweep); return sweep; },
+  miner_use_sweep: () => {
+    const r = sweep.result;
+    if (!r) throw { code: 'no_sweep', message: 'Run a bench sweep first.' };
+    settings.miner = { ...settings.miner, threads: r.threads, cpu_list: r.cpu_list ?? '', placement: r.not_pinned ? 'os' : settings.miner.placement, hugepages: !r.no_hugepages, last_sweep: r };
+    return { threads: r.threads, placement: settings.miner.placement, cpu_list: settings.miner.cpu_list, hugepages: settings.miner.hugepages };
+  },
+  miner_tuning_save: (a) => {
+    if (a.tuning.cpu_list.trim() && !/^[0-9]+(-[0-9]+)?(,\s*[0-9]+(-[0-9]+)?)*$/.test(a.tuning.cpu_list.trim())) throw { code: 'miner', message: 'The CPU list should look like 0-7 or 0,2,4,6 (CPU numbers from 0 to 1023).' };
+    settings.miner = { ...settings.miner, ...a.tuning, cpu_list: a.tuning.cpu_list.trim() };
+    return a.tuning;
+  },
+  miner_hugepage_setup: (a) => ({
+    output: `Huge pages for ${a.threads} mining threads: ${a.threads} x 2 MB = ${a.threads * 2} MB\n\nExplicit 2 MB huge pages (vm.nr_hugepages): 0 reserved, 0 free\nTransparent huge pages: madvise\n\nReserve ${a.threads} pages (needs root; lasts until reboot):\n  sudo sysctl -w vm.nr_hugepages=${a.threads}\n\nTest allocation: ${a.threads} of ${a.threads} scratchpads on 2 MB pages (${a.threads} THP)`,
+    test_huge: a.threads, test_total: a.threads, changed: false, exit_code: 0,
+  }),
   ord_inscriptions: (a) => ({ total: 5, page: a.page, limit: 48, inscriptions: inscriptionCards() }),
   ord_inscription: (a) => {
     const c = inscriptionCards().find((x) => x.id === a.id) ?? inscriptionCards()[0];

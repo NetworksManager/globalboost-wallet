@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-miner-tuning-save"
+description = "Enables the miner_tuning_save command without any pre-configured scope."
+commands.allow = ["miner_tuning_save"]
+
+[[permission]]
+identifier = "deny-miner-tuning-save"
+description = "Denies the miner_tuning_save command without any pre-configured scope."
+commands.deny = ["miner_tuning_save"]

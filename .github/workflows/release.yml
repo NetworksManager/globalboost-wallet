@@ -63,8 +63,9 @@ jobs:
           fi
           echo "version=$app" >> "$GITHUB_OUTPUT"
 
-  # globalboostd (the built-in node) and bsty-miner for every platform, built from
-  # GlobalBoost Core and checked on each OS. They go inside the installers.
+  # globalboostd (the built-in node, from GlobalBoost Core) and bsty-miner (from
+  # GlobalBoost/bsty-miner) for every platform, checked on each OS. They go inside
+  # the installers.
   sidecars:
     name: Node and miner
     uses: ./.github/workflows/sidecars.yml

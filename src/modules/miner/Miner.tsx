@@ -5,8 +5,9 @@ import { api, on } from '../../lib/api';
 import { decodeAddress } from '../../lib/bsty/address';
 import { PARAMS } from '../../lib/bsty/params';
 import { formatDuration, formatHashrate, shortId } from '../../lib/format';
-import type { MinerStatus, PoolSnapshot, WalletAddress } from '../../lib/types';
+import type { MinerStatus, MinerTuning, PoolSnapshot, WalletAddress } from '../../lib/types';
 import { Button, Callout, Field, PageHead, Pill, Segmented } from '../../ui';
+import { Tuning } from './Tuning';
 
 type Payout = 'new' | 'wallet' | 'other';
 
@@ -67,6 +68,9 @@ export function Miner() {
   const [other, setOther] = useState('');
   const [addresses, setAddresses] = useState<WalletAddress[] | null>(null);
   const [pool, setPool] = useState({ url: settings?.miner.pool_url ?? '', user: settings?.miner.pool_user ?? '', password: settings?.miner.pool_password || 'x' });
+  const [tuning, setTuning] = useState<Omit<MinerTuning, 'threads'>>({
+    placement: settings?.miner.placement ?? 'physical', cpu_list: settings?.miner.cpu_list ?? '', hugepages: settings?.miner.hugepages ?? true,
+  });
   const [busy, setBusy] = useState(false);
   const network = (settings?.node.network ?? 'mainnet') as keyof typeof PARAMS;
 
@@ -133,7 +137,7 @@ export function Miner() {
       <div className="grid grid-2" style={{ marginTop: info?.platform === 'windows' ? '1rem' : 0 }}>
         <section className="card stack" aria-labelledby="m-set">
           <h2 id="m-set"><Cpu aria-hidden="true" style={{ verticalAlign: '-4px', marginRight: 8 }} />Settings</h2>
-          <Field label={`CPU threads: ${threads} of ${st?.cpus ?? '?'}`} htmlFor="m-threads" hint="Using all threads is fastest. Half keeps the computer responsive.">
+          <Field label={`CPU threads: ${threads} of ${st?.cpus ?? '?'}`} htmlFor="m-threads" hint="The bench sweep below finds the fastest count for this processor. Fewer threads keep the computer cooler and responsive.">
             <input id="m-threads" type="range" min={1} max={st?.cpus ?? 8} value={threads} onChange={(e) => setThreads(Number(e.target.value))} style={{ width: '100%', minHeight: '2rem' }} />
           </Field>
           {mode === 'solo' ? (
@@ -151,7 +155,7 @@ export function Miner() {
                 {soloOn ? (
                   <Button variant="danger" size="lg" icon={<Square aria-hidden="true" />} busy={busy} onClick={() => act(() => api.soloStop(), 'Mining stopped.')}>Stop mining</Button>
                 ) : (
-                  <Button variant="primary" size="lg" icon={<Play aria-hidden="true" />} busy={busy} disabled={!st?.solo_supported || !payoutReady} onClick={startSolo}>Start solo mining</Button>
+                  <Button variant="primary" size="lg" icon={<Play aria-hidden="true" />} busy={busy} disabled={!st?.solo_supported || !payoutReady || !!st?.sweep_running} onClick={startSolo}>Start solo mining</Button>
                 )}
               </div>
               <p className="small muted" style={{ margin: 0 }}>Your wallet can stay locked while mining. Rewards can be spent after 100 confirmations.</p>
@@ -172,7 +176,8 @@ export function Miner() {
                 {poolOn ? (
                   <Button variant="danger" size="lg" icon={<Square aria-hidden="true" />} busy={busy} onClick={() => act(() => api.poolStop(), 'Pool mining stopped.')}>Stop mining</Button>
                 ) : (
-                  <Button variant="primary" size="lg" icon={<Users aria-hidden="true" />} busy={busy} disabled={!pool.url || !pool.user || !st?.pool_binary_found} onClick={() => act(() => api.poolStart({ ...pool, threads, cpu_priority: 0, tls_verify: true }), 'Connecting to the pool...')}>Start pool mining</Button>
+                  <Button variant="primary" size="lg" icon={<Users aria-hidden="true" />} busy={busy} disabled={!pool.url || !pool.user || !st?.pool_binary_found || !!st?.sweep_running}
+                    onClick={() => act(() => api.poolStart({ ...pool, threads, cpu_priority: 0, tls_verify: true, placement: tuning.placement, cpu_list: tuning.cpu_list.trim() || null, hugepages: tuning.hugepages }), 'Connecting to the pool...')}>Start pool mining</Button>
                 )}
               </div>
             </>
@@ -199,12 +204,17 @@ export function Miner() {
               <p className="small muted" style={{ margin: 0 }}>Solo mining is luck. The estimate is a long-run average: you may wait a long time, then find several blocks close together.</p>
               <details open={soloOn}>
                 <summary>Miner log</summary>
-                <pre className="log">{(st?.solo_log ?? []).join('\n') || 'Nothing yet. The node logs when mining starts, stops and finds a block.'}</pre>
+                <pre className="log" tabIndex={0} aria-label="Solo miner log">{(st?.solo_log ?? []).join('\n') || 'Nothing yet. The node logs when mining starts, stops and finds a block.'}</pre>
               </details>
             </>
           ) : (
             <>
-              <div className="row"><Pill kind={st?.pool.stats.connected ? 'ok' : poolOn ? 'warn' : undefined}>{st?.pool.stats.connected ? 'Connected' : poolOn ? 'Connecting' : 'Stopped'}</Pill>{st?.pool.stats.code_path && <Pill kind="info">{st.pool.stats.code_path}</Pill>}</div>
+              <div className="row">
+                <Pill kind={st?.pool.stats.connected ? 'ok' : poolOn ? 'warn' : undefined}>{st?.pool.stats.connected ? 'Connected' : poolOn ? 'Connecting' : 'Stopped'}</Pill>
+                {st?.pool.stats.code_path && <Pill kind="info">{st.pool.stats.code_path}</Pill>}
+                {poolOn && st?.pool.stats.hugepages === 'all' && <Pill kind="ok" tip={st.pool.stats.hugepages_text ?? undefined}>2 MB pages</Pill>}
+                {poolOn && (st?.pool.stats.hugepages === 'none' || st?.pool.stats.hugepages === 'partial') && <Pill kind="warn" tip="See Performance tuning below">Huge pages missing</Pill>}
+              </div>
               <div className="grid grid-2">
                 <div className="stat"><span className="stat-label">Hashrate</span><span className="stat-value">{formatHashrate(st?.pool.stats.hashrate ?? 0)}</span></div>
                 <div className="stat"><span className="stat-label">Accepted shares</span><span className="stat-value">{st?.pool.stats.accepted ?? 0} / {st?.pool.stats.submitted ?? 0}</span></div>
@@ -213,11 +223,12 @@ export function Miner() {
               </div>
               <p className="small muted" style={{ margin: 0 }}>The estimate is before the pool's fee{node?.connected ? '' : ' and needs your node for the network hashrate'}. The pool decides when it pays out.</p>
               {st?.pool.stats.last_error && <Callout kind="caution"><p>{st.pool.stats.last_error}</p></Callout>}
-              <details open={poolOn}><summary>Miner log</summary><pre className="log">{(st?.pool.log_tail ?? []).join('\n') || 'No output yet.'}</pre></details>
+              <details open={poolOn}><summary>Miner log</summary><pre className="log" tabIndex={0} aria-label="Pool miner log">{(st?.pool.log_tail ?? []).join('\n') || 'No output yet.'}</pre></details>
             </>
           )}
         </section>
       </div>
+      <Tuning st={st} threads={threads} setThreads={setThreads} tuning={tuning} setTuning={setTuning} />
     </>
   );
 }

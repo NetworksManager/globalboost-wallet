@@ -18,8 +18,11 @@
 | A compromised web page inside the app | Window capabilities: the Studio window can call no commands; the main window only the listed ones. |
 | Leaving the wallet for video calls | Boostr rooms open in the system browser, never inside the wallet window, so camera and microphone permissions stay with the browser. The only command involved builds `https://boostr.live/join/<name>` itself and accepts only names made of letters, digits, `-` and `_`, so the UI cannot use it to open any other site. A dialog explains what Boostr can see before each room opens; rooms can be turned off in Settings. |
 | The built-in node | It runs as your user with its own data folder. RPC listens on 127.0.0.1 only, on a port of its own, with a fresh cookie password each start that only your user can read. It accepts no incoming peer connections (`-listen=0`). With Tor on, the wallet waits for Tor and starts the node with `-proxy`, so every peer connection and seed lookup goes through Tor; it never starts the node without Tor while Tor is on. |
-| Tampered node or miner binaries | Installers carry `globalboostd` and `bsty-miner` built by GitHub Actions from the GlobalBoost Core tag pinned in `src-tauri/binaries/CORE_REF`, never downloaded at run time. Each build is smoke-tested (the miner's known-answer self-test and real regtest mining) before it goes into an installer, and the installers are covered by `SHA256SUMS.txt`. |
+| Tampered node or miner binaries | Installers carry `globalboostd` and `bsty-miner` built by GitHub Actions, the node from the GlobalBoost Core tag pinned in `src-tauri/binaries/CORE_REF` and the miner from the bsty-miner commit pinned in `src-tauri/binaries/MINER_REF` (a full commit hash, so it cannot move), never downloaded at run time. Each build is smoke-tested (the miner's `make check` and known-answer self-test, a short bench sweep, and real regtest mining) before it goes into an installer, and the installers are covered by `SHA256SUMS.txt`. |
 | Mining without exposing keys | Starting the node or the miner never needs the wallet password. Solo mining pays an address the node already knows, or one you enter, which is checked before mining starts. |
+| Miner tuning changing the system | The bench sweep only measures. *Huge page setup* runs `bsty-miner --setup-hugepages` only when you select it; without root or administrator rights it only explains the steps. If the wallet does have those rights, bsty-miner applies them (Linux: reserves `vm.nr_hugepages` until reboot; Windows: grants "Lock pages in memory" to the current account) and the result says so. CI's smoke test never runs it. |
+| Linking payments to your IP address | *Only broadcast over Tor* (Settings, or per transaction) refuses to broadcast unless the node reaches its peers only through Tor. Checked with `getnetworkinfo` before every such broadcast. |
+| PayJoin: a dishonest receiver | Keys never leave Core: the receiver's inputs must arrive finalized, so Core only signs the payer's own inputs, which must be exactly the original's. The proposal passes BIP78's sender checklist before Core sees it: same version, lock time and sequences; no key paths or partial signatures; payer inputs all present and unsigned; receiver inputs signed and of the payer's type; every payer output kept; the payment output may only grow (output substitution is always disabled); at most `maxadditionalfeecontribution` (the fee of one payer-type input at the original rate) taken from the change, and only for fees; total fee and fee rate not lower. The signed result is compared with the checked proposal again and passes `testmempoolaccept`. Endpoints must be https or .onion; with Tor on the request goes through Tor. Any failure sends the original transaction (or nothing, if the fallback is off). |
 | Typos in addresses | Checksums verified as you type; Bitcoin and other-network addresses rejected with clear messages; addresses shown in groups of four. |
 
 ## Recommendations for users
@@ -53,6 +56,11 @@
   message with the wallet's first legacy key; only sign that message in this wallet.
 * Private notes reveal that a note exists, its padded size, the number of keys that can
   open it and its receiver; a passphrase is only as strong as its length.
+* PayJoin: the receiver learns the payer's inputs (as with any payment) and, without Tor,
+  the payer's IP address. A receiver that refuses or misbehaves gets the ordinary
+  transaction, which it could broadcast anyway. PayJoin receiving is not available yet.
+* Silent payment (stealth) addresses and MuSig2 are not supported yet: both need
+  GlobalBoost Core support so keys stay in Core (see the implementation plan).
 * Pool mining connects straight to the pool, not through Tor, and `stratum+tcp` is not
   encrypted: the pool and the network see your IP address and your payout address. The
   Miner screen says so when Tor is on.

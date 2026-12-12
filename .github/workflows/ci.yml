@@ -169,9 +169,9 @@ jobs:
           ./configure --disable-tests --disable-bench --without-gui --disable-zmq --without-miniupnpc \
             --without-natpmp --disable-fuzz-binary --with-sqlite --without-bdb --disable-man --without-libs \
             CXXFLAGS="-O1 -g0"
-          make -j"$(nproc)" -C src globalboostd globalboost-cli bsty-miner
+          make -j"$(nproc)" -C src globalboostd globalboost-cli
           mkdir -p ../core-bin
-          cp src/globalboostd src/globalboost-cli src/bsty-miner ../core-bin/
+          cp src/globalboostd src/globalboost-cli ../core-bin/
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Start a regtest node
@@ -194,12 +194,27 @@ jobs:
         env:
           GBW_REGTEST_DATADIR: ${{ env.DATADIR }}
         run: cargo test -p globalboost-wallet --no-default-features --locked inscribe_regtest -- --nocapture
-      - name: Built-in node manager (start, take over, mine, stop, notice exits)
+      - name: PayJoin (BIP78 sender against a receiver wallet, greedy receiver, no fallback)
+        env:
+          GBW_REGTEST_DATADIR: ${{ env.DATADIR }}
+        run: cargo test -p globalboost-wallet --no-default-features --locked payjoin_on_regtest -- --nocapture
+      - name: Built-in node manager (start, take over, mine, stop, Tor proxy, notice exits)
         env:
           GBW_GLOBALBOOSTD: ${{ github.workspace }}/core-bin/globalboostd
         run: cargo test -p bsty-node --test managed --locked -- --nocapture
-      - name: bsty-miner self-test
-        run: core-bin/bsty-miner --selftest
+      # The pool miner the installers bundle: GlobalBoost/bsty-miner at MINER_REF.
+      - name: Check out bsty-miner
+        run: |
+          miner=$(tr -d ' \r\n' < src-tauri/binaries/MINER_REF)
+          git init -q miner-src
+          git -C miner-src fetch -q --depth 1 https://github.com/GlobalBoost/bsty-miner "$miner"
+          git -C miner-src checkout -q FETCH_HEAD
+      - name: bsty-miner make check (self-test, every code path against the wallet's yescrypt)
+        run: make -C miner-src -j"$(nproc)" bsty-miner && make -C miner-src check
+      - name: Miner supervisor with the real bsty-miner (startup lines, bench sweep, huge page advice)
+        env:
+          GBW_BSTY_MINER: ${{ github.workspace }}/miner-src/bsty-miner
+        run: cargo test -p bsty-miner --locked live_ -- --nocapture
       - name: Node log
         if: failure()
         run: tail -n 200 "$DATADIR/regtest/debug.log"

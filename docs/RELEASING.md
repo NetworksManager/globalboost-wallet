@@ -72,8 +72,10 @@ Signing). Once you have one, add a signing step before **Collect installers** in
 ## The built-in node and miner
 
 Every installer includes `globalboostd` (the built-in node) and `bsty-miner` (pool mining).
-The **Node and miner binaries** workflow (`.github/workflows/sidecars.yml`) builds both from
-GlobalBoost Core at the tag in `src-tauri/binaries/CORE_REF`:
+The **Node and miner binaries** workflow (`.github/workflows/sidecars.yml`) builds the node from
+GlobalBoost Core at the tag in `src-tauri/binaries/CORE_REF`, and the miner from
+GlobalBoost/bsty-miner at the commit in `src-tauri/binaries/MINER_REF` (its own Makefile, every
+SIMD code path compiled in; `make check` runs on native builds):
 
 | Target | Built on | How |
 |---|---|---|
@@ -83,14 +85,18 @@ GlobalBoost Core at the tag in `src-tauri/binaries/CORE_REF`:
 | macOS Intel | `macos-15-intel` | same |
 
 Each result is then checked on its own system: the node starts, `bsty-miner --selftest`
-passes, and a regtest node's built-in miner finds blocks. The release build puts them in
+passes, the miner has the tuning options and a short `--bench-sweep` prints a recommendation, and
+a regtest node's built-in miner finds blocks. The release build puts them in
 `src-tauri/binaries/` (the Mac app gets universal copies made with `lipo`), builds with
 `--config src-tauri/tauri.sidecars.conf.json`, and fails if an installer is missing either
-program. Builds are cached per Core tag, so only the first release after a change waits for
-them (about 15 minutes, longer for Intel Macs).
+program. The node is cached per Core tag and the miner per miner commit, so only the first release
+after a change waits (about 15 minutes for the node, longer for Intel Macs; a minute or two
+for the miner).
 
-To ship a newer GlobalBoost Core, change `src-tauri/binaries/CORE_REF` in a pull request. CI
-then tests the wallet against it and the next release bundles it.
+To ship a newer GlobalBoost Core, change `src-tauri/binaries/CORE_REF` in a pull request. To
+ship a newer bsty-miner, put the full commit hash from github.com/GlobalBoost/bsty-miner into
+`src-tauri/binaries/MINER_REF`. CI then tests the wallet against them and the next release
+bundles them.
 
 ## When a job fails
 
@@ -107,6 +113,7 @@ then tests the wallet against it and the next release bundles it.
 
 * The regtest job builds GlobalBoost Core from the tag in `src-tauri/binaries/CORE_REF` (now
   `v25.1.0`) and caches it, so only the first run after a change pays the few minutes the build
-  takes. It also runs the built-in node manager against that node.
+  takes. It also runs the built-in node manager against that node, and builds bsty-miner at
+  `MINER_REF` for its `make check` and the wallet's live miner tests.
 * The minimum Rust version job reads `rust-version` from `Cargo.toml`. Raise it there when a
   dependency update needs a newer Rust.

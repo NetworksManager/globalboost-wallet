@@ -628,6 +628,7 @@ version = "0.1.0"
 dependencies = [
  "bsty-chain",
  "bsty-rpc",
+ "bsty-tor",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2417,6 +2418,7 @@ dependencies = [
  "ciborium",
  "hex",
  "open",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tauri",

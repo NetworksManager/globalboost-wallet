@@ -12,6 +12,11 @@ pub struct PaymentUri {
     pub amount: Option<Amount>,
     pub label: Option<String>,
     pub message: Option<String>,
+    /// PayJoin (BIP78) endpoint of the receiver (`pj=`): an https or .onion URL.
+    pub pj: Option<String>,
+    /// `pjos=0`: the receiver does not allow its payment output to be changed. The wallet
+    /// never accepts a changed payment output anyway.
+    pub pj_output_substitution: Option<bool>,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -42,6 +47,8 @@ impl PaymentUri {
                 "amount" => uri.amount = Some(Amount::parse_coins(&v)?),
                 "label" => uri.label = Some(v.into_owned()),
                 "message" => uri.message = Some(v.into_owned()),
+                "pj" => uri.pj = Some(v.into_owned()),
+                "pjos" => uri.pj_output_substitution = Some(v != "0"),
                 other if other.starts_with("req-") => return Err(UriError::UnknownRequired(other.to_string())),
                 _ => {}
             }
@@ -63,6 +70,12 @@ impl PaymentUri {
         if let Some(m) = &self.message {
             q.append_pair("message", m);
         }
+        if let Some(pj) = &self.pj {
+            q.append_pair("pj", pj);
+            if self.pj_output_substitution == Some(false) {
+                q.append_pair("pjos", "0");
+            }
+        }
         let q = q.finish();
         if q.is_empty() {
             format!("{scheme}:{addr}")
@@ -83,12 +96,31 @@ mod tests {
             amount: Some(Amount(150_000_000)),
             label: Some("Coffee & cake".into()),
             message: None,
+            pj: None,
+            pj_output_substitution: None,
         };
         let s = u.to_uri(Network::Mainnet);
         assert!(s.starts_with("globalboost:GB1Q"));
         assert!(s.contains("amount=1.5"));
         let back = PaymentUri::parse(&s, Network::Mainnet).unwrap();
         assert_eq!(back, u);
+    }
+
+    #[test]
+    fn payjoin_endpoint() {
+        let s =
+            "globalboost:YEttXw73ax47DKexuaa5CB4vSoPWYAcHZB?amount=2&pj=https%3A%2F%2Fpay.example%2Fpj%3Fid%3D7&pjos=0";
+        let u = PaymentUri::parse(s, Network::Mainnet).unwrap();
+        assert_eq!(u.pj.as_deref(), Some("https://pay.example/pj?id=7"));
+        assert_eq!(u.pj_output_substitution, Some(false));
+        let back = PaymentUri::parse(&u.to_uri(Network::Mainnet), Network::Mainnet).unwrap();
+        assert_eq!(back, u);
+        let u = PaymentUri::parse(
+            "globalboost:YEttXw73ax47DKexuaa5CB4vSoPWYAcHZB?pj=http://abc.onion/pj",
+            Network::Mainnet,
+        )
+        .unwrap();
+        assert_eq!((u.pj.as_deref(), u.pj_output_substitution), (Some("http://abc.onion/pj"), None));
     }
 
     #[test]

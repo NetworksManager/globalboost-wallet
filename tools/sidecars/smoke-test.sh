@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Check bundled programs on the system they are built for:
 #   * globalboostd starts and reports its version
-#   * bsty-miner's self-test passes (every hash code path against the wallet's vectors)
+#   * bsty-miner's self-test passes (every hash code path against the wallet's vectors),
+#     it is the standalone build with CPU tuning, and a short --bench-sweep ends with a
+#     recommendation (this runs the topology, pinning and huge page code on each system)
 #   * a regtest node starts, answers RPC, and its built-in miner (the same optimized
 #     proof-of-work code) finds blocks paying to a wallet address, then stops cleanly
 #
@@ -17,6 +19,12 @@ chmod +x "$node" "$miner" 2>/dev/null || true
 
 "$node" -version | head -1
 "$miner" --selftest
+"$miner" --help | grep -q -- '--setup-hugepages' || { echo "bsty-miner lacks the tuning options"; exit 1; }
+"$miner" --show-topology --no-color
+sweep=$("$miner" --bench-sweep --bench-time 2 --no-color 2>&1)
+echo "$sweep" | tail -n 25
+echo "$sweep" | grep -q '^Recommended: ' || { echo "bench sweep printed no recommendation"; exit 1; }
+echo "$sweep" | grep -q 'Launch command:' || { echo "bench sweep printed no launch command"; exit 1; }
 
 data=$(mktemp -d)
 data_arg=$data

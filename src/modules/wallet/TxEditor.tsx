@@ -7,7 +7,7 @@ import { useApp, withUnlock } from '../../lib/appstate';
 import { api, isTauri, pickFile, pickSavePath, saveText } from '../../lib/api';
 import { bbqrParts } from '../../lib/bsty/bbqr';
 import { formatAmount, shortId } from '../../lib/format';
-import type { PsbtView } from '../../lib/types';
+import type { BroadcastPrivacy, PsbtView } from '../../lib/types';
 import { Button, Callout, Chunked, CopyButton, Dialog, Field, PageHead, QrCode } from '../../ui';
 import { PsbtDetails } from './PsbtDetails';
 
@@ -83,6 +83,15 @@ export function TxEditor() {
   const [busy, setBusy] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [torOnly, setTorOnly] = useState(false);
+  const [privacy, setPrivacy] = useState<BroadcastPrivacy | null>(null);
+  // How the broadcast would leave this computer, refreshed when the dialog opens or the choice changes.
+  useEffect(() => {
+    if (!confirm) return;
+    let live = true;
+    api.broadcastPrivacy(torOnly).then((p) => live && setPrivacy(p)).catch(() => live && setPrivacy(null));
+    return () => { live = false; };
+  }, [confirm, torOnly]);
   const [combine, setCombine] = useState(false);
   const [other, setOther] = useState('');
   const [memo, setMemo] = useState('');
@@ -112,13 +121,20 @@ export function TxEditor() {
   }
 
   const danger = view.warnings.filter((w) => w.level === 'danger');
+  const torBlocked = !!privacy && !privacy.can_broadcast;
   const recipients = view.outputs.filter((o) => !o.mine);
 
   const broadcast = async () => {
     setBusy('broadcast');
     try {
-      const r = await api.broadcastPsbt(view.psbt, memo || undefined);
-      toast('success', `Sent. Transaction ${shortId(r.txid)} is on its way.`);
+      if (view.payjoin) {
+        const o = await api.payjoinSend(view.psbt, memo || undefined, torOnly);
+        if (o.payjoined) toast('success', `Sent with PayJoin: the receiver added ${o.receiver_inputs} coin${o.receiver_inputs === 1 ? '' : 's'}. Transaction ${shortId(o.txid)} is on its way.`);
+        else toast('info', `PayJoin did not work (${o.fallback_reason}), so the payment was sent normally. Transaction ${shortId(o.txid)} is on its way.`);
+      } else {
+        const r = await api.broadcastPsbt(view.psbt, memo || undefined, torOnly);
+        toast('success', `Sent. Transaction ${shortId(r.txid)} is on its way.`);
+      }
       setConfirm(false);
       openEditor(null);
       setView(null);
@@ -204,7 +220,7 @@ export function TxEditor() {
         <Dialog
           title="Send this transaction?"
           onClose={() => setConfirm(false)}
-          footer={<><Button onClick={() => setConfirm(false)}>Go back</Button><Button variant="primary" busy={busy === 'broadcast'} icon={<Radio aria-hidden="true" />} onClick={broadcast}>Yes, broadcast now</Button></>}
+          footer={<><Button onClick={() => setConfirm(false)}>Go back</Button><Button variant="primary" busy={busy === 'broadcast'} disabled={torBlocked} icon={<Radio aria-hidden="true" />} onClick={broadcast}>Yes, broadcast now</Button></>}
         >
           <Callout kind="caution" title="This cannot be undone">
             <p>Once broadcast, the payment cannot be cancelled. Check the addresses one more time.</p>
@@ -219,6 +235,16 @@ export function TxEditor() {
           </ul>
           <p>Network fee: <strong>{view.fee != null ? formatAmount(view.fee, unit) : 'unknown'}</strong></p>
           <Field label="Label for your history (optional)" htmlFor="memo"><input id="memo" className="input" value={memo} onChange={(e) => setMemo(e.target.value)} /></Field>
+          <label className="check">
+            <input type="checkbox" checked={torOnly || !!settings?.privacy.broadcast_tor_only} disabled={!!settings?.privacy.broadcast_tor_only} onChange={(e) => setTorOnly(e.target.checked)} />
+            <span><strong>Only broadcast over Tor</strong><br /><span className="muted">{settings?.privacy.broadcast_tor_only ? 'On for every transaction (Settings > Privacy and Tor).' : 'For a sensitive payment: send only if peers cannot see your IP address.'}</span></span>
+          </label>
+          {privacy && <Callout kind={torBlocked ? 'caution' : privacy.node_relays_privately ? 'success' : 'info'} role="status"><p>{privacy.message}</p></Callout>}
+          {view.payjoin && (
+            <Callout kind="info" title="PayJoin">
+              <p>The receiver ({view.payjoin.host}) adds a coin of its own before this goes out{view.payjoin.onion ? ', over Tor' : ''}. Your wallet checks that you still pay exactly the amounts above, plus at most the small fee for the receiver's coin, then signs again. {settings?.privacy.payjoin_fallback ? 'If anything is wrong, the payment is sent normally instead.' : 'If anything is wrong, nothing is sent.'}</p>
+            </Callout>
+          )}
         </Dialog>
       )}
     </>

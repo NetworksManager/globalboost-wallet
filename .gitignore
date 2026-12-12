@@ -5,6 +5,7 @@ src-tauri/gen/
 src-tauri/binaries/*
 !src-tauri/binaries/README.md
 !src-tauri/binaries/CORE_REF
+!src-tauri/binaries/MINER_REF
 *.log
 .DS_Store
 screenshots/tmp/

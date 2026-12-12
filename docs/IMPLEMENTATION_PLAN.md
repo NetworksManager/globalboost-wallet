@@ -21,16 +21,37 @@ Status key: **Done** = in this repository with tests. **Next** = designed, not b
 6. **Transaction editor**: decode/analyze, ownership and change marking, warnings, sign, combine, update, save `.psbt`, BBQr QR, broadcast with `testmempoolaccept` first, RBF fee bump.
 7. **Labels**: BIP-329 import/export, address labels mirrored into Core.
 
-## Phase 2. Privacy (Done)
+## Phase 2. Privacy (Done, with Next items)
 
 1. Arti-based built-in Tor with SOCKS bridge; external proxy mode; no fallback to direct.
 2. UI cannot open network connections (CSP); every request goes through Rust.
 3. Tor status in the top bar and Settings; bootstrap progress events.
+4. **Tor-only broadcast for any transaction**: *Settings > Privacy and Tor* for every
+   transaction, or per transaction in the send dialog; `broadcast_psbt` refuses unless the
+   node reaches its peers only through a proxy (`getnetworkinfo`). Shared with inscriptions.
+5. **PayJoin sending (BIP78 v1)**: `pj=`/`pjos=` in payment links; the signed original goes to
+   the receiver (through Tor when on; https or .onion only); the proposal passes BIP78's
+   whole sender checklist (`src-tauri/src/payjoin.rs`); Core re-signs only the payer's
+   inputs; falls back to the original unless the user turned the fallback off. The wallet
+   always sends `disableoutputsubstitution=true`. Tested against a BIP78 receiver backed by
+   a second Core wallet on regtest, including a greedy receiver.
+* Next:
+  1. **PayJoin receiving**: needs an endpoint the payer can reach. Plan: an Arti onion service
+     run by the wallet while the Receive screen shows a PayJoin link; the wallet adds one
+     of its coins of the same type, Core signs it, BIP78 receiver checks on the original
+     (`testmempoolaccept`, input ownership, no reused proposals).
+  2. **PayJoin v2** (BIP77, asynchronous through a directory) once a GlobalBoost directory exists.
+  3. **Silent payments (BIP-352, stealth addresses)**: recognized today (`bsty-chain::silent`,
+     Send) with a plain explanation. Paying needs Core to do the input-key ECDH (keys never
+     leave it); receiving needs a block scan with the scan key (`getblock` verbosity 3) plus
+     Core signing with tweaked keys; GlobalBoost needs its own address prefix so a Bitcoin
+     `sp1` address is never paid on the BSTY chain.
 
 ## Phase 3. Multisig and hardware (Done, with Next items)
 
-* Done: M-of-N wizard (wsh, sh-wsh, Taproot sortedmulti_a), xpub/Zpub/Ypub normalisation, fingerprint/path validation, first-address check, set-up file export, watch-only wallet import, PSBT round trips (file, QR, combine).
+* Done: M-of-N wizard (wsh, sh-wsh, Taproot sortedmulti_a), xpub/Zpub/Ypub normalisation, fingerprint/path validation, first-address check, set-up file export, watch-only wallet import, PSBT round trips (file, QR, combine), hardware wallets through Core's external signer (HWI) and air-gapped signing by file or animated QR.
 * Next:
+  0. **MuSig2** (BIP-327/390): a group signing as one Taproot key. Needs a GlobalBoost Core release with `musig()` descriptors and MuSig2 signing, so keys stay in Core and on devices (the app will not hold MuSig2 nonces or keys itself). The Taproot option in the wizard says so.
   1. **HWI direct**: optional bundled HWI so the app can enumerate devices and request address display without configuring `-signer` in Core.
   2. **QR scanning**: camera input (jsQR, Apache-2.0) to read BBQr and UR from air-gapped signers.
   3. **BSMS** (BIP-129) coordinator flow for multisig set-up.
@@ -43,7 +64,7 @@ Status key: **Done** = in this repository with tests. **Next** = designed, not b
 | Ordinals | Wallet inscriptions, auto-freeze, gallery with filters, detail with owner/boost point/boost/history, sealed viewer (`ordcontent://` + sandbox), live mempool with projected blocks and fees, inscription transfer planner with padding and double boost-flow check, **inscribing from the wallet** (Phase 4a) | WebSocket push (`/api/v1/ws`) instead of polling; PSBT sell offers (SIGHASH_SINGLE\|ANYONECANPAY) with buyer-side verification; collections browsing |
 | Paper wallet | Single, print (3 per page), BIP38, bulk CSV, brain (with strength gate), vanity combine, Shamir split/rebuild, key details with 0.16/0.17 formats | Read BSTY Paper Wallet split shares (secrets.js format); EC-multiply BIP38 decrypt; print layout matching paperwallet.globalboost.ai artwork |
 | Private AI Studio | Local discovery, streaming chat, blind compare, loopback guard, opt-in SearxNG search, full Studio in an isolated window | Document chat over wallet-free local files; GlobalBoost-1 and GlobalBoost Builder model presets once published |
-| Mining | Solo via Core 25.1 RPC, pool via bundled bsty-miner, live stats, stops with the window | Idle-only mining; per-thread stats (`s` console command via a pipe); `--bench-sweep` helper |
+| Mining | Solo via Core 25.1 RPC; pool via bsty-miner built from GlobalBoost/bsty-miner at `MINER_REF`; live stats; **performance tuning**: bench sweep with recommendation and *Use these settings*, placement (physical/SMT/OS), CPU list, huge pages on/off with status, L3 advice and fix command, *Huge page setup*; stops with the window | Idle-only mining; per-thread stats (`s` console command via a pipe); tuning flags for solo mining (needs a newer in-tree miner in GlobalBoost Core) |
 
 ## Phase 4a. Inscribing (Done)
 
@@ -79,7 +100,7 @@ Next:
 1. **Label and settings encryption** with an optional app password (Argon2id + XChaCha20-Poly1305), so labels at rest are private even without disk encryption.
 2. **Reproducible builds** in GitHub Actions for Windows (MSI/NSIS), macOS (universal DMG, notarised) and Linux (AppImage, deb); SHA-256 sums signed with the GlobalBoost release key.
 3. **Updater**: Tauri updater with signature verification, opt-in, through Tor when on.
-4. **Sidecars**: fetch `bsty-miner` and `globalboostd` release artifacts in CI, verify hashes, place under `src-tauri/binaries/` and enable `tauri.sidecars.conf.json`.
+4. **Sidecars** (done): CI builds `globalboostd` from Core at `CORE_REF` and `bsty-miner` from GlobalBoost/bsty-miner at `MINER_REF`, smoke-tests each on its own OS and bundles them.
 5. **Translations**: the paper wallet already supports 11 languages; extract UI strings into message catalogs.
 6. **External audit** of `bsty-ordinals::transfer`, the PSBT flow and the custom URI schemes before a 1.0 release.
 7. `freezePrototype`: re-enable once every UI dependency tolerates a frozen `Object.prototype`.

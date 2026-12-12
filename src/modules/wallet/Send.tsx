@@ -10,11 +10,16 @@ import type { Network, Utxo } from '../../lib/types';
 import { Amount, Button, Callout, Chunked, Empty, Field, PageHead, Segmented } from '../../ui';
 import { MeetAction } from '../boostr/MeetParts';
 
-interface Row { id: number; address: string; amount: string; sendAll: boolean; label: string }
+/** `payjoin`: the PayJoin endpoint from a pasted payment link, kept while the address is unchanged. */
+interface Row { id: number; address: string; amount: string; sendAll: boolean; label: string; payjoin?: { endpoint: string; address: string } }
 
 function useAddressCheck(address: string, network: Network) {
   return useMemo(() => {
     if (!address.trim()) return { error: null as string | null, kind: null as string | null };
+    // BIP-352 silent payment ("stealth") addresses: recognized, not yet payable.
+    if (/^t?sp1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{100,}$/i.test(address.trim())) {
+      return { error: 'This is a silent payment (stealth) address. GlobalBoost Wallet cannot pay those yet: it needs GlobalBoost Core support so your keys never have to leave the node. Ask the receiver for a regular address.', kind: null };
+    }
     try {
       const raw = address.trim().replace(/^globalboost:/i, '').split('?')[0];
       const d = decodeAddress(raw, PARAMS[network]);
@@ -56,8 +61,9 @@ function RecipientRow({ row, index, onChange, onRemove, network, unit, canRemove
             const m = /^globalboost:([^?]+)\??(.*)$/i.exec(v.trim());
             if (m) {
               const q = new URLSearchParams(m[2]);
-              onChange({ ...row, address: m[1], amount: q.get('amount') ?? row.amount, label: q.get('label') ?? row.label });
-            } else onChange({ ...row, address: v });
+              const pj = q.get('pj');
+              onChange({ ...row, address: m[1], amount: q.get('amount') ?? row.amount, label: q.get('label') ?? row.label, payjoin: pj ? { endpoint: pj, address: m[1] } : undefined });
+            } else onChange({ ...row, address: v, payjoin: row.payjoin && row.payjoin.address === v.trim() ? row.payjoin : undefined });
           }}
         />
       </Field>
@@ -66,6 +72,11 @@ function RecipientRow({ row, index, onChange, onRemove, network, unit, canRemove
           <div className="addr-box" aria-label="Address you entered, in groups of four">
             <Chunked value={row.address.trim()} />
           </div>
+          {row.payjoin && (
+            <p className="small" style={{ margin: 0 }}>
+              <strong>PayJoin offered</strong> by the receiver ({(() => { try { return new URL(row.payjoin!.endpoint).host; } catch { return 'unknown server'; } })()}): their coin joins your payment, so outsiders cannot tell which inputs are yours. You can turn this off in Settings &gt; Privacy and Tor.
+            </p>
+          )}
           <MeetAction
             room={row.address.trim()}
             size="sm"
@@ -174,6 +185,10 @@ export function Send() {
         conf_target: null,
         allow_inscribed_inputs: false,
         replaceable: true,
+        payjoin: (() => {
+          const i = rows.findIndex((r) => r.payjoin && r.payjoin.address === r.address.trim());
+          return i >= 0 && settings?.privacy.payjoin ? { endpoint: rows[i].payjoin!.endpoint, recipient: i } : null;
+        })(),
       });
       toast('info', 'Transaction prepared. Review it before signing.');
       openEditor(view);

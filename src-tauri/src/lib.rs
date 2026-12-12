@@ -6,13 +6,16 @@ mod error;
 mod inscribe_regtest;
 mod inscriptions;
 mod labels;
+mod payjoin;
+#[cfg(test)]
+mod payjoin_regtest;
 mod protocol;
 mod settings;
 mod state;
 
 use crate::settings::Settings;
 use crate::state::{AppState, Paths, TorRuntime};
-use bsty_miner::PoolMiner;
+use bsty_miner::{BenchSweep, PoolMiner};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::{Emitter, Manager};
 
@@ -60,8 +63,12 @@ pub fn run() {
             let settings = Settings::load(&paths.settings_file).clamp();
             let handle = app.handle().clone();
             let miner_bin = paths.bin_dir.join(if cfg!(windows) { "bsty-miner.exe" } else { "bsty-miner" });
-            let pool_miner = PoolMiner::new(miner_bin).with_listener(move |snap| {
+            let pool_miner = PoolMiner::new(&miner_bin).with_listener(move |snap| {
                 let _ = handle.emit("pool-miner", snap);
+            });
+            let handle = app.handle().clone();
+            let bench_sweep = BenchSweep::new(&miner_bin).with_listener(move |snap| {
+                let _ = handle.emit("miner-sweep", snap);
             });
             let state = AppState {
                 network: RwLock::new(settings.node.network),
@@ -73,6 +80,8 @@ pub fn run() {
                 tor: tokio::sync::Mutex::new(TorRuntime::Off),
                 tor_status: RwLock::new(Default::default()),
                 pool_miner: Arc::new(pool_miner),
+                bench_sweep: Arc::new(bench_sweep),
+                payjoin: Mutex::new(Default::default()),
                 node_manager: bsty_node::ManagedNode::new(),
                 node_reindex_next: std::sync::atomic::AtomicBool::new(false),
                 ai_jobs: Mutex::new(Default::default()),
@@ -94,8 +103,10 @@ pub fn run() {
                 if window.label() == "main" {
                     let state = window.state::<AppState>();
                     let miner = state.pool_miner.clone();
+                    let sweep = state.bench_sweep.clone();
                     let node = state.node_manager.clone();
                     tauri::async_runtime::block_on(async move {
+                        sweep.cancel().await;
                         miner.stop().await;
                         node.stop(std::time::Duration::from_secs(30)).await;
                     });
@@ -141,6 +152,8 @@ pub fn run() {
             commands::psbt::sign_psbt,
             commands::psbt::update_psbt,
             commands::psbt::combine_psbts,
+            commands::privacy::broadcast_privacy,
+            commands::payjoin::payjoin_send,
             commands::psbt::broadcast_psbt,
             commands::psbt::bump_fee,
             commands::multisig::multisig_preview,
@@ -154,6 +167,12 @@ pub fn run() {
             commands::miner::solo_start,
             commands::miner::solo_stop,
             commands::miner::pool_start,
+            commands::miner::miner_sweep_start,
+            commands::miner::miner_sweep_status,
+            commands::miner::miner_sweep_cancel,
+            commands::miner::miner_use_sweep,
+            commands::miner::miner_tuning_save,
+            commands::miner::miner_hugepage_setup,
             commands::miner::pool_stop,
             commands::ordinals::ord_inscriptions,
             commands::ordinals::ord_inscription,
