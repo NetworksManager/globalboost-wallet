@@ -203,12 +203,15 @@ jobs:
           GBW_GLOBALBOOSTD: ${{ github.workspace }}/core-bin/globalboostd
         run: cargo test -p bsty-node --test managed --locked -- --nocapture
       # The pool miner the installers bundle: GlobalBoost/bsty-miner at MINER_REF.
-      - name: Check out bsty-miner
-        run: |
-          miner=$(tr -d ' \r\n' < src-tauri/binaries/MINER_REF)
-          git init -q miner-src
-          git -C miner-src fetch -q --depth 1 https://github.com/GlobalBoost/bsty-miner "$miner"
-          git -C miner-src checkout -q FETCH_HEAD
+      - name: bsty-miner version
+        run: echo "MINER_REF=$(tr -d ' \r\n' < src-tauri/binaries/MINER_REF)" >> "$GITHUB_ENV"
+      - name: Check out bsty-miner ${{ env.MINER_REF }}
+        uses: actions/checkout@v6
+        with:
+          repository: GlobalBoost/bsty-miner
+          ref: ${{ env.MINER_REF }}
+          path: miner-src
+          persist-credentials: false
       - name: bsty-miner make check (self-test, every code path against the wallet's yescrypt)
         run: make -C miner-src -j"$(nproc)" bsty-miner && make -C miner-src check
       - name: Miner supervisor with the real bsty-miner (startup lines, bench sweep, huge page advice)
