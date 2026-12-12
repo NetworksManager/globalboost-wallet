@@ -357,7 +357,9 @@ async fn reinscription_commit(
     .map_err(|e| FlowError::refused(e.to_string()))?;
     let pre_offset: u64 = p.outputs[..p.recipient_index].iter().map(|o| o.value).sum();
     if p.outputs[p.recipient_index].value != item.commit_value || pre_offset != offset {
-        return Err(FlowError::refused("Internal check failed: the inscribed boost would not start the commit output."));
+        return Err(FlowError::refused(
+            "Internal check failed: the inscribed boost would not start the commit output.",
+        ));
     }
     let ins: Vec<bsty_rpc::OutPoint> =
         p.inputs.iter().map(|c| bsty_rpc::OutPoint { txid: c.txid.clone(), vout: c.vout }).collect();

@@ -124,11 +124,7 @@ pub async fn wallet_overview(state: State<'_, AppState>) -> AppResult<WalletOver
 
     // Subtract value of frozen / inscription-holding coins so they never count as spendable
     let utxos = collect_utxos(&state).await.unwrap_or_default();
-    let frozen_value: Amount = utxos
-        .iter()
-        .filter(|u| u.frozen || !u.inscriptions.is_empty())
-        .map(|u| u.amount)
-        .sum();
+    let frozen_value: Amount = utxos.iter().filter(|u| u.frozen || !u.inscriptions.is_empty()).map(|u| u.amount).sum();
 
     let (spendable, pending, immature) = if watch_only {
         // Watch-only wallets (multisig, hardware) report funds under "watchonly" on some versions.

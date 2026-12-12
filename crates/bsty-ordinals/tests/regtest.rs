@@ -159,7 +159,7 @@ async fn inscribe_on_regtest() {
     assert_eq!(found[0].inscription, image);
     let out_addr = Address::from_script(reveal.output[0].script_pubkey.as_bytes(), net).unwrap().encode();
     assert_eq!(out_addr, dest);
-    assert_eq!(reveal.output[0].value.to_sat(), 546);
+    assert_eq!(reveal.output[0].value.to_boost(), 546);
 
     // ---- 3. Two children of the first inscription in one batch, with a delegate.
     // The app freezes coins holding inscriptions; Core then hides them from listunspent.
@@ -202,7 +202,7 @@ async fn inscribe_on_regtest() {
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].input, 0, "the child is in the first input, so it is not cursed");
         assert_eq!(f[0].inscription.parents, vec![parent_id]);
-        assert_eq!(r.output[1].value.to_sat(), 10_000, "parent value comes back whole");
+        assert_eq!(r.output[1].value.to_boost(), 10_000, "parent value comes back whole");
         if i == 0 {
             assert_eq!(r.input[1].previous_output, op(&first_loc));
         }
@@ -236,7 +236,7 @@ async fn inscribe_on_regtest() {
     let signed = flow::sign(&w, &mut prepared).await.unwrap();
     node.send_raw_transaction(&signed.commit_hex).await.unwrap();
     mine(&node, &w, 1).await;
-    let before = w.get_balances().await.unwrap().mine.trusted.to_sat();
+    let before = w.get_balances().await.unwrap().mine.trusted.to_boost();
     let psbt = flow::recovery_psbt_for(&w, net, &signed.recovery, 2.0).await.unwrap();
     let processed = w.wallet_process_psbt(&psbt, true).await.unwrap();
     assert!(processed.complete, "GlobalBoost Core signs the key path with the merkle-root tweak");
@@ -250,10 +250,10 @@ async fn inscribe_on_regtest() {
     assert_eq!(swept.input[0].witness.len(), 1, "key path: one signature, no script revealed");
     assert!(parse_transaction(&swept).is_empty());
     let committed: u64 = signed.recovery.iter().map(|r| r.value).sum();
-    let back = swept.output[0].value.to_sat();
+    let back = swept.output[0].value.to_boost();
     assert!(back < committed && committed - back < 1_000, "only the sweep fee is spent: {committed} -> {back}");
     assert_eq!(owned(&w, &format!("{sweep}:0")).await, Some(back as i64), "swept to this wallet");
-    let after = w.get_balances().await.unwrap().mine.trusted.to_sat();
+    let after = w.get_balances().await.unwrap().mine.trusted.to_boost();
     assert!(after > before, "funds came back to the wallet");
     // The reveals can no longer be broadcast.
     assert!(flow::test(&node, &signed).await.is_err());

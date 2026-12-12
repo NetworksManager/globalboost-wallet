@@ -63,7 +63,8 @@ impl Amount {
         let whole: i64 = if whole.is_empty() { 0 } else { whole.parse().map_err(|_| AmountError::TooLarge)? };
         let frac_padded = format!("{frac:0<8}");
         let frac: i64 = frac_padded.parse().map_err(|_| AmountError::NotANumber(s.to_string()))?;
-        let boosts = whole.checked_mul(BOOSTS_PER_COIN).and_then(|w| w.checked_add(frac)).ok_or(AmountError::TooLarge)?;
+        let boosts =
+            whole.checked_mul(BOOSTS_PER_COIN).and_then(|w| w.checked_add(frac)).ok_or(AmountError::TooLarge)?;
         if boosts > MAX_MONEY {
             return Err(AmountError::TooLarge);
         }
