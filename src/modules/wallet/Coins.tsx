@@ -32,7 +32,11 @@ function LabelDialog({ utxo, onClose, onSaved }: { utxo: Utxo; onClose: () => vo
 
 export function CoinsView() {
   const { wallet, unit, navigate, toast, refreshWallet, dataVersion, bumpData } = useApp();
-  const { data, loading, error, reload } = useLoad(() => (wallet ? api.listUtxos() : Promise.resolve([] as Utxo[])), [wallet?.name, dataVersion]);
+  const { data, loading, error, reload } = useLoad(async () => {
+    if (!wallet) return [] as Utxo[];
+    await api.ordWalletInscriptions().catch(() => {}); // populate wallet_inscriptions so UTXOs get inscription IDs
+    return api.listUtxos();
+  }, [wallet?.name, dataVersion]);
   const [filter, setFilter] = useState<'all' | 'spendable' | 'frozen' | 'inscribed'>('all');
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<Utxo | null>(null);
