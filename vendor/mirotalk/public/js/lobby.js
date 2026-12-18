@@ -6,7 +6,7 @@
  * Peer names are always rendered with textContent.
  *
  * Server -> client messages ('lobby' event):
- *  - { action: 'list', peers }   (presenters) waiting peers [{ peer_id, peer_name, peer_avatar, joined_at }]
+ *  - { action: 'list', peers }   (presenters) waiting peers [{ peer_id, peer_name, peer_avatar, joined_at, gb_identity? }]
  *  - { action: 'waiting' }       (guest) waiting to be admitted
  *  - { action: 'admitted' }      (guest) admitted by a presenter
  *  - { action: 'rejected' }      (guest) rejected by a presenter
@@ -19,12 +19,15 @@ class RoomLobby {
      * @param {function} [options.getAvatar] (peer) => string image src
      * @param {function} [options.onNewPeers] (peers) => void, peers that just entered the lobby
      * @param {function} [options.translate] (text) => string
+     * @param {function} [options.describePeer] [GlobalBoost] (peer, element) => void, may fill the
+     *        (hidden) element with one line of text about who the peer is
      */
     constructor(options) {
         this.el = options.elements;
         this.send = options.send;
         this.getAvatar = options.getAvatar || (() => '');
         this.onNewPeers = options.onNewPeers || (() => {});
+        this.describePeer = options.describePeer || (() => {});
         this.translate = options.translate || ((text) => window.i18n?.t?.(text, 'labels') || text);
         this.peers = [];
         this.collapsed = false;
@@ -107,6 +110,15 @@ class RoomLobby {
         label.textContent = name;
         label.title = name;
 
+        // [GlobalBoost] Who this is as far as the host's wallet can tell. Stays hidden outside the wallet.
+        const identity = document.createElement('span');
+        identity.className = 'lobby-peer-identity';
+        identity.hidden = true;
+        const who = document.createElement('span');
+        who.className = 'lobby-peer-who';
+        who.append(label, identity);
+        this.describePeer(peer, identity);
+
         const acceptBtn = this.actionButton('lobby-accept-btn', 'fas fa-check', this.t('Accept'), () =>
             this.send('accept', peer.peer_id)
         );
@@ -114,7 +126,7 @@ class RoomLobby {
             this.send('reject', peer.peer_id)
         );
 
-        item.append(avatar, label, acceptBtn, rejectBtn);
+        item.append(avatar, who, acceptBtn, rejectBtn);
         return item;
     }
 

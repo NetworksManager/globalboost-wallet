@@ -4,15 +4,26 @@
 //!
 //! * `rooms_*`: the wallet's main window opens and closes the room window and asks what
 //!   is possible on this system.
-//! * `room_bridge_*`: the room window reports what happens in the room and asks to be
-//!   closed. Each of them checks that the caller really is the room window. None of them
-//!   can read a key, sign or send.
+//! * `room_bridge_*`: the room window reports what happens in the room, asks to be closed,
+//!   and asks the wallet to prove or check an identity. Each of them checks that the caller
+//!   really is the room window. None of them can read a key, sign or send, and none returns
+//!   an invitation token: the room window only ever sees proofs.
+//!
+//! Invitations (`rooms_invite_*`) are sealed and opened with the wallet's private notes
+//! (`bsty_ordinals::sealed`) and the wallet's messaging key. Nothing here encrypts by itself.
 
+use crate::commands::ordinals::ord_client;
 use crate::error::{AppError, AppResult};
-use crate::rooms::{self, RoomSession, SessionView, PLATFORM, WINDOW};
+use crate::inscriptions;
+use crate::rooms::{self, Claim, IssuedInvite, RoomSession, SessionView, Verdict, PLATFORM, WINDOW};
 use crate::state::AppState;
+use bsty_ordinals::bitcoin::secp256k1::PublicKey;
+use bsty_ordinals::flow;
+use bsty_ordinals::sealed;
+use bsty_rooms::invite::{self, Invite};
 use bsty_rooms::policy::{self, Plan, PolicyError};
 use bsty_rooms::probe::{self, ProbeError, ServerInfo};
+use bsty_rooms::proof;
 use bsty_rooms::{csp, launch, name, RoomServer};
 use bsty_tor::TorMode;
 use serde::{Deserialize, Serialize};
@@ -49,10 +60,14 @@ fn probe_error(e: ProbeError) -> AppError {
     AppError::new(code, e.to_string())
 }
 
-/// The room server from Settings, and how a room would connect right now.
-fn server_and_plan(state: &AppState) -> AppResult<(RoomServer, Plan)> {
+/// The room server from Settings (or the one an invitation names), and how a room would
+/// connect right now.
+fn server_and_plan(state: &AppState, server: Option<RoomServer>) -> AppResult<(RoomServer, Plan)> {
     let s = state.settings();
-    let server = RoomServer::parse(&s.boostr.server_url).map_err(server_error)?;
+    let server = match server {
+        Some(server) => server,
+        None => RoomServer::parse(&s.boostr.server_url).map_err(server_error)?,
+    };
     let plan = policy::plan(s.tor.mode != TorMode::Off, s.boostr.tor_media, PLATFORM, &server).map_err(policy_error)?;
     Ok((server, plan))
 }
@@ -78,7 +93,7 @@ pub struct RoomsOverview {
 #[tauri::command]
 pub fn rooms_overview(state: State<'_, AppState>) -> RoomsOverview {
     let s = state.settings();
-    let planned = server_and_plan(&state);
+    let planned = server_and_plan(&state, None);
     let blocked = if !rooms::bundled() {
         Some(AppError::new(
             "rooms_not_bundled",
@@ -131,6 +146,10 @@ pub struct OpenRoomRequest {
     pub audio: bool,
     #[serde(default = "yes")]
     pub video: bool,
+    /// Join with an invitation opened on this computer (its public name). The room, the
+    /// room server and the password come from the invitation, never from the caller.
+    #[serde(default)]
+    pub invite: Option<String>,
 }
 
 fn yes() -> bool {
@@ -175,7 +194,24 @@ pub async fn open_room<R: Runtime>(
     if state.room_no_webrtc.load(Ordering::Relaxed) {
         return Err(no_webrtc());
     }
-    let room = match req.room.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+    // An invitation decides where to go. It was checked field by field when it was opened.
+    let invited: Option<Invite> =
+        match req.invite.as_deref() {
+            Some(id) => {
+                let invite =
+                    state.room_invites.lock().unwrap().get(id).cloned().ok_or_else(|| {
+                        AppError::new("rooms_invite_unknown", "Open the invitation again, then join.")
+                    })?;
+                if invite.expired(inscriptions::now()) {
+                    return Err(AppError::new("rooms_invite_expired", "This invitation has ended. Ask for a new one."));
+                }
+                Some(invite)
+            }
+            None => None,
+        };
+    let host = req.host && invited.is_none();
+    let wanted = invited.as_ref().map(|i| i.room.clone()).or_else(|| req.room.clone());
+    let room = match wanted.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
         Some(r) if name::is_clean(r) => r.to_string(),
         Some(_) => {
             return Err(AppError::new(
@@ -183,7 +219,7 @@ pub async fn open_room<R: Runtime>(
                 "Room names can use letters A to Z, numbers, dashes and underscores, up to 80 characters.",
             ))
         }
-        None if req.host => name::random_private(),
+        None if host => name::random_private(),
         None => return Err(AppError::new("bad_room", "Enter the room to join.")),
     };
 
@@ -198,7 +234,7 @@ pub async fn open_room<R: Runtime>(
         return Err(AppError::new("rooms_busy", "You are in another room. Leave it first, then open this one."));
     }
 
-    let (server, plan) = server_and_plan(state)?;
+    let (server, plan) = server_and_plan(state, invited.as_ref().map(Invite::server))?;
     // Tor on but still starting: an error, never a direct connection.
     let proxy = state.proxy()?;
     probe::probe(&server, proxy.as_deref()).await.map_err(probe_error)?;
@@ -212,20 +248,14 @@ pub async fn open_room<R: Runtime>(
     };
 
     let display_name = launch::clean_display_name(req.name.as_deref().unwrap_or(&s.boostr.display_name));
-    let password = match (req.host, req.private) {
-        (true, true) => Some(req.password.filter(|p| !p.is_empty()).unwrap_or_else(name::random_password)),
-        (true, false) => None,
-        (false, _) => req.password.filter(|p| !p.is_empty()),
+    let password = match (&invited, host, req.private) {
+        (Some(invite), _, _) => invite.password(),
+        (None, true, true) => Some(req.password.filter(|p| !p.is_empty()).unwrap_or_else(name::random_password)),
+        (None, true, false) => None,
+        (None, false, _) => req.password.filter(|p| !p.is_empty()),
     };
-    let context = launch::context(
-        &server,
-        &room,
-        &display_name,
-        req.host,
-        password.clone(),
-        plan.ice_policy,
-        &s.appearance.theme,
-    );
+    let context =
+        launch::context(&server, &room, &display_name, host, password.clone(), plan.ice_policy, &s.appearance.theme);
     let script = launch::init_script(&context);
     #[cfg(feature = "rooms-smoke")]
     let script = format!("{script}\n{}", rooms::SMOKE_SCRIPT);
@@ -237,12 +267,15 @@ pub async fn open_room<R: Runtime>(
         csp: csp::room_csp(&server),
         server,
         name: display_name,
-        host: req.host,
+        host,
         password,
         plan: plan.clone(),
         joined: false,
         presenter: false,
         participants: 0,
+        invite: invited,
+        issued: Vec::new(),
+        fingerprint: None,
     };
     let view = session.view();
     {
@@ -343,4 +376,437 @@ pub fn room_bridge_event<R: Runtime>(
 pub fn room_bridge_close<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) -> AppResult<()> {
     only_room_window(&webview)?;
     rooms_close(app)
+}
+
+// ---------------------------------------------------------------------------------------
+// Invitations: sealed with the wallet's private notes
+// ---------------------------------------------------------------------------------------
+
+/// What the main window shows of an invitation. No token, no password.
+#[derive(Debug, Clone, Serialize)]
+pub struct InviteView {
+    /// Public name of the invitation; pass it to `rooms_open` as `invite`.
+    pub id: String,
+    pub room: String,
+    /// Origin of the room server the invitation names.
+    pub server: String,
+    /// It is the room server from Settings.
+    pub server_is_yours: bool,
+    /// The host's messaging key and the name the host gave.
+    pub host_key: String,
+    pub host_name: String,
+    pub note: String,
+    pub created: u64,
+    pub expires: u64,
+    pub expired: bool,
+    pub has_password: bool,
+    /// The room's link on that server, for joining from a web browser instead.
+    pub link: String,
+    /// The inscription it came from, when it came as a private note on the chain.
+    pub inscription: Option<String>,
+}
+
+fn invite_view(state: &AppState, invite: &Invite, inscription: Option<String>) -> InviteView {
+    let yours =
+        RoomServer::parse(&state.settings().boostr.server_url).map(|s| s.origin() == invite.server).unwrap_or(false);
+    InviteView {
+        id: invite.id(),
+        room: invite.room.clone(),
+        server: invite.server.clone(),
+        server_is_yours: yours,
+        host_key: invite.host_key.clone(),
+        host_name: invite.host_name.clone(),
+        note: invite.note.clone(),
+        created: invite.created,
+        expires: invite.expires,
+        expired: invite.expired(inscriptions::now()),
+        has_password: !invite.password.is_empty(),
+        link: invite.server().join_url(&invite.room).unwrap_or_default(),
+        inscription,
+    }
+}
+
+fn invite_error(e: invite::InviteError) -> AppError {
+    let code = match e {
+        invite::InviteError::NotAnInvite | invite::InviteError::NotArmored => "rooms_not_invite",
+        _ => "rooms_invite_invalid",
+    };
+    AppError::new(code, format!("{}.", capitalize(&e.to_string())))
+}
+
+fn capitalize(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+/// Keep an opened invitation for `rooms_open` (memory only, at most 64).
+fn remember(state: &AppState, invite: &Invite) {
+    let mut known = state.room_invites.lock().unwrap();
+    if known.len() >= 64 {
+        known.clear();
+    }
+    known.insert(invite.id(), invite.clone());
+}
+
+/// Open sealed bytes with this wallet's messaging key and read them as an invitation.
+fn open_sealed(key: &sealed::MessagingKey, body: &[u8]) -> AppResult<Invite> {
+    if !sealed::is_sealed(body) {
+        return Err(AppError::new("rooms_not_invite", "This is not a sealed invitation."));
+    }
+    let plain = sealed::open(body, &sealed::Unlock::Key(key)).map_err(|e| match e {
+        sealed::SealError::NotForYou => AppError::new(
+            "rooms_invite_not_for_you",
+            "This invitation was sealed for another wallet. Open the wallet it was sent to.",
+        ),
+        other => AppError::new("rooms_invite_invalid", format!("The invitation could not be opened: {other}.")),
+    })?;
+    Invite::from_note(&plain.content_type, &plain.body).map_err(invite_error)
+}
+
+/// Seal an invitation as a private note that the invited person and the host can open.
+/// Padded, so its size says nothing about the room name or the note inside.
+fn seal_invite(invite: &Invite, recipient: PublicKey, own: PublicKey) -> AppResult<Vec<u8>> {
+    let plain = sealed::Plain { content_type: invite::CONTENT_TYPE.into(), body: invite.to_json(), metadata: None };
+    sealed::seal(&plain, &sealed::Lock::Recipients(vec![recipient, own]), true)
+        .map_err(|e| AppError::new("rooms_invite_invalid", e.to_string()))
+}
+
+#[derive(Deserialize)]
+pub struct CreateInviteRequest {
+    /// The invited person's messaging key (`gbmsg1...`).
+    pub key: String,
+    /// What to call them in the lobby ("Alice"). Stays on this computer.
+    #[serde(default)]
+    pub label: String,
+    /// A line for them to read.
+    #[serde(default)]
+    pub note: String,
+    /// Hours until the wallet stops offering to join. 0: no end. Default 24.
+    #[serde(default)]
+    pub hours: Option<u32>,
+}
+
+#[derive(Serialize)]
+pub struct InviteCreated {
+    pub id: String,
+    pub label: String,
+    /// The invitation sealed for the invited person (and this wallet), as text to paste
+    /// anywhere: only their wallet can open it.
+    pub sealed_text: String,
+    /// For sending it as a private note on the chain with the wallet's inscribe flow, which
+    /// seals it again itself: the content type and the content, and who may read it.
+    pub content_type: &'static str,
+    pub body_base64: String,
+    pub recipient: String,
+}
+
+/// Make an invitation to the room this wallet hosts, for one person.
+///
+/// Needs the wallet's messaging key (so the invitation says who invites, and so this wallet
+/// can read its own invitation later): the node asks for the wallet password if it is locked.
+#[tauri::command]
+pub async fn rooms_invite_create(state: State<'_, AppState>, req: CreateInviteRequest) -> AppResult<InviteCreated> {
+    let (server, room, password, host_name) = {
+        let slot = state.room.lock().unwrap();
+        let session = slot.as_ref().filter(|s| s.host).ok_or_else(|| {
+            AppError::new(
+                "rooms_not_hosting",
+                "Start a private room first. Invitations are for a room that is open in this wallet.",
+            )
+        })?;
+        (session.server.clone(), session.room.clone(), session.password.clone(), session.name.clone())
+    };
+    let recipient =
+        sealed::decode_public(&req.key).map_err(|e| AppError::new("recipient", capitalize(&e.to_string())))?;
+    let recipient_key = sealed::encode_public(&recipient);
+    let own = flow::messaging_key(&state.wallet_rpc()?).await?;
+    let host_key = sealed::encode_public(&own.public());
+    if recipient_key == host_key {
+        return Err(AppError::new(
+            "recipient",
+            "That is your own messaging key. Enter the key of the person you invite.",
+        ));
+    }
+    let hours = req.hours.unwrap_or(24).min(24 * 30);
+    let details = invite::Details {
+        server: &server,
+        room: &room,
+        password: password.as_deref(),
+        host_key: &host_key,
+        host_name: &host_name,
+        note: &req.note,
+    };
+    let invite = Invite::new(details, inscriptions::now(), u64::from(hours) * 3600).map_err(invite_error)?;
+    let body = invite.to_json();
+    let sealed_bytes = seal_invite(&invite, recipient, own.public())?;
+
+    let label = match req.label.trim() {
+        "" => format!("{}\u{2026}{}", &recipient_key[..10], &recipient_key[recipient_key.len() - 6..]),
+        l => launch::clean_display_name(l),
+    };
+    {
+        let mut slot = state.room.lock().unwrap();
+        let session = slot
+            .as_mut()
+            .filter(|s| s.host && s.room == room)
+            .ok_or_else(|| AppError::new("rooms_not_hosting", "The room was closed. Start it again, then invite."))?;
+        if session.issued.len() >= 64 {
+            return Err(AppError::new("rooms_too_many_invites", "At most 64 invitations per room."));
+        }
+        session.issued.push(IssuedInvite {
+            id: invite.id(),
+            token: invite.token.clone(),
+            label: label.clone(),
+            key: recipient_key.clone(),
+        });
+    }
+    use base64::Engine;
+    Ok(InviteCreated {
+        id: invite.id(),
+        label,
+        sealed_text: invite::armor(&sealed_bytes),
+        content_type: invite::CONTENT_TYPE,
+        body_base64: base64::engine::general_purpose::STANDARD.encode(body),
+        recipient: recipient_key,
+    })
+}
+
+/// Open a sealed invitation that arrived as text (`gbinvite:...`).
+#[tauri::command]
+pub async fn rooms_invite_open(state: State<'_, AppState>, text: String) -> AppResult<InviteView> {
+    let body = invite::dearmor(&text).map_err(invite_error)?;
+    // Refuse what is not a private note before asking the wallet (and the user) for its key.
+    if !sealed::is_sealed(&body) {
+        return Err(AppError::new("rooms_not_invite", "This is not a sealed invitation."));
+    }
+    let key = flow::messaging_key(&state.wallet_rpc()?).await?;
+    let invite = open_sealed(&key, &body)?;
+    remember(&state, &invite);
+    Ok(invite_view(&state, &invite, None))
+}
+
+#[derive(Serialize)]
+pub struct BrowserInvite {
+    pub url: String,
+    /// To type on the room page: the browser knows nothing about the invitation.
+    pub password: Option<String>,
+}
+
+/// Join an invitation's room in the system web browser instead: opens its link there and
+/// hands the room password to the main window to show. The fallback where a room cannot
+/// open inside the wallet. The browser does not use the wallet's Tor, and nobody is
+/// verified there; the UI says so before calling this.
+#[tauri::command]
+pub fn rooms_invite_browser(state: State<'_, AppState>, id: String) -> AppResult<BrowserInvite> {
+    if !state.settings().boostr.enabled {
+        return Err(AppError::new("boostr_off", "Video rooms are turned off. Turn them on in Settings > Video rooms."));
+    }
+    let invite = state
+        .room_invites
+        .lock()
+        .unwrap()
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| AppError::new("rooms_invite_unknown", "Open the invitation again, then join."))?;
+    if invite.expired(inscriptions::now()) {
+        return Err(AppError::new("rooms_invite_expired", "This invitation has ended. Ask for a new one."));
+    }
+    let url = invite
+        .server()
+        .join_url(&invite.room)
+        .ok_or_else(|| AppError::new("bad_room", "That room name cannot be used."))?;
+    open::that_detached(&url).map_err(|e| {
+        AppError::new("open_failed", format!("Could not open your web browser ({e}). Copy the room link instead."))
+    })?;
+    tracing::info!("opened an invitation's room in the browser");
+    Ok(BrowserInvite { url, password: invite.password() })
+}
+
+/// Sealed content of an inscription: from this wallet's own records, else from the Ordinals server.
+async fn inscription_body(state: &AppState, id: &str) -> AppResult<Vec<u8>> {
+    use bsty_ordinals::envelope::InscriptionId;
+    use std::str::FromStr;
+    let id = InscriptionId::from_str(id).map_err(|e| AppError::new("inscription_id", e.to_string()))?.to_string();
+    if let Some((_, body)) =
+        crate::commands::inscribe::load_records(state).ok().and_then(|r| inscriptions::local_content(&r, &id))
+    {
+        return Ok(body);
+    }
+    let content = ord_client(state)?.content(&id).await?;
+    if content.truncated {
+        return Err(AppError::new("too_large", "This note is too large to be an invitation."));
+    }
+    Ok(content.bytes)
+}
+
+/// Open an invitation that arrived as a private note on the chain (an inscription).
+#[tauri::command]
+pub async fn rooms_invite_open_note(state: State<'_, AppState>, id: String) -> AppResult<InviteView> {
+    let body = inscription_body(&state, &id).await?;
+    let key = flow::messaging_key(&state.wallet_rpc()?).await?;
+    let invite = open_sealed(&key, &body)?;
+    remember(&state, &invite);
+    Ok(invite_view(&state, &invite, Some(id)))
+}
+
+/// Look through the private notes on this wallet's coins for room invitations.
+///
+/// Opens each sealed note with the wallet's messaging key (derived once). Notes that are
+/// not invitations, or not for this wallet, are skipped silently: they are the user's
+/// other private notes and are not shown or kept.
+#[tauri::command]
+pub async fn rooms_invites_scan(state: State<'_, AppState>) -> AppResult<Vec<InviteView>> {
+    let cards: Vec<String> = state
+        .wallet_inscriptions
+        .read()
+        .unwrap()
+        .iter()
+        .filter(|c| c.content_type.as_deref() == Some(sealed::CONTENT_TYPE))
+        .map(|c| c.id.clone())
+        .take(100)
+        .collect();
+    if cards.is_empty() {
+        return Ok(Vec::new());
+    }
+    let key = flow::messaging_key(&state.wallet_rpc()?).await?;
+    let mut found = Vec::new();
+    for id in cards {
+        let Ok(body) = inscription_body(&state, &id).await else { continue };
+        let Ok(invite) = open_sealed(&key, &body) else { continue };
+        remember(&state, &invite);
+        found.push(invite_view(&state, &invite, Some(id)));
+    }
+    found.sort_by_key(|invite| std::cmp::Reverse(invite.created));
+    Ok(found)
+}
+
+// ---------------------------------------------------------------------------------------
+// Identity in the room: proofs for the room window, never tokens
+// ---------------------------------------------------------------------------------------
+//
+// The logic is in `crate::rooms` (`RoomSession::guest_claim` and friends), where it is
+// tested. These commands only check the caller and lock the session.
+
+fn identity_error(e: proof::ProofError) -> AppError {
+    AppError::new("rooms_identity", e.to_string())
+}
+
+/// The room window names the WebRTC certificate of this visit. A guest who joined with an
+/// invitation gets the claim to show the host; everyone else gets nothing.
+#[tauri::command]
+pub fn room_bridge_identity<R: Runtime>(
+    webview: Webview<R>,
+    state: State<'_, AppState>,
+    fingerprint: String,
+) -> AppResult<Option<Claim>> {
+    only_room_window(&webview)?;
+    let mut slot = state.room.lock().unwrap();
+    let Some(session) = slot.as_mut() else { return Ok(None) };
+    session.guest_claim(&fingerprint).map_err(identity_error)
+}
+
+/// Host: is this claim from someone this wallet invited to this room?
+#[tauri::command]
+pub fn room_bridge_verify<R: Runtime>(
+    webview: Webview<R>,
+    state: State<'_, AppState>,
+    claim: Claim,
+) -> AppResult<Verdict> {
+    only_room_window(&webview)?;
+    Ok(state.room.lock().unwrap().as_ref().map(|s| s.verify_guest(&claim)).unwrap_or_default())
+}
+
+/// Host: the claim to show a guest this wallet invited, for this visit's certificate.
+#[tauri::command]
+pub fn room_bridge_host_proof<R: Runtime>(
+    webview: Webview<R>,
+    state: State<'_, AppState>,
+    invite_id: String,
+) -> AppResult<Option<Claim>> {
+    only_room_window(&webview)?;
+    Ok(state.room.lock().unwrap().as_ref().and_then(|s| s.host_claim(&invite_id)))
+}
+
+/// Guest: is this claim from the host who sent the invitation this visit uses?
+#[tauri::command]
+pub fn room_bridge_verify_host<R: Runtime>(
+    webview: Webview<R>,
+    state: State<'_, AppState>,
+    claim: Claim,
+) -> AppResult<Verdict> {
+    only_room_window(&webview)?;
+    Ok(state.room.lock().unwrap().as_ref().map(|s| s.verify_host(&claim)).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(seed: u8) -> sealed::MessagingKey {
+        sealed::MessagingKey::from_seed(&[seed; 32]).unwrap()
+    }
+
+    fn an_invite(host: &sealed::MessagingKey) -> Invite {
+        let server = RoomServer::parse("https://rooms.example.org").unwrap();
+        let host_key = sealed::encode_public(&host.public());
+        let details = invite::Details {
+            server: &server,
+            room: "gb-k3v9q2m7xatpw4n8c2hs5d",
+            password: Some("k3v9q2m7xatpw4n8c2hs"),
+            host_key: &host_key,
+            host_name: "Bruce",
+            note: "About the invoice",
+        };
+        Invite::new(details, 1_766_000_000, 86_400).unwrap()
+    }
+
+    /// An invitation travels as an ordinary private note: sealed by the wallet's existing
+    /// code, opened only by the invited wallet and the host's own.
+    #[test]
+    fn an_invitation_is_a_private_note_only_the_invited_wallet_and_the_host_open() {
+        let (host, alice, eve) = (key(1), key(2), key(3));
+        let invite = an_invite(&host);
+        let note = seal_invite(&invite, alice.public(), host.public()).unwrap();
+        assert!(sealed::is_sealed(&note));
+        assert_eq!(sealed::recipient_count(&note), Some(2));
+        let text = String::from_utf8(note.clone()).unwrap_or_default();
+        for secret in [invite.token.as_str(), invite.password.as_str(), invite.room.as_str(), "rooms.example.org"] {
+            assert!(!text.contains(secret), "nothing readable in the sealed note");
+        }
+
+        // As text, through any channel, and back.
+        let armored = invite::armor(&note);
+        assert!(armored.starts_with(invite::ARMOR_PREFIX));
+        assert!(!armored.contains(invite.token.as_str()));
+        let body = invite::dearmor(&format!("  {armored}\n")).unwrap();
+        assert_eq!(body, note);
+
+        assert_eq!(open_sealed(&alice, &body).unwrap(), invite);
+        assert_eq!(open_sealed(&host, &body).unwrap(), invite, "the host can read its own invitation");
+        assert_eq!(open_sealed(&eve, &body).unwrap_err().code, "rooms_invite_not_for_you");
+    }
+
+    #[test]
+    fn other_private_notes_and_other_content_are_not_invitations() {
+        let alice = key(2);
+        let other =
+            sealed::Plain { content_type: "text/plain;charset=utf-8".into(), body: b"hello".to_vec(), metadata: None };
+        let note = sealed::seal(&other, &sealed::Lock::Recipients(vec![alice.public()]), true).unwrap();
+        assert_eq!(open_sealed(&alice, &note).unwrap_err().code, "rooms_not_invite");
+        assert_eq!(
+            open_sealed(&alice, b"{\"type\":\"globalboost-room-invite\"}").unwrap_err().code,
+            "rooms_not_invite"
+        );
+
+        // A sealed note with the right type and content that breaks the rules is refused whole.
+        let mut forged = an_invite(&key(1));
+        forged.server = "https://rooms.example.org/somewhere?x=1".into();
+        let plain = sealed::Plain { content_type: invite::CONTENT_TYPE.into(), body: forged.to_json(), metadata: None };
+        let note = sealed::seal(&plain, &sealed::Lock::Recipients(vec![alice.public()]), true).unwrap();
+        assert_eq!(open_sealed(&alice, &note).unwrap_err().code, "rooms_invite_invalid");
+        assert_eq!(invite::dearmor("not an invitation").map_err(invite_error).unwrap_err().code, "rooms_not_invite");
+    }
 }

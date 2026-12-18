@@ -34,6 +34,7 @@ function add(roomId, peerId, entry) {
     waiting.get(roomId).set(peerId, {
         peer_name: String(entry.peer_name ?? '').slice(0, MAX_NAME_LENGTH),
         peer_avatar: typeof entry.peer_avatar === 'string' ? entry.peer_avatar : '',
+        gb_identity: entry.gb_identity || null, // [GlobalBoost] already sanitized by the caller (gbIdentity.js)
         joined_at: Date.now(),
         admit: entry.admit,
     });
@@ -85,6 +86,7 @@ function list(roomId) {
         peer_name: entry.peer_name,
         peer_avatar: entry.peer_avatar,
         joined_at: entry.joined_at,
+        ...(entry.gb_identity && { gb_identity: entry.gb_identity }),
     }));
 }
 

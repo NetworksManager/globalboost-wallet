@@ -6,8 +6,12 @@
 //!   rooms_cli page-url <room> <name>
 //!   rooms_cli bundle <path to vendor/mirotalk/public>
 //!   rooms_cli page <path to vendor/mirotalk/public/views/client.html>
+//!   rooms_cli invite <server> <room> <password|-> <host key> <host name>   (prints the invitation and its public name)
+//!   rooms_cli prove <guest|host> <token> <room> <fingerprint>
+//!   rooms_cli verify <guest|host> <token> <room> <fingerprint> <proof>     (prints ok or no)
 
-use bsty_rooms::{assets, csp, launch, IcePolicy, RoomServer};
+use bsty_rooms::proof::{self, Role};
+use bsty_rooms::{assets, csp, invite, launch, IcePolicy, Invite, RoomServer};
 use std::path::Path;
 
 fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
@@ -23,6 +27,14 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
                 out.push(rel);
             }
         }
+    }
+}
+
+fn role(name: &str) -> Role {
+    match name {
+        "guest" => Role::Guest,
+        "host" => Role::Host,
+        other => panic!("unknown role {other}"),
     }
 }
 
@@ -48,6 +60,24 @@ fn main() {
             for rel in out {
                 println!("{rel}");
             }
+        }
+        "invite" => {
+            let server = RoomServer::parse(arg(1)).expect("server");
+            let password = Some(arg(3)).filter(|p| *p != "-");
+            let details = invite::Details {
+                server: &server,
+                room: arg(2),
+                password,
+                host_key: arg(4),
+                host_name: arg(5),
+                note: "",
+            };
+            let invite = Invite::new(details, 1_766_000_000, 0).expect("a valid invitation");
+            println!("{}", serde_json::json!({ "id": invite.id(), "token": invite.token, "room": invite.room }));
+        }
+        "prove" => println!("{}", proof::prove(role(arg(1)), arg(2), arg(3), arg(4)).expect("a proof")),
+        "verify" => {
+            println!("{}", if proof::verify(role(arg(1)), arg(2), arg(3), arg(4), arg(5)) { "ok" } else { "no" })
         }
         other => panic!("unknown command {other}"),
     }

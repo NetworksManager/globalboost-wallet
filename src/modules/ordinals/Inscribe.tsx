@@ -5,9 +5,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { base64 } from '@scure/base';
 import {
-  ArrowRight, Clock, Download, Eye, EyeOff, FileUp, Gem, KeyRound, Lock, PenLine, Plus, Radio, RotateCcw, Trash2, Upload, X,
+  ArrowRight, Clock, Download, Eye, EyeOff, FileUp, Gem, KeyRound, Lock, PenLine, Plus, Radio, RotateCcw, Trash2, Upload, Video, X,
 } from 'lucide-react';
-import { useApp, withUnlock } from '../../lib/appstate';
+import { useApp, withUnlock, type InscribeHandoff } from '../../lib/appstate';
 import { api, isTauri, pickFile, saveText } from '../../lib/api';
 import { decodeAddress } from '../../lib/bsty/address';
 import { PARAMS } from '../../lib/bsty/params';
@@ -62,6 +62,15 @@ const newItem = (): ItemState => ({
   destMode: 'mine', destination: '', privacy: 'public', recipients: '', includeSelf: true, usePassphrase: false, passphrase: '', passphrase2: '', pad: true,
   metadata: '', metaprotocol: '',
 });
+
+/** The form as another screen filled it in: a private note for the given messaging keys, sent to someone else. */
+function itemFromHandoff(h: InscribeHandoff): ItemState {
+  const base = newItem();
+  const content: Partial<ItemState> = h.file
+    ? { kind: 'file', file: { name: h.file.name, size: h.file.size, b64: h.file.b64, url: null }, contentType: h.file.contentType }
+    : { kind: 'text', text: h.text ?? '' };
+  return { ...base, ...content, privacy: 'private', recipients: h.recipients.join('\n'), includeSelf: true, destMode: 'other' };
+}
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
@@ -261,9 +270,18 @@ function ItemEditor({ it, n, total, network, onChange, onRemove, showErrors }: {
 }
 
 function Composer({ mine, onPrepared }: { mine: InscriptionCard[]; onPrepared: (d: InscribeDraft, previews: Record<number, { text?: string; image?: string }>) => void }) {
-  const { settings, requestUnlock } = useApp();
+  const { settings, requestUnlock, takeInscribeHandoff, inscribeHandoffPending } = useApp();
   const network = (settings?.node.network ?? 'mainnet') as Network;
   const [items, setItems] = useState<ItemState[]>(() => [newItem()]);
+  const [handed, setHanded] = useState<string | null>(null);
+  // Content handed over by another screen replaces the empty form, once.
+  useEffect(() => {
+    if (!inscribeHandoffPending) return;
+    const h = takeInscribeHandoff();
+    if (!h) return;
+    setItems([itemFromHandoff(h)]);
+    setHanded(h.title);
+  }, [inscribeHandoffPending, takeInscribeHandoff]);
   const [parent, setParent] = useState('');
   const [reinscribe, setReinscribe] = useState('');
   const [rate, setRate] = useState('');
@@ -306,6 +324,11 @@ function Composer({ mine, onPrepared }: { mine: InscriptionCard[]; onPrepared: (
 
   return (
     <div className="stack">
+      {handed && (
+        <Callout kind="success" title={`Filled in for you: ${handed}`}>
+          <p>It is set to be a private note that only the messaging keys below (and you) can open. Paste the Ordinals (Taproot, gb1p...) address of the person it is for under <em>Receiving address</em>, then review, sign and broadcast as usual. Nothing has been sent yet.</p>
+        </Callout>
+      )}
       <Callout kind="info" title="How inscribing works">
         <p>Two kinds of transaction write your content into a boost. The <strong>commit</strong> is paid and signed by your wallet, like any payment. Each <strong>reveal</strong> then puts one inscription on chain. Your keys stay in GlobalBoost Core; a one-time key signs each reveal and is erased straight after. If a reveal never confirms, <em>Recover</em> returns the funds with your wallet's own key.</p>
       </Callout>
@@ -653,6 +676,39 @@ export function CreatedTab() {
   );
 }
 
+/** Content type of a video room invitation (bsty_rooms::invite::CONTENT_TYPE). */
+export const ROOM_INVITE_TYPE = 'application/x-globalboost-room-invite+json';
+
+/** An opened private note that is a room invitation: shown as one, not as its raw content. */
+function RoomInviteNote({ id }: { id: string }) {
+  const { addRoomInvites, navigate, requestUnlock } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const show = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      addRoomInvites([await withUnlock({ requestUnlock }, () => api.roomsInviteOpenNote(id))]);
+      navigate('meet');
+    } catch (e) {
+      setErr((e as { message: string }).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="stack" aria-label="Room invitation">
+      <Callout kind="success" title="This private note is an invitation to a video room">
+        <p>It was sealed for your wallet. Open it under Meet on Boostr to see who it says it is from and to join.</p>
+      </Callout>
+      <div className="btn-row">
+        <Button variant="primary" icon={<Video aria-hidden="true" />} busy={busy} onClick={show}>Show the invitation</Button>
+      </div>
+      {err && <Callout kind="danger" role="alert"><p>{err}</p></Callout>}
+    </section>
+  );
+}
+
 /** Open a private note with this wallet's messaging key or a passphrase. */
 export function UnsealPanel({ id }: { id: string }) {
   const { requestUnlock } = useApp();
@@ -673,6 +729,7 @@ export function UnsealPanel({ id }: { id: string }) {
     }
   };
   const md = useMemo(() => (opened?.metadata ? JSON.stringify(opened.metadata, null, 2) : null), [opened]);
+  if (opened && opened.content_type === ROOM_INVITE_TYPE) return <RoomInviteNote id={id} />;
   if (opened) {
     return (
       <section className="stack" aria-label="Opened private note">

@@ -1,12 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "room-window",
-  "description": "The video room window: only the room_bridge commands. It can report what happens in the room and ask to be closed. No wallet command, no plugin, no file access, no events.",
+  "description": "The video room window: only the room_bridge commands. It can report what happens in the room, ask to be closed, and ask the wallet to prove or check who is in the room (it gets proofs, never keys or invitation tokens). No wallet command, no plugin, no file access, no events.",
   "windows": [
     "room"
   ],
   "permissions": [
     "allow-room-bridge-event",
-    "allow-room-bridge-close"
+    "allow-room-bridge-close",
+    "allow-room-bridge-identity",
+    "allow-room-bridge-verify",
+    "allow-room-bridge-host-proof",
+    "allow-room-bridge-verify-host"
   ]
 }

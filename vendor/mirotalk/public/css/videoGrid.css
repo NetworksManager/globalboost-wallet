@@ -1202,6 +1202,16 @@
     margin-right: 6px;
 }
 
+/* [GlobalBoost] verified by the wallet: the holder of the invitation is at the other end */
+.videoPeerName.gbVerified::after {
+    content: '\f058\00a0' attr(data-gb-identity);
+    font-family: 'Font Awesome 6 Free', sans-serif;
+    font-weight: 900;
+    color: #4caf50;
+    margin-left: 8px;
+    white-space: nowrap;
+}
+
 /*--------------------------------------------------------------
 # Video Avatar image
 --------------------------------------------------------------*/

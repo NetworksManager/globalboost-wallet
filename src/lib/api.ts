@@ -78,6 +78,16 @@ export const api = {
   /** Open a room in the wallet's room window. Errors whose code starts with rooms_ mean: use the browser. */
   roomsOpen: (req: T.OpenRoomRequest) => call<T.RoomSession>('rooms_open', { req }),
   roomsClose: () => call<void>('rooms_close'),
+  /** Host: an invitation to the open room, sealed for one messaging key. Needs the wallet unlocked. */
+  roomsInviteCreate: (req: T.CreateRoomInviteRequest) => call<T.RoomInviteCreated>('rooms_invite_create', { req }),
+  /** Open a sealed invitation that arrived as text (gbinvite:...). Needs the wallet unlocked. */
+  roomsInviteOpen: (text: string) => call<T.RoomInvite>('rooms_invite_open', { text }),
+  /** Open an invitation that arrived as a private note on the chain. */
+  roomsInviteOpenNote: (id: string) => call<T.RoomInvite>('rooms_invite_open_note', { id }),
+  /** Look through the private notes on this wallet's coins for invitations. */
+  roomsInvitesScan: () => call<T.RoomInvite[]>('rooms_invites_scan'),
+  /** Join an invitation's room in the system browser instead; returns the link and the password to type there. */
+  roomsInviteBrowser: (id: string) => call<{ url: string; password: string | null }>('rooms_invite_browser', { id }),
   // node
   connectNode: () => call<T.NodeStatus>('connect_node'),
   nodeStatus: () => call<T.NodeStatus>('node_status'),

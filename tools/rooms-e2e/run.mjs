@@ -104,7 +104,7 @@ function startAppServer() {
 // ---------------------------------------------------------------------------------------
 // One participant: a page with the app's start-up script and a stand-in for the wallet.
 // ---------------------------------------------------------------------------------------
-async function participant(browser, { room, name, host, password, policy = 'all' }) {
+async function participant(browser, { room, name, host, password, policy = 'all', wallet = null, before = null }) {
     const page = await browser.newPage();
     const log = { name, pageErrors: [], csp: [], hosts: new Set(), failed: [], events: [], commands: [], closed: false };
     page.on('pageerror', (error) => log.pageErrors.push(String(error.message).slice(0, 300)));
@@ -123,7 +123,7 @@ async function participant(browser, { room, name, host, password, policy = 'all'
         log.commands.push(command);
         if (command === 'room_bridge_event') log.events.push({ kind: args.kind, ...args.detail });
         if (command === 'room_bridge_close') log.closed = true;
-        return null;
+        return wallet ? wallet(command, args) : null;
     });
     await page.evaluateOnNewDocument(() => {
         window.__TAURI_INTERNALS__ = { invoke: (command, args) => window.__e2eInvoke(command, JSON.stringify(args || {})) };
@@ -132,10 +132,60 @@ async function participant(browser, { room, name, host, password, policy = 'all'
         });
     });
     await page.evaluateOnNewDocument(cli('init', SERVER, room, name, host ? '1' : '0', password || '-', policy, 'dark'));
+    if (before) await page.evaluateOnNewDocument(before.script, before.argument);
     const pageUrl = cli('page-url', room, name).replace('gbroom://localhost', APP);
     await page.goto(pageUrl, { waitUntil: 'domcontentloaded' });
     return { page, log, name };
 }
+
+// ---------------------------------------------------------------------------------------
+// Stand-ins for the wallet's identity commands. The proofs are made and checked by the
+// wallet's own code (the bsty-rooms crate, through its developer tool); what a session
+// allows (one certificate per visit, who may ask what) is tested in src-tauri/src/rooms.rs.
+// ---------------------------------------------------------------------------------------
+const HOST_KEY = 'gbmsg1qgp5kmrfvdjk2un9v3jhgctyv4kxzmtpwfhxzarfdahzqctjv5s8xmmxv3jkuerswgxm8qg';
+
+function hostWallet(room, issued) {
+    let fingerprint = null;
+    return (command, args) => {
+        if (command === 'room_bridge_identity') {
+            fingerprint = args.fingerprint;
+            return null;
+        }
+        if (command === 'room_bridge_verify') {
+            const invite = issued.find((i) => i.id === args.claim.id);
+            const ok = !!invite && cli('verify', 'guest', invite.token, room, args.claim.fp, args.claim.proof) === 'ok';
+            return { ok, label: ok ? invite.label : '' };
+        }
+        if (command === 'room_bridge_host_proof') {
+            const invite = issued.find((i) => i.id === args.inviteId);
+            if (!invite || !fingerprint) return null;
+            return { id: invite.id, fp: fingerprint, proof: cli('prove', 'host', invite.token, room, fingerprint) };
+        }
+        return null;
+    };
+}
+
+function guestWallet(room, invite, seen = {}) {
+    return (command, args) => {
+        if (command === 'room_bridge_identity') {
+            seen.claim = { id: invite.id, fp: args.fingerprint, proof: cli('prove', 'guest', invite.token, room, args.fingerprint) };
+            return seen.claim;
+        }
+        if (command === 'room_bridge_verify_host') {
+            const ok = args.claim.id === invite.id && cli('verify', 'host', invite.token, room, args.claim.fp, args.claim.proof) === 'ok';
+            return { ok, label: ok ? 'Bruce' : '' };
+        }
+        return null;
+    };
+}
+
+const tiles = (p) =>
+    p.page.evaluate(() =>
+        [...document.querySelectorAll('.videoPeerName')]
+            .filter((n) => /_name$/.test(n.id) && n.id !== 'myVideoPeerName')
+            .map((n) => ({ name: n.innerText.trim(), verified: n.classList.contains('gbVerified'), says: n.dataset.gbIdentity || null }))
+    );
 
 const state = (p) =>
     p.page.evaluate(() => ({
@@ -371,6 +421,94 @@ try {
         await guest.page.close(); // what the app does on room_bridge_close
         await until('host sees the guest leave', async () => (await state(host)).connections.length === 0);
         assert.ok(host.log.events.some((e) => e.kind === 'participants' && e.count === 1));
+    });
+
+    console.log('\nWallet identity (invitations)');
+    const ID_ROOM = 'gb-e2e-identity-room';
+    const invitation = { ...JSON.parse(cli('invite', SERVER, ID_ROOM, PASSWORD, HOST_KEY, 'Bruce')), label: 'Alice' };
+    const aliceSaw = {};
+    let bruce, alice, puppet;
+
+    await step('an invited guest waits in the lobby, and the host is told whose invitation it is', async () => {
+        bruce = await participant(browser, { room: ID_ROOM, name: 'Bruce', host: true, password: PASSWORD, wallet: hostWallet(ID_ROOM, [invitation]) });
+        await until('host joined', () => bruce.log.events.find((e) => e.kind === 'joined'));
+        await until('room locked', async () => (await state(bruce)).locked);
+        // The guest types any name it likes: the host sees the label it gave the invitation.
+        alice = await participant(browser, { room: ID_ROOM, name: 'SomeTypedName', host: false, password: PASSWORD, wallet: guestWallet(ID_ROOM, invitation, aliceSaw) });
+        const line = await until('the lobby says whose invitation it is', () =>
+            bruce.page.evaluate(() => {
+                const el = document.querySelector('#lobbyList .lobby-peer-identity');
+                return el && el.dataset.gbIdentity !== 'checking' ? { text: el.textContent, kind: el.dataset.gbIdentity, hidden: el.hidden } : null;
+            })
+        );
+        assert.deepEqual(line, { text: 'Your invitation: Alice', kind: 'yours', hidden: false });
+        assert.ok(bruce.log.commands.includes('room_bridge_verify'));
+    });
+
+    await step('once connected, each wallet has verified the other for this very connection', async () => {
+        await bruce.page.evaluate(() => roomLobby.send('accept', roomLobby.peers[0].peer_id));
+        await until('guest joined', () => alice.log.events.find((e) => e.kind === 'joined'));
+        const hostSees = await until('the host sees the guest verified', async () => {
+            const now = await tiles(bruce);
+            return now.length === 1 && now[0].verified ? now : null;
+        });
+        assert.deepEqual(hostSees, [{ name: 'SomeTypedName', verified: true, says: 'Invited: Alice' }]);
+        const guestSees = await until('the guest sees the host verified', async () => {
+            const now = await tiles(alice);
+            return now.length === 1 && now[0].verified ? now : null;
+        });
+        assert.deepEqual(guestSees, [{ name: 'Bruce', verified: true, says: 'Sent your invitation' }]);
+        for (const p of [bruce, alice]) {
+            const s = await until(`${p.name} is connected`, async () => {
+                const now = await state(p);
+                return now.remoteVideos === 1 && now.connections[0] === 'connected' ? now : null;
+            });
+            assert.deepEqual(s.connections, ['connected']);
+        }
+    });
+
+    await step('the claim names the certificate the connection really uses', async () => {
+        // What each side told the room server is what the other side's browser negotiated.
+        const local = await alice.page.evaluate(() => Object.values(peerConnections).map((pc) => GB_ROOM.sdpFingerprints(pc.localDescription.sdp)));
+        assert.ok(local.length === 1 && local[0].length >= 1);
+        for (const f of local[0]) assert.deepEqual(f, { algorithm: 'sha-256', value: aliceSaw.claim.fp });
+        const remote = await bruce.page.evaluate(() => Object.values(peerConnections).map((pc) => GB_ROOM.sdpFingerprints(pc.remoteDescription.sdp)));
+        for (const f of remote[0]) assert.equal(f.value, aliceSaw.claim.fp);
+        assert.match(aliceSaw.claim.fp, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+    });
+
+    await step('a copy of the guest claim on somebody else\'s connection is closed by the host, not verified', async () => {
+        // Whoever sits at the room server can copy a claim. It names Alice's certificate, so
+        // it is of no use on any other connection.
+        puppet = await participant(browser, {
+            room: ID_ROOM,
+            name: 'Alice',
+            host: false,
+            password: PASSWORD,
+            before: {
+                script: (claim) => document.addEventListener('DOMContentLoaded', () => (window.GB_ROOM.identityClaim = () => claim)),
+                argument: aliceSaw.claim,
+            },
+        });
+        const line = await until('the lobby shows the copied claim', () =>
+            bruce.page.evaluate(() => {
+                const el = document.querySelector('#lobbyList .lobby-peer-identity');
+                return el && el.dataset.gbIdentity !== 'checking' ? el.textContent : null;
+            })
+        );
+        assert.equal(line, 'Your invitation: Alice', 'in the lobby the copy looks like the invitation it is');
+        await bruce.page.evaluate(() => roomLobby.send('accept', roomLobby.peers[0].peer_id));
+        await until('the host says why it closed the connection', () =>
+            bruce.page.evaluate(() => /showed the invitation of Alice but is not theirs/.test(document.querySelector('.swal2-popup')?.innerText || ''))
+        );
+        const s = await state(bruce);
+        assert.deepEqual(s.connections, ['connected'], 'only the real guest is connected to the host');
+        assert.deepEqual(await tiles(bruce), [{ name: 'SomeTypedName', verified: true, says: 'Invited: Alice' }]);
+        const puppetSees = await puppet.page.evaluate(() => [...document.querySelectorAll('video')].filter((v) => /___video$/.test(v.id) && v.videoWidth > 0).map((v) => v.id));
+        const hostId = await bruce.page.evaluate(() => myPeerId);
+        assert.equal(puppetSees.some((id) => id.startsWith(hostId)), false, 'the copy never received the host\'s picture');
+        assert.equal((await tiles(puppet)).some((t) => t.verified), false, 'and it has nobody verified');
+        assert.deepEqual(bruce.log.pageErrors, []);
     });
 } finally {
     await browser.close();

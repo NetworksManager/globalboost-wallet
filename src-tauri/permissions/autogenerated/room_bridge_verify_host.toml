@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-room-bridge-verify-host"
+description = "Enables the room_bridge_verify_host command without any pre-configured scope."
+commands.allow = ["room_bridge_verify_host"]
+
+[[permission]]
+identifier = "deny-room-bridge-verify-host"
+description = "Denies the room_bridge_verify_host command without any pre-configured scope."
+commands.deny = ["room_bridge_verify_host"]

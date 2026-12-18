@@ -1955,6 +1955,13 @@ async function initClientPeer() {
     signalingSocket.on('disconnect', handleDisconnect);
     signalingSocket.on('serverShutdown', handleServerShutdown);
     signalingSocket.on('removePeer', handleRemovePeer);
+    // [GlobalBoost] wallet identity: claims relayed by the room server, checked by the wallets
+    signalingSocket.on('gbIdentity', (data) => window.GB_ROOM?.onIdentity?.(data));
+    window.GB_ROOM?.attach?.({
+        send: (to, claim) => sendToServer('gbIdentity', { room_id: roomId, to, claim }),
+        drop: (peer_id) => handleRemovePeer({ peer_id }),
+        log: (type, text) => userLog(type, text),
+    });
 
     VideoDrawingOverlay.onEmitDrawing = (data) => {
         sendToServer('videoDrawing', { room_id: roomId, ...data });
@@ -4603,6 +4610,7 @@ async function getOidcPresenterToken(room_id) {
  */
 async function joinToChannel() {
     console.log('12. join to channel', roomId);
+    await window.GB_ROOM?.ready; // [GlobalBoost] this visit's certificate and wallet claim exist before joining
     await loadOidcIdentity();
     const [createRoomToken, oidcPresenterToken] = await Promise.all([
         getCreateRoomToken(roomId),
@@ -4617,6 +4625,7 @@ async function joinToChannel() {
         peer_name: myPeerName,
         peer_avatar: myPeerAvatar,
         peer_token: myToken,
+        gb_identity: window.GB_ROOM?.identityClaim?.(), // [GlobalBoost] proof of the wallet invitation, when joined with one
         create_room_token: createRoomToken,
         identity_token: oidcIdentity.token,
         oidc_presenter_token: oidcPresenterToken,
@@ -4668,6 +4677,7 @@ async function handleAddPeer(config) {
     // https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection
     const peerConnection = new RTCPeerConnection(gbRtcConfiguration(iceServers)); // [GlobalBoost] wallet connection policy
     peerConnections[peer_id] = peerConnection;
+    window.GB_ROOM?.watchPeer?.(peer_id, peerConnection, peers[peer_id]); // [GlobalBoost] wallet identity check
     // New senders get their encodings once negotiated: apply this viewer's video wishes then
     peerConnection.addEventListener('signalingstatechange', () => {
         if (peerConnection.signalingState === 'stable') applyPeerVideoView(peer_id);
@@ -5435,6 +5445,7 @@ function handleRemovePeer(config) {
     console.log('Signaling server said to remove peer:', config);
 
     const { peer_id } = config;
+    window.GB_ROOM?.forgetPeer?.(peer_id); // [GlobalBoost]
 
     const peerScreenId = peer_id + '___screen';
     const peerVideoId = peer_id + '___video';
@@ -7239,6 +7250,7 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
             remotePeerName.setAttribute('id', peer_id + '_name');
             remotePeerName.className = 'videoPeerName notranslate fadein';
             setPresenterBadge(remotePeerName, peer_presenter);
+            window.GB_ROOM?.decorate?.(peer_id, remotePeerName); // [GlobalBoost] verified by the wallet
 
             const peerVideoText = document.createTextNode(peer_name);
             remotePeerName.appendChild(peerVideoText);
@@ -19941,6 +19953,8 @@ function setupRoomLobby() {
                 action,
                 peer_id,
             }),
+        // [GlobalBoost] whose wallet invitation a waiting guest shows
+        describePeer: (peer, element) => window.GB_ROOM?.describeLobbyPeer?.(peer, element),
         getAvatar: (peer) => {
             const name = peer.peer_name || 'Guest';
             if (isValidAvatarURL(peer.peer_avatar)) return peer.peer_avatar;

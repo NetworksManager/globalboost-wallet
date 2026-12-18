@@ -71,6 +71,7 @@ fn state(node: RpcClient, wallet: &str, dir: &std::path::Path) -> AppState {
         genesis_cache: Mutex::new(Default::default()),
         room: Mutex::new(None),
         room_no_webrtc: std::sync::atomic::AtomicBool::new(false),
+        room_invites: Mutex::new(Default::default()),
     }
 }
 

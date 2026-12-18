@@ -12,17 +12,27 @@
 //! * [`csp`]: the Content-Security-Policy of the room window.
 //! * [`assets`]: which bundled file a request of the room window gets.
 //! * [`launch`]: what the room page is told when it starts, and the script that tells it.
+//! * [`invite`]: invitations, sealed as private notes by `bsty_ordinals::sealed`.
+//! * [`proof`]: proving to the host that a guest holds an invitation, bound to the guest's
+//!   WebRTC certificate so a room server cannot put someone else in their place.
 //! * [`probe`]: asking a server whether it is the no-recording build (the only network code).
+//!
+//! No encryption and no key derivation is implemented here. Invitations are sealed with the
+//! wallet's existing private notes; proofs are HMAC-SHA256 over a secret that travelled
+//! inside such a note.
 //!
 pub mod assets;
 pub mod csp;
+pub mod invite;
 pub mod launch;
 pub mod name;
 pub mod policy;
 #[cfg(feature = "net")]
 pub mod probe;
+pub mod proof;
 pub mod server;
 
+pub use invite::Invite;
 pub use launch::LaunchContext;
 pub use policy::{IcePolicy, Plan, Platform, TorMedia};
 pub use server::RoomServer;

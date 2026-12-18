@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rooms-invite-open-note"
+description = "Enables the rooms_invite_open_note command without any pre-configured scope."
+commands.allow = ["rooms_invite_open_note"]
+
+[[permission]]
+identifier = "deny-rooms-invite-open-note"
+description = "Denies the rooms_invite_open_note command without any pre-configured scope."
+commands.deny = ["rooms_invite_open_note"]

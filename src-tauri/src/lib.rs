@@ -114,6 +114,7 @@ pub fn run() {
                 genesis_cache: Mutex::new(Default::default()),
                 room: Mutex::new(None),
                 room_no_webrtc: std::sync::atomic::AtomicBool::new(false),
+                room_invites: Mutex::new(Default::default()),
             };
             app.manage(state);
             #[cfg(feature = "rooms-smoke")]
@@ -158,6 +159,15 @@ pub fn run() {
             commands::rooms::rooms_close,
             commands::rooms::room_bridge_event,
             commands::rooms::room_bridge_close,
+            commands::rooms::rooms_invite_create,
+            commands::rooms::rooms_invite_open,
+            commands::rooms::rooms_invite_open_note,
+            commands::rooms::rooms_invites_scan,
+            commands::rooms::rooms_invite_browser,
+            commands::rooms::room_bridge_identity,
+            commands::rooms::room_bridge_verify,
+            commands::rooms::room_bridge_host_proof,
+            commands::rooms::room_bridge_verify_host,
             commands::node::connect_node,
             commands::node::node_status,
             commands::node::detect_local_node,

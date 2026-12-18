@@ -60,10 +60,62 @@ export function resetMockBoostr() {
   settings.boostr = { ...BOOSTR_DEFAULTS };
   boostrOpened.length = 0;
   roomsOpened.length = 0;
+  mockInvites.clear();
+  mockInviteNotes.clear();
   mockRooms.session = null;
   mockRooms.blocked = null;
   mockRooms.bundled = true;
 }
+/** The room invitation type (bsty_rooms::invite::CONTENT_TYPE). */
+export const ROOM_INVITE_TYPE = 'application/x-globalboost-room-invite+json';
+/** Invitations the pretend wallet has opened, and the pretend chain's private notes that are invitations. */
+const mockInvites = new Map<string, T.RoomInvite & { password: string }>();
+const mockInviteNotes = new Map<string, string>();
+interface MockInviteBody { room: string; server: string; password: string; host_key: string; host_name: string; note: string; created: number; expires: number; for: string }
+/**
+ * Test helper: an invitation as another wallet would send it. `to` is the messaging key it
+ * is sealed for (this wallet's by default). The pretend seal is plain base64.
+ */
+export function mockSealedInvite(patch: Partial<MockInviteBody> = {}): string {
+  const now = Math.floor(Date.now() / 1000);
+  const body: MockInviteBody = {
+    room: 'gb-k3v9q2m7xatpw4n8c2hs5d', server: settings.boostr.server_url, password: 'k3v9q2m7xatpw4n8c2hs',
+    host_key: 'gbmsg1q' + 'h'.repeat(58), host_name: 'Dana', note: '', created: now, expires: now + 86_400, for: MOCK_MESSAGING_KEY, ...patch,
+  };
+  return 'gbinvite:' + btoa(JSON.stringify(body));
+}
+/**
+ * Test helper: make the private note this wallet holds (see privateNoteCard) a room
+ * invitation, as if someone had sent one as a private note on the chain. Returns its id.
+ */
+export function mockInviteNote(patch: Partial<MockInviteBody> = {}): string {
+  const id = txid('private-note') + 'i0';
+  mockInviteNotes.set(id, mockSealedInvite(patch));
+  return id;
+}
+function mockOpenInvite(text: string, inscription: string | null): T.RoomInvite {
+  // As in the wallet: text that is not an invitation is refused before the wallet is asked for its key.
+  const clean = text.trim();
+  let body: MockInviteBody;
+  try {
+    if (!clean.startsWith('gbinvite:')) throw new Error('prefix');
+    body = JSON.parse(atob(clean.slice('gbinvite:'.length)));
+  } catch {
+    throw { code: 'rooms_not_invite', message: 'This is not a sealed invitation.' };
+  }
+  if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
+  if (body.for !== MOCK_MESSAGING_KEY) throw { code: 'rooms_invite_not_for_you', message: 'This invitation was sealed for another wallet. Open the wallet it was sent to.' };
+  const id = bytesToHex(h('invite' + body.room + body.created)).slice(0, 16);
+  const view: T.RoomInvite = {
+    id, room: body.room, server: body.server, server_is_yours: body.server === settings.boostr.server_url,
+    host_key: body.host_key, host_name: body.host_name, note: body.note, created: body.created, expires: body.expires,
+    expired: body.expires !== 0 && body.expires <= Math.floor(Date.now() / 1000), has_password: !!body.password,
+    link: `${body.server}/join/${body.room}`, inscription,
+  };
+  mockInvites.set(id, { ...view, password: body.password });
+  return view;
+}
+
 /** Test helper: make rooms unavailable inside the wallet (as on a system without WebRTC), or available again. */
 export function setMockRoomsBlocked(blocked: T.AppError | null) {
   mockRooms.blocked = blocked;
@@ -396,6 +448,8 @@ const inscribeHandlers: Record<string, (a: any) => unknown> = {
     if (!a.passphrase && locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
     if (a.passphrase && a.passphrase !== 'correct horse battery staple') throw { code: 'unseal', message: 'wrong passphrase' };
     const token = bytesToHex(h('u' + a.id)).slice(0, 16);
+    // A private note that is a room invitation (see mockInviteNote).
+    if (mockInviteNotes.has(a.id)) return { content_type: ROOM_INVITE_TYPE, kind: 'other', path: `/unsealed/${token}`, size: 400, text: null, metadata: null };
     const body = 'Meet at the usual place at noon. Bring the paper wallet.';
     unsealed.set(token, { type: 'text/plain;charset=utf-8', body });
     return { content_type: 'text/plain;charset=utf-8', kind: 'text', path: `/unsealed/${token}`, size: body.length, text: body, metadata: null };
@@ -625,27 +679,73 @@ const handlers: Record<string, (a: any) => unknown> = {
     if (!settings.boostr.in_app) throw { code: 'rooms_in_app_off', message: 'Opening rooms inside the wallet is turned off in Settings > Video rooms.' };
     if (mockRooms.blocked) throw mockRooms.blocked;
     if (settings.boostr.server_url.includes('stock')) throw { code: 'rooms_server_not_private', message: 'This is not a GlobalBoost private-rooms server (it may be a standard MiroTalk server, which can record). Rooms on it open in your web browser, not inside the wallet.' };
-    const room = req.room?.trim() || (req.host ? `gb-${mockRandom(22)}` : '');
+    const invited = req.invite ? mockInvites.get(req.invite) : null;
+    if (req.invite && !invited) throw { code: 'rooms_invite_unknown', message: 'Open the invitation again, then join.' };
+    if (invited?.expired) throw { code: 'rooms_invite_expired', message: 'This invitation has ended. Ask for a new one.' };
+    const host = !!req.host && !invited;
+    const room = invited?.room ?? (req.room?.trim() || (host ? `gb-${mockRandom(22)}` : ''));
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(room)) throw { code: 'bad_room', message: 'Room names can use letters A to Z, numbers, dashes and underscores, up to 80 characters.' };
     if (mockRooms.session && mockRooms.session.room !== room) throw { code: 'rooms_busy', message: 'You are in another room. Leave it first, then open this one.' };
     if (mockRooms.session) return mockRooms.session;
     roomsOpened.push({ ...req, room });
-    const hostPassword = req.host && req.private !== false ? req.password || mockRandom(20) : null;
+    const hostPassword = host && req.private !== false ? req.password || mockRandom(20) : null;
+    const server = invited?.server ?? settings.boostr.server_url;
     mockRooms.session = {
       room,
-      server: settings.boostr.server_url,
-      link: `${settings.boostr.server_url}/join/${room}`,
+      server,
+      link: `${server}/join/${room}`,
       name: (req.name ?? settings.boostr.display_name).trim() || 'Guest',
-      host: !!req.host,
+      host,
       password: hostPassword,
       joined: false,
       presenter: false,
       participants: 0,
       plan: mockRoomPlan(),
+      invited_by: invited ? { key: invited.host_key, name: invited.host_name } : null,
+      invitations: [],
     };
     // The pretend room window joins a moment later, as its first participant.
-    setTimeout(() => mockRooms.session && mockRoomEvent('joined', { joined: true, presenter: !!req.host, participants: 1 }), 30);
+    setTimeout(() => mockRooms.session && mockRoomEvent('joined', { joined: true, presenter: host, participants: 1 }), 30);
     return mockRooms.session;
+  },
+  // Same rules as the rooms_invite_* commands in src-tauri/src/commands/rooms.rs. The pretend
+  // seal is base64; the real one is the wallet's private-note encryption.
+  rooms_invite_create: (a): T.RoomInviteCreated => {
+    const req = a.req as T.CreateRoomInviteRequest;
+    const session = mockRooms.session;
+    if (!session?.host) throw { code: 'rooms_not_hosting', message: 'Start a private room first. Invitations are for a room that is open in this wallet.' };
+    if (!/^gbmsg1[02-9ac-hj-np-z]{50,}$/.test(req.key)) throw { code: 'recipient', message: 'Not a messaging key.' };
+    if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
+    if (req.key === MOCK_MESSAGING_KEY) throw { code: 'recipient', message: 'That is your own messaging key. Enter the key of the person you invite.' };
+    const now = Math.floor(Date.now() / 1000);
+    const hours = Math.min(req.hours ?? 24, 24 * 30);
+    const body = { room: session.room, server: session.server, password: session.password ?? '', host_key: MOCK_MESSAGING_KEY, host_name: session.name, note: (req.note ?? '').trim(), created: now, expires: hours ? now + hours * 3600 : 0 };
+    const id = bytesToHex(h('issued' + req.key + session.room)).slice(0, 16);
+    const label = req.label?.trim() || `${req.key.slice(0, 10)}\u2026${req.key.slice(-6)}`;
+    mockRooms.session = { ...session, invitations: [...session.invitations, { id, label, key: req.key }] };
+    return { id, label, sealed_text: 'gbinvite:' + btoa(JSON.stringify({ ...body, for: req.key })), content_type: ROOM_INVITE_TYPE, body_base64: btoa(JSON.stringify(body)), recipient: req.key };
+  },
+  rooms_invite_open: (a): T.RoomInvite => mockOpenInvite(a.text, null),
+  rooms_invite_open_note: (a): T.RoomInvite => {
+    const note = mockInviteNotes.get(a.id);
+    if (!note) throw { code: 'rooms_not_invite', message: 'This is not a sealed invitation.' };
+    return mockOpenInvite(note, a.id);
+  },
+  rooms_invites_scan: (): T.RoomInvite[] => {
+    if (mockInviteNotes.size === 0) return [];
+    if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
+    const found: T.RoomInvite[] = [];
+    for (const [id, note] of mockInviteNotes) {
+      try { found.push(mockOpenInvite(note, id)); } catch { /* another wallet's note, or not an invitation */ }
+    }
+    return found.sort((x, y) => y.created - x.created);
+  },
+  rooms_invite_browser: (a) => {
+    const invite = mockInvites.get(a.id);
+    if (!invite) throw { code: 'rooms_invite_unknown', message: 'Open the invitation again, then join.' };
+    if (invite.expired) throw { code: 'rooms_invite_expired', message: 'This invitation has ended. Ask for a new one.' };
+    boostrOpened.push(invite.link);
+    return { url: invite.link, password: invite.password || null };
   },
   rooms_close: () => {
     if (mockRooms.session) mockRoomEvent('closed');

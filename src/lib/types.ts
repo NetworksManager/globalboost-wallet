@@ -89,6 +89,62 @@ export interface RoomSession {
   presenter: boolean;
   participants: number;
   plan: RoomPlan;
+  /** Joined with an invitation: who it says it is from (a private note does not prove its sender). */
+  invited_by: { key: string; name: string } | null;
+  /** Hosting: the people invited to this room from this wallet. */
+  invitations: RoomIssuedInvite[];
+}
+
+/** An invitation this wallet sent for the room it hosts. */
+export interface RoomIssuedInvite {
+  id: string;
+  /** What the host calls the invited person. */
+  label: string;
+  /** Their messaging key. */
+  key: string;
+}
+
+/** A room invitation opened by this wallet. It never carries the token or the password. */
+export interface RoomInvite {
+  /** Pass it to rooms_open as `invite`. */
+  id: string;
+  room: string;
+  /** Origin of the room server the invitation names. */
+  server: string;
+  /** It is the room server from Settings. */
+  server_is_yours: boolean;
+  host_key: string;
+  host_name: string;
+  note: string;
+  created: number;
+  /** Unix time; 0 means no end. */
+  expires: number;
+  expired: boolean;
+  has_password: boolean;
+  /** The room's link, for joining from a web browser instead. */
+  link: string;
+  /** The inscription it came from, when it came as a private note on the chain. */
+  inscription: string | null;
+}
+
+export interface CreateRoomInviteRequest {
+  /** The invited person's messaging key (gbmsg1...). */
+  key: string;
+  label?: string;
+  note?: string;
+  /** Hours until the wallet stops offering to join; 0 for no end. Default 24. */
+  hours?: number | null;
+}
+
+export interface RoomInviteCreated {
+  id: string;
+  label: string;
+  /** Sealed for the invited wallet (and this one): text to send over any channel. */
+  sealed_text: string;
+  /** For sending it as a private note on the chain: the inscribe flow seals it itself. */
+  content_type: string;
+  body_base64: string;
+  recipient: string;
 }
 
 export interface RoomsOverview {
@@ -130,6 +186,8 @@ export interface OpenRoomRequest {
   name?: string | null;
   audio?: boolean;
   video?: boolean;
+  /** Join with an opened invitation: room, room server and password come from it. */
+  invite?: string | null;
 }
 
 export interface NodeStatus {

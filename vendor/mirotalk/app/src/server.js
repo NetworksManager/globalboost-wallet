@@ -74,6 +74,7 @@ const RoomPolls = require('./roomPolls');
 const RoomQuizzes = require('./roomQuizzes');
 const RoomBreakouts = require('./roomBreakouts');
 const RoomLobby = require('./roomLobby');
+const GbIdentity = require('./gbIdentity'); // [GlobalBoost] wallet identity claims, relayed as they are
 const RoomBans = require('./roomBans');
 const HtmlInjector = require('./htmlInjector');
 const { buildRobotsTxt, buildSitemapXml } = require('./seo');
@@ -1875,6 +1876,9 @@ io.sockets.on('connect', async (socket) => {
             breakout_token,
         } = config;
 
+        // [GlobalBoost] Wallet identity claim: three fixed-shape fields or nothing (see gbIdentity.js)
+        const gb_identity = GbIdentity.sanitize(cfg.gb_identity);
+
         // Security: the avatar is rendered by every room member, keep only normalized http(s) URLs
         const peer_avatar = Validate.sanitizeAvatarURL(requested_peer_avatar);
 
@@ -2105,7 +2109,7 @@ io.sockets.on('connect', async (socket) => {
             !verifiedPeerName
         ) {
             delete presenters[channel][socket.id];
-            return holdInLobby(channel, cfg, peer_name, peer_avatar);
+            return holdInLobby(channel, cfg, peer_name, peer_avatar, gb_identity);
         }
 
         // Security: only a presenter can start the room-wide time limit (first one wins, can't be changed later)
@@ -2139,6 +2143,8 @@ io.sockets.on('connect', async (socket) => {
             os: osName ? `${osName} ${osVersion}` : '',
             browser: browserName ? `${browserName} ${browserVersion}` : '',
             extras: extras,
+            // [GlobalBoost] shown to the room so each wallet can check it against its own connection
+            ...(gb_identity && { gb_identity }),
         };
 
         const activeRooms = getActiveRooms();
@@ -2259,10 +2265,11 @@ io.sockets.on('connect', async (socket) => {
      * @param {string} peer_name
      * @param {string} peer_avatar
      */
-    function holdInLobby(channel, cfg, peer_name, peer_avatar) {
+    function holdInLobby(channel, cfg, peer_name, peer_avatar, gb_identity = null) {
         const previousRoom = RoomLobby.add(channel, socket.id, {
             peer_name,
             peer_avatar,
+            gb_identity, // [GlobalBoost] lets the host's wallet say who is waiting
             admit: () => joinRoom(cfg, true),
         });
         log.debug('[' + socket.id + '] Waiting in the lobby', { channel, peer_name });
@@ -2312,6 +2319,24 @@ io.sockets.on('connect', async (socket) => {
             log.error('Lobby action', toJson(err));
         }
         notifyLobbyPresenters(room_id);
+    });
+
+    /**
+     * [GlobalBoost] Relay a wallet identity claim to one participant of the same room: the
+     * host answering a guest it admitted. The claim is three fixed-shape fields (gbIdentity.js);
+     * the server cannot check or forge it, only pass it on with the real sender attached.
+     * @param {Object} cfg
+     * @param {string} cfg.room_id
+     * @param {string} cfg.to peer (socket.id) to send it to
+     * @param {Object} cfg.claim { id, fp, proof }
+     */
+    socket.on('gbIdentity', (cfg) => {
+        if (!cfg || typeof cfg !== 'object') return;
+        const { room_id, to } = cfg;
+        const claim = GbIdentity.sanitize(cfg.claim);
+        if (!claim || typeof room_id !== 'string' || typeof to !== 'string' || to === socket.id) return;
+        if (!isPeerInRoom(room_id, socket.id) || !isPeerInRoom(room_id, to)) return;
+        sockets[to]?.emit('gbIdentity', { from: socket.id, claim });
     });
 
     /**

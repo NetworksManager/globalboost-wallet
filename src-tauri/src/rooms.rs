@@ -22,6 +22,7 @@
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use bsty_rooms::policy::{Plan, Platform};
+use bsty_rooms::proof::{self, ProofError, Role};
 use bsty_rooms::{assets, csp, launch, RoomServer};
 use serde::Serialize;
 use std::sync::OnceLock;
@@ -57,6 +58,25 @@ pub struct RoomSession {
     pub joined: bool,
     pub presenter: bool,
     pub participants: u32,
+    /// Joining with an invitation: its token proves to the host who is knocking.
+    pub invite: Option<bsty_rooms::Invite>,
+    /// Hosting: the invitations issued for this room, to check who is knocking.
+    pub issued: Vec<IssuedInvite>,
+    /// Fingerprint of the WebRTC certificate of this visit. Set once by the room window;
+    /// proofs are only ever made for this one certificate.
+    pub fingerprint: Option<String>,
+}
+
+/// An invitation this wallet issued for the room it hosts. Memory only: it ends with the room.
+#[derive(Debug, Clone)]
+pub struct IssuedInvite {
+    /// Public name of the invitation (`bsty_rooms::proof::invite_id`).
+    pub id: String,
+    pub token: String,
+    /// What the host called the invited person.
+    pub label: String,
+    /// The invited person's messaging key (`gbmsg1...`).
+    pub key: String,
 }
 
 /// What the main window is told about the open room.
@@ -75,6 +95,44 @@ pub struct SessionView {
     pub presenter: bool,
     pub participants: u32,
     pub plan: Plan,
+    /// Joined with an invitation: who the invitation says it is from.
+    pub invited_by: Option<InvitedBy>,
+    /// Hosting: who was invited to this room from this wallet (the label and the messaging key).
+    pub invitations: Vec<IssuedView>,
+}
+
+/// Who an invitation says it is from. A private note does not prove its sender: the key is
+/// for the user to compare with the one they know.
+#[derive(Debug, Clone, Serialize)]
+pub struct InvitedBy {
+    pub key: String,
+    pub name: String,
+}
+
+/// A claim as it travels through the room server: the invitation's public name, the
+/// fingerprint of the WebRTC certificate of one visit, and the proof (`bsty_rooms::proof`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct Claim {
+    pub id: String,
+    pub fp: String,
+    pub proof: String,
+}
+
+/// What the wallet says about a claim.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Verdict {
+    pub ok: bool,
+    /// Who it is, in this wallet's words: the label the host gave the invited person, or the
+    /// name in the invitation. Empty when not verified.
+    pub label: String,
+}
+
+/// An issued invitation as the main window sees it. No token.
+#[derive(Debug, Clone, Serialize)]
+pub struct IssuedView {
+    pub id: String,
+    pub label: String,
+    pub key: String,
 }
 
 impl RoomSession {
@@ -90,6 +148,76 @@ impl RoomSession {
             presenter: self.presenter,
             participants: self.participants,
             plan: self.plan.clone(),
+            invited_by: self.invite.as_ref().map(|i| InvitedBy { key: i.host_key.clone(), name: i.host_name.clone() }),
+            invitations: self
+                .issued
+                .iter()
+                .map(|i| IssuedView { id: i.id.clone(), label: i.label.clone(), key: i.key.clone() })
+                .collect(),
+        }
+    }
+}
+
+// Identity. The room window gets proofs and verdicts from here, never a token. A proof is
+// good for one room and one certificate (`bsty_rooms::proof`), and this wallet makes them
+// for a single certificate per visit: the first one the room window names.
+impl RoomSession {
+    /// Remember the certificate of this visit. A second, different one is refused, so the
+    /// room window cannot be used to make proofs for certificates of its choosing.
+    fn bind_fingerprint(&mut self, fingerprint: &str) -> Result<String, ProofError> {
+        let fp = proof::normalize_fingerprint(fingerprint)?;
+        match &self.fingerprint {
+            Some(known) if *known != fp => Err(ProofError::OtherCertificate),
+            _ => {
+                self.fingerprint = Some(fp.clone());
+                Ok(fp)
+            }
+        }
+    }
+
+    /// The room window names its certificate. A guest who joined with an invitation gets
+    /// the claim to show; a host, or a guest without an invitation, gets none.
+    pub fn guest_claim(&mut self, fingerprint: &str) -> Result<Option<Claim>, ProofError> {
+        let fp = self.bind_fingerprint(fingerprint)?;
+        let Some(invite) = &self.invite else { return Ok(None) };
+        let made = proof::prove(Role::Guest, &invite.token, &self.room, &fp)?;
+        Ok(Some(Claim { id: invite.id(), fp, proof: made }))
+    }
+
+    /// Host: is this claim from someone this wallet invited to this room?
+    pub fn verify_guest(&self, claim: &Claim) -> Verdict {
+        if !self.host {
+            return Verdict::default();
+        }
+        match self.issued.iter().find(|i| i.id == claim.id) {
+            Some(issued) if proof::verify(Role::Guest, &issued.token, &self.room, &claim.fp, &claim.proof) => {
+                Verdict { ok: true, label: issued.label.clone() }
+            }
+            _ => Verdict::default(),
+        }
+    }
+
+    /// Host: the claim to answer a guest with, for the invitation they showed.
+    pub fn host_claim(&self, invite_id: &str) -> Option<Claim> {
+        if !self.host {
+            return None;
+        }
+        let fp = self.fingerprint.as_ref()?;
+        let issued = self.issued.iter().find(|i| i.id == invite_id)?;
+        let made = proof::prove(Role::Host, &issued.token, &self.room, fp).ok()?;
+        Some(Claim { id: issued.id.clone(), fp: fp.clone(), proof: made })
+    }
+
+    /// Guest: is this claim from whoever sent the invitation this visit uses?
+    pub fn verify_host(&self, claim: &Claim) -> Verdict {
+        match &self.invite {
+            Some(invite)
+                if claim.id == invite.id()
+                    && proof::verify(Role::Host, &invite.token, &self.room, &claim.fp, &claim.proof) =>
+            {
+                Verdict { ok: true, label: invite.host_name.clone() }
+            }
+            _ => Verdict::default(),
         }
     }
 }
@@ -333,6 +461,141 @@ mod tests {
 
     fn header<'a>(r: &'a Response<Vec<u8>>, name: &str) -> &'a str {
         r.headers().get(name).map(|v| v.to_str().unwrap()).unwrap_or("")
+    }
+
+    const HOST_KEY: &str = "gbmsg1qgp5kmrfvdjk2un9v3jhgctyv4kxzmtpwfhxzarfdahzqctjv5s8xmmxv3jkuerswgxm8qg";
+    const FP_GUEST: &str =
+        "A0:A1:A2:A3:A4:A5:A6:A7:A8:A9:AA:AB:AC:AD:AE:AF:B0:B1:B2:B3:B4:B5:B6:B7:B8:B9:BA:BB:BC:BD:BE:BF";
+    const FP_HOST: &str =
+        "10:11:12:13:14:15:16:17:18:19:1A:1B:1C:1D:1E:1F:20:21:22:23:24:25:26:27:28:29:2A:2B:2C:2D:2E:2F";
+    const FP_OTHER: &str =
+        "00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F";
+
+    fn session(room: &str, host: bool, invite: Option<bsty_rooms::Invite>) -> RoomSession {
+        let server = RoomServer::parse("https://rooms.example.org").unwrap();
+        let plan = bsty_rooms::policy::plan(false, bsty_rooms::policy::TorMedia::Relay, PLATFORM, &server)
+            .expect("a direct room");
+        RoomSession {
+            room: room.into(),
+            csp: csp::room_csp(&server),
+            server,
+            name: if host { "Bruce".into() } else { "Guest".into() },
+            host,
+            password: Some("k3v9q2m7xatpw4n8c2hs".into()),
+            plan,
+            joined: true,
+            presenter: host,
+            participants: 2,
+            invite,
+            issued: Vec::new(),
+            fingerprint: None,
+        }
+    }
+
+    /// The host invites someone to its room, as `rooms_invite_create` does.
+    fn invite(host: &mut RoomSession, label: &str) -> bsty_rooms::Invite {
+        let details = bsty_rooms::invite::Details {
+            server: &host.server,
+            room: &host.room,
+            password: host.password.as_deref(),
+            host_key: HOST_KEY,
+            host_name: &host.name,
+            note: "",
+        };
+        let invite = bsty_rooms::Invite::new(details, 1_766_000_000, 3600).unwrap();
+        host.issued.push(IssuedInvite {
+            id: invite.id(),
+            token: invite.token.clone(),
+            label: label.into(),
+            key: "gbmsg1guest".into(),
+        });
+        invite
+    }
+
+    #[test]
+    fn host_and_invited_guest_verify_each_other() {
+        let mut host = session("gb-room", true, None);
+        let alice = invite(&mut host, "Alice");
+        let mut guest = session("gb-room", false, Some(alice));
+
+        // The host's room window names its certificate and gets no claim of its own.
+        assert_eq!(host.guest_claim(FP_HOST).unwrap(), None);
+        // The guest's gets the claim to show.
+        let claim = guest.guest_claim(&FP_GUEST.to_lowercase()).unwrap().expect("joined with an invitation");
+        assert_eq!(claim.fp, FP_GUEST, "normalized");
+        assert_eq!(host.verify_guest(&claim), Verdict { ok: true, label: "Alice".into() });
+
+        // The host answers for the same invitation, with its own certificate.
+        let answer = host.host_claim(&claim.id).expect("an invitation of this room");
+        assert_eq!((answer.id.as_str(), answer.fp.as_str()), (claim.id.as_str(), FP_HOST));
+        assert_eq!(guest.verify_host(&answer), Verdict { ok: true, label: "Bruce".into() });
+
+        // A guest claim is not a host claim, and the other way round.
+        assert!(!guest.verify_host(&claim).ok);
+        assert!(!host.verify_guest(&answer).ok);
+        // Nothing a session says contains the token.
+        let token = &guest.invite.as_ref().unwrap().token;
+        for text in [serde_json::to_string(&claim).unwrap(), serde_json::to_string(&answer).unwrap()] {
+            assert!(!text.contains(token.as_str()));
+        }
+        for view in [serde_json::to_string(&host.view()).unwrap(), serde_json::to_string(&guest.view()).unwrap()] {
+            assert!(!view.contains(token.as_str()), "the main window never gets a token either");
+        }
+    }
+
+    #[test]
+    fn a_claim_is_for_one_room_one_certificate_and_one_invitation() {
+        let mut host = session("gb-room", true, None);
+        let alice = invite(&mut host, "Alice");
+        let bob = invite(&mut host, "Bob");
+        let mut guest = session("gb-room", false, Some(alice.clone()));
+        let claim = guest.guest_claim(FP_GUEST).unwrap().unwrap();
+
+        // Moved to another certificate: somebody replaying it on their own connection.
+        assert!(!host.verify_guest(&Claim { fp: FP_OTHER.into(), ..claim.clone() }).ok);
+        // Shown under another invitation's name.
+        assert!(!host.verify_guest(&Claim { id: bob.id(), ..claim.clone() }).ok);
+        // An unknown invitation, or a malformed proof.
+        assert!(!host.verify_guest(&Claim { id: "0000000000000000".into(), ..claim.clone() }).ok);
+        assert!(!host.verify_guest(&Claim { proof: "zz".into(), ..claim.clone() }).ok);
+
+        // The same invitation in another room of the same host proves nothing there.
+        let mut elsewhere = session("gb-other", true, None);
+        elsewhere.issued = host.issued.clone();
+        assert!(!elsewhere.verify_guest(&claim).ok);
+
+        // Only a host checks guests, and only a host answers.
+        let mut bystander = session("gb-room", false, None);
+        bystander.issued = host.issued.clone();
+        bystander.fingerprint = Some(FP_OTHER.into());
+        assert!(!bystander.verify_guest(&claim).ok);
+        assert_eq!(bystander.host_claim(&claim.id), None);
+        // A guest without an invitation shows nothing and trusts nobody as host.
+        let mut plain = session("gb-room", false, None);
+        assert_eq!(plain.guest_claim(FP_OTHER).unwrap(), None);
+        host.guest_claim(FP_HOST).unwrap();
+        assert!(!plain.verify_host(&host.host_claim(&claim.id).unwrap()).ok);
+        // Bob's wallet does not accept the host's answer to Alice.
+        let bobs = session("gb-room", false, Some(bob));
+        assert!(!bobs.verify_host(&host.host_claim(&alice.id()).unwrap()).ok);
+    }
+
+    #[test]
+    fn proofs_are_made_for_one_certificate_per_visit() {
+        let mut host = session("gb-room", true, None);
+        let alice = invite(&mut host, "Alice");
+        assert_eq!(host.host_claim(&alice.id()), None, "no certificate named yet");
+        let mut guest = session("gb-room", false, Some(alice.clone()));
+        let first = guest.guest_claim(FP_GUEST).unwrap().unwrap();
+        // Asking again for the same certificate is fine; for another one it is refused.
+        assert_eq!(guest.guest_claim(FP_GUEST).unwrap().unwrap(), first);
+        assert_eq!(guest.guest_claim(FP_OTHER), Err(ProofError::OtherCertificate));
+        assert_eq!(guest.guest_claim("not a fingerprint"), Err(ProofError::BadFingerprint));
+        assert_eq!(guest.fingerprint.as_deref(), Some(FP_GUEST));
+        host.guest_claim(FP_HOST).unwrap();
+        assert_eq!(host.guest_claim(FP_OTHER), Err(ProofError::OtherCertificate));
+        assert_eq!(host.host_claim(&alice.id()).unwrap().fp, FP_HOST);
+        assert_eq!(host.host_claim("0000000000000000"), None, "not an invitation of this room");
     }
 
     #[test]

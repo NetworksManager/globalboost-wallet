@@ -225,8 +225,12 @@ function Mempool() {
 }
 
 export function Ordinals() {
-  const { navigate, settings, wallet, toast, refreshWallet, bumpData } = useApp();
+  const { navigate, settings, wallet, toast, refreshWallet, bumpData, inscribeHandoffPending } = useApp();
   const [tab, setTab] = useState<Tab>('mine');
+  // Another screen filled in the Inscribe form (a room invitation, a pinned chat message).
+  useEffect(() => {
+    if (inscribeHandoffPending) setTab('inscribe');
+  }, [inscribeHandoffPending]);
   const [kind, setKind] = useState('');
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState<{ c: InscriptionCard; mine: boolean } | null>(null);

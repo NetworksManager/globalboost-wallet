@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rooms-invite-browser"
+description = "Enables the rooms_invite_browser command without any pre-configured scope."
+commands.allow = ["rooms_invite_browser"]
+
+[[permission]]
+identifier = "deny-rooms-invite-browser"
+description = "Denies the rooms_invite_browser command without any pre-configured scope."
+commands.deny = ["rooms_invite_browser"]

@@ -17,6 +17,22 @@ export interface MeetTarget {
   host: boolean;
   /** Room password from an invitation. */
   password?: string | null;
+  /** Join with an invitation this wallet opened (its id): room, room server and password come from it. */
+  invite?: string | null;
+}
+
+/**
+ * Content another screen hands to Ordinals > Inscribe, where the user reviews, pays for and
+ * signs it like any inscription. Nothing is inscribed by the screen that hands it over.
+ */
+export interface InscribeHandoff {
+  /** Why the form is filled in, in a few words ("Room invitation for Alice"). */
+  title: string;
+  /** Text content, or a small file given as base64. */
+  text?: string;
+  file?: { name: string; contentType: string; b64: string; size: number };
+  /** Seal it as a private note for these messaging keys. */
+  recipients: string[];
 }
 
 /** Where a room opens: in the wallet's own room window, or in the system web browser. */
@@ -79,6 +95,16 @@ interface Ctx {
   refreshRooms: () => Promise<void>;
   /** Leave the room that is open in the wallet (closes the room window). */
   closeRoom: () => Promise<void>;
+  /** Room invitations this wallet opened since it started (memory only). */
+  roomInvites: T.RoomInvite[];
+  /** Add opened invitations (newest first, one entry per invitation). */
+  addRoomInvites: (found: T.RoomInvite[]) => void;
+  removeRoomInvite: (id: string) => void;
+  /** Go to Ordinals > Inscribe with the form filled in; the user takes it from there. */
+  handToInscribe: (handoff: InscribeHandoff) => void;
+  /** The pending handoff, handed out once. */
+  takeInscribeHandoff: () => InscribeHandoff | null;
+  inscribeHandoffPending: boolean;
 }
 
 const AppContext = createContext<Ctx | null>(null);
@@ -118,6 +144,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [editorPsbt, setEditorPsbt] = useState<T.PsbtView | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
   const [meetTarget, setMeetTarget] = useState<MeetTarget | null>(null);
+  const [roomInvites, setRoomInvites] = useState<T.RoomInvite[]>([]);
+  const inscribeHandoff = useRef<InscribeHandoff | null>(null);
+  const [inscribeHandoffPending, setInscribeHandoffPending] = useState(false);
   const [rooms, setRoomsState] = useState<T.RoomsOverview | null>(null);
   const roomsRef = useRef<T.RoomsOverview | null>(null);
   const setRooms = useCallback((next: T.RoomsOverview | null | ((r: T.RoomsOverview | null) => T.RoomsOverview | null)) => {
@@ -224,6 +253,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // A room named after an address is a public meeting place: no password.
           private: target.host && !target.address,
           password: target.password ?? null,
+          invite: target.invite ?? null,
           name: s?.display_name || null,
           audio: s?.microphone_on ?? true,
           video: s?.camera_on ?? true,
@@ -261,6 +291,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [toast, launchMeet]);
 
   const closeMeet = useCallback(() => setMeetTarget(null), []);
+
+  const addRoomInvites = useCallback((found: T.RoomInvite[]) => {
+    if (!found.length) return;
+    setRoomInvites((known) => {
+      const ids = new Set(found.map((i) => i.id));
+      return [...found, ...known.filter((i) => !ids.has(i.id))].sort((a, b) => b.created - a.created).slice(0, 64);
+    });
+  }, []);
+  const removeRoomInvite = useCallback((id: string) => setRoomInvites((known) => known.filter((i) => i.id !== id)), []);
+
+  const handToInscribe = useCallback((handoff: InscribeHandoff) => {
+    inscribeHandoff.current = handoff;
+    setInscribeHandoffPending(true);
+    navigate('ordinals');
+  }, [navigate]);
+  const takeInscribeHandoff = useCallback(() => {
+    const handoff = inscribeHandoff.current;
+    inscribeHandoff.current = null;
+    if (handoff) setInscribeHandoffPending(false);
+    return handoff;
+  }, []);
 
   const closeRoom = useCallback(async () => {
     try {
@@ -333,8 +384,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       route, navigate, helpTopic, toasts, toast, dismissToast, unit: settings?.appearance.unit ?? 'BSTY',
       requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, bumpData: () => setDataVersion((v) => v + 1),
       requestMeet, meetTarget, closeMeet, launchMeet, rooms, refreshRooms, closeRoom,
+      roomInvites, addRoomInvites, removeRoomInvite, handToInscribe, takeInscribeHandoff, inscribeHandoffPending,
     }),
-    [info, settings, saveSettings, setAppearance, node, refreshNode, reconnect, wallet, refreshWallet, tor, route, navigate, helpTopic, toasts, toast, dismissToast, requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, requestMeet, meetTarget, closeMeet, launchMeet, rooms, refreshRooms, closeRoom],
+    [info, settings, saveSettings, setAppearance, node, refreshNode, reconnect, wallet, refreshWallet, tor, route, navigate, helpTopic, toasts, toast, dismissToast, requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, requestMeet, meetTarget, closeMeet, launchMeet, rooms, refreshRooms, closeRoom, roomInvites, addRoomInvites, removeRoomInvite, handToInscribe, takeInscribeHandoff, inscribeHandoffPending],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

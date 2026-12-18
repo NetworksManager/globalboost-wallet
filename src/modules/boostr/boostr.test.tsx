@@ -5,12 +5,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AppProvider } from '../../lib/appstate';
 import { App } from '../../App';
-import { boostrOpened, invoke, mockRoomEvent, resetMockBoostr, roomsOpened, setMockRoomsBlocked } from '../../lib/mock';
+import { MOCK_MESSAGING_KEY, boostrOpened, invoke, mockInviteNote, mockRoomEvent, mockSealedInvite, resetMockBoostr, resetMockInscribe, roomsOpened, setMockRoomsBlocked } from '../../lib/mock';
 import type { Settings, Tx } from '../../lib/types';
 
 const JOIN = 'https://boostr.live/join/';
 
-beforeEach(() => resetMockBoostr());
+beforeEach(() => {
+  resetMockBoostr();
+  resetMockInscribe(); // the wallet starts locked
+});
 afterEach(() => {
   cleanup();
   document.documentElement.removeAttribute('style');
@@ -404,5 +407,193 @@ describe('Video rooms inside the wallet', () => {
     await act(async () => fireEvent.click(screen.getByRole('radio', { name: /^Direct calls/ })));
     await act(async () => fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).at(-1)!));
     await waitFor(async () => expect(((await invoke('get_settings')) as Settings).boostr.tor_media).toBe('direct'));
+  });
+});
+
+describe('Invitations as private notes', () => {
+  const ALICE_KEY = 'gbmsg1q' + 'a'.repeat(58);
+
+  async function unlock() {
+    const d = await screen.findByRole('dialog', { name: 'Unlock your wallet' });
+    fireEvent.change(within(d).getByLabelText('Wallet password'), { target: { value: 'secret password' } });
+    await act(async () => fireEvent.click(within(d).getByRole('button', { name: 'Unlock for 5 minutes' })));
+  }
+
+  /** Start a private room in the wallet and return its panel. */
+  async function hostRoom() {
+    await startApp();
+    await go('Meet on Boostr');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start a private room' })));
+    await (await dialog()).openInWallet();
+    return (await screen.findByRole('heading', { name: 'Your room is open' })).closest('section') as HTMLElement;
+  }
+
+  /** The Invitations card of the Meet screen. */
+  const invitations = () => screen.getByRole('heading', { name: 'Invitations' }).closest('section') as HTMLElement;
+
+  async function openPasted(text: string) {
+    const card = invitations();
+    fireEvent.change(within(card).getByLabelText('Paste a sealed invitation'), { target: { value: text } });
+    await act(async () => fireEvent.click(within(card).getByRole('button', { name: 'Open invitation' })));
+    return card;
+  }
+
+  it('host: seals an invitation for one messaging key, after unlocking, and lists who was invited', async () => {
+    const panel = await hostRoom();
+    const make = within(panel).getByRole('button', { name: 'Make invitation' }) as HTMLButtonElement;
+    expect(make.disabled).toBe(true);
+    // Not a messaging key: said next to the field, nothing is asked of the wallet.
+    fireEvent.change(within(panel).getByLabelText('Their messaging key'), { target: { value: 'gb1qnotakey' } });
+    expect(within(panel).getByText(/A messaging key starts with gbmsg1/)).toBeTruthy();
+    expect(make.disabled).toBe(true);
+
+    fireEvent.change(within(panel).getByLabelText('Their messaging key'), { target: { value: ` ${ALICE_KEY} ` } });
+    fireEvent.change(within(panel).getByLabelText('What you call them'), { target: { value: 'Alice' } });
+    fireEvent.change(within(panel).getByLabelText('A line for them (optional)'), { target: { value: 'About the invoice' } });
+    await act(async () => fireEvent.click(make));
+    await unlock(); // the invitation is sealed with the wallet's private notes, which need its messaging key
+    await within(panel).findByText('The invitation for Alice is ready', {}, { timeout: 3000 });
+    expect(within(panel).getByRole('button', { name: 'Copy sealed invitation' })).toBeTruthy();
+    // The form is cleared for the next person, and the room remembers who was invited.
+    expect((within(panel).getByLabelText('Their messaging key') as HTMLInputElement).value).toBe('');
+    const invited = (await within(panel).findByText('Invited to this room')).parentElement!;
+    expect(within(invited).getByText('Alice')).toBeTruthy();
+    // The plain invitation for people without the wallet is still there.
+    expect(within(panel).getByRole('button', { name: 'Copy invitation (link and password)' })).toBeTruthy();
+  });
+
+  it('host: refuses an invitation to itself', async () => {
+    const panel = await hostRoom();
+    fireEvent.change(within(panel).getByLabelText('Their messaging key'), { target: { value: MOCK_MESSAGING_KEY } });
+    await act(async () => fireEvent.click(within(panel).getByRole('button', { name: 'Make invitation' })));
+    await unlock();
+    expect(await within(panel).findByText(/That is your own messaging key/, {}, { timeout: 3000 })).toBeTruthy();
+    expect(within(panel).queryByText(/is ready$/)).toBeNull();
+  });
+
+  it('host: sending it on the chain fills in Ordinals > Inscribe as a private note for that key and sends nothing', async () => {
+    const panel = await hostRoom();
+    fireEvent.change(within(panel).getByLabelText('Their messaging key'), { target: { value: ALICE_KEY } });
+    fireEvent.change(within(panel).getByLabelText('What you call them'), { target: { value: 'Alice' } });
+    await act(async () => fireEvent.click(within(panel).getByRole('button', { name: 'Make invitation' })));
+    await unlock();
+    await within(panel).findByText('The invitation for Alice is ready', {}, { timeout: 3000 });
+    await act(async () => fireEvent.click(within(panel).getByRole('button', { name: 'Send as a private note on the chain' })));
+
+    await screen.findByText('Filled in for you: Room invitation for Alice', {}, { timeout: 3000 });
+    expect(screen.getByRole('tab', { name: 'Inscribe' }).getAttribute('aria-selected')).toBe('true');
+    expect((screen.getByRole('radio', { name: 'Private note' }) as HTMLInputElement).getAttribute('aria-checked')).toBe('true');
+    expect((screen.getByLabelText("Recipients' messaging keys") as HTMLTextAreaElement).value).toBe(ALICE_KEY);
+    expect(screen.getByText(/room-invitation\.json/)).toBeTruthy();
+    // Their address is the user's to fill in, and the usual review and signing still follow.
+    expect((screen.getByLabelText('Receiving address') as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('button', { name: 'Prepare and review' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Your inscription' })).toBeNull();
+  });
+
+  it('guest: opens a pasted invitation after unlocking and joins with it, never as host', async () => {
+    await startApp();
+    await go('Meet on Boostr');
+    await openPasted(`  ${mockSealedInvite({ note: 'About the invoice' })}\n`);
+    await unlock();
+    const card = await screen.findByRole('article', { name: 'Invitation from Dana' }, { timeout: 3000 });
+    expect(within(card).getByText('gbmsg1q' + 'h'.repeat(58))).toBeTruthy();
+    expect(within(card).getByText('gb-k3v9q2m7xatpw4n8c2hs5d')).toBeTruthy();
+    expect(within(card).getByText('About the invoice')).toBeTruthy();
+    expect(within(card).getByText(/A private note does not prove who sealed it/)).toBeTruthy();
+    expect(within(card).queryByText(/different room server/)).toBeNull();
+    // The password never shows on the way into the wallet's room.
+    expect(card.textContent).not.toContain('k3v9q2m7xatpw4n8c2hs ');
+    expect((within(invitations()).getByLabelText('Paste a sealed invitation') as HTMLTextAreaElement).value).toBe('');
+
+    await act(async () => fireEvent.click(within(card).getByRole('button', { name: 'Join in the wallet' })));
+    await waitFor(() => expect(roomsOpened.length).toBe(1));
+    expect(roomsOpened[0]).toMatchObject({ room: 'gb-k3v9q2m7xatpw4n8c2hs5d', host: false });
+    expect(roomsOpened[0].invite).toMatch(/^[0-9a-f]{16}$/);
+    expect(roomsOpened[0].password ?? null).toBeNull(); // it comes from the invitation, inside the wallet
+    const panel = (await screen.findByRole('heading', { name: 'Your room is open' })).closest('section') as HTMLElement;
+    expect(within(panel).getByText(/You joined with an invitation that says it is from Dana/)).toBeTruthy();
+    expect(within(panel).queryByText('You are the host')).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Make invitation' })).toBeNull();
+    expect(within(card).getByRole('button', { name: 'Show the room window' })).toBeTruthy();
+    expect(boostrOpened).toEqual([]);
+  });
+
+  it('guest: says so when the text is not an invitation or was sealed for another wallet', async () => {
+    await startApp();
+    await go('Meet on Boostr');
+    const card = await openPasted('hello, join my room');
+    // Refused without asking for the wallet password.
+    expect(await within(card).findByText('This is not a sealed invitation.', {}, { timeout: 3000 })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Unlock your wallet' })).toBeNull();
+    await openPasted(mockSealedInvite({ for: 'gbmsg1q' + 'z'.repeat(58) }));
+    await unlock();
+    expect(await within(card).findByText(/sealed for another wallet/, {}, { timeout: 3000 })).toBeTruthy();
+    expect(screen.queryByRole('article')).toBeNull();
+  });
+
+  it('guest: warns about another room server, and an ended invitation cannot be joined', async () => {
+    await startApp();
+    await go('Meet on Boostr');
+    await openPasted(mockSealedInvite({ server: 'https://rooms.example.org', host_name: 'Erin', room: 'gb-otherserverroom0000000' }));
+    await unlock();
+    const other = await screen.findByRole('article', { name: 'Invitation from Erin' }, { timeout: 3000 });
+    expect(within(other).getByText('This room is on a different room server')).toBeTruthy();
+    expect(within(other).getByText(/a Tor address, not yours/)).toBeTruthy(); // Tor is on in the pretend wallet
+
+    const past = Math.floor(Date.now() / 1000) - 10;
+    await openPasted(mockSealedInvite({ host_name: 'Frank', room: 'gb-endedroom00000000000000', created: past - 3600, expires: past }));
+    const ended = await screen.findByRole('article', { name: 'Invitation from Frank' }, { timeout: 3000 });
+    expect(within(ended).getByText('This invitation has ended. Ask for a new one.')).toBeTruthy();
+    expect((within(ended).getByRole('button', { name: 'Join in the wallet' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(ended).getByRole('button', { name: 'Join in my web browser' }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => fireEvent.click(within(ended).getByRole('button', { name: 'Remove' })));
+    expect(screen.queryByRole('article', { name: 'Invitation from Frank' })).toBeNull();
+    expect(roomsOpened).toEqual([]);
+  });
+
+  it('guest: finds invitations among the private notes on the chain', async () => {
+    mockInviteNote({ host_name: 'Gina' });
+    await startApp();
+    await go('Meet on Boostr');
+    await act(async () => fireEvent.click(within(invitations()).getByRole('button', { name: 'Look in my private notes' })));
+    await unlock();
+    const card = await screen.findByRole('article', { name: 'Invitation from Gina' }, { timeout: 3000 });
+    expect(within(card).getByRole('button', { name: 'Join in the wallet' })).toBeTruthy();
+    expect(await screen.findByText('Found 1 invitation in your private notes.')).toBeTruthy();
+  });
+
+  it('guest: a private note that is an invitation is shown as one, not as its raw content', async () => {
+    mockInviteNote({ host_name: 'Hugo' });
+    await startApp();
+    await go('Ordinals');
+    const note = await screen.findByRole('button', { name: /Open inscription New/ }, { timeout: 3000 });
+    await act(async () => fireEvent.click(note));
+    const d = await screen.findByRole('dialog', { name: 'New inscription' });
+    await act(async () => fireEvent.click(within(d).getByRole('button', { name: 'Open with my wallet' })));
+    await unlock();
+    expect(await within(d).findByText('This private note is an invitation to a video room', {}, { timeout: 3000 })).toBeTruthy();
+    expect(d.textContent).not.toContain('k3v9q2m7xatpw4n8c2hs');
+    await act(async () => fireEvent.click(within(d).getByRole('button', { name: 'Show the invitation' })));
+    const card = await screen.findByRole('article', { name: 'Invitation from Hugo' }, { timeout: 3000 });
+    expect(screen.getByRole('heading', { name: 'Meet on Boostr' })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Join in the wallet' })).toBeTruthy();
+  });
+
+  it('guest: where rooms cannot run inside the wallet, the invitation opens in the browser and shows the password to type', async () => {
+    setMockRoomsBlocked({ code: 'rooms_no_webrtc', message: 'This system\'s web view has no video calling.' });
+    await startApp();
+    await go('Meet on Boostr');
+    await openPasted(mockSealedInvite());
+    await unlock();
+    const card = await screen.findByRole('article', { name: 'Invitation from Dana' }, { timeout: 3000 });
+    expect(within(card).queryByRole('button', { name: 'Join in the wallet' })).toBeNull();
+    expect(boostrOpened).toEqual([]); // nothing opens by itself
+    await act(async () => fireEvent.click(within(card).getByRole('button', { name: 'Join in my web browser' })));
+    await within(card).findByText('The room is opening in your web browser');
+    expect(boostrOpened).toEqual([`${JOIN}gb-k3v9q2m7xatpw4n8c2hs5d`]);
+    expect(within(card).getByText('k3v9q2m7xatpw4n8c2hs')).toBeTruthy();
+    expect(within(card).getByText(/your browser does not use the wallet's Tor/)).toBeTruthy();
+    expect(roomsOpened).toEqual([]);
   });
 });

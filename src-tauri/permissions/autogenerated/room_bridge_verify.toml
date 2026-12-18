@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-room-bridge-verify"
+description = "Enables the room_bridge_verify command without any pre-configured scope."
+commands.allow = ["room_bridge_verify"]
+
+[[permission]]
+identifier = "deny-room-bridge-verify"
+description = "Denies the room_bridge_verify command without any pre-configured scope."
+commands.deny = ["room_bridge_verify"]

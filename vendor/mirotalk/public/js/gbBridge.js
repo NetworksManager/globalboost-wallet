@@ -16,11 +16,13 @@
  *      with that password when this participant is its host;
  *   4. tells the wallet what happens (joined, left, how many participants), and closes the
  *      window instead of navigating away when the participant leaves;
- *   5. proves and checks wallet identities (messaging keys) and hands tips, invitations and
- *      pinned messages to the wallet. The room page can only ask: the wallet's main window
- *      shows every request to the user, who decides.
+ *   5. shows and checks who is in the room. A participant who joined with an invitation
+ *      from the wallet proves it for the WebRTC certificate of this visit; the wallet on the
+ *      other side checks the proof, and this file checks that the connection really uses
+ *      that certificate. The room server passes the proofs on and cannot make one.
  *
- * The room page never receives keys. Everything it gets is in the launch context.
+ * The room page never receives keys or invitation secrets. It gets the launch context and,
+ * for identity, proofs that are only good for this room and this visit's certificate.
  */
 (function () {
     const context = window.__GB_ROOM_CONTEXT__;
@@ -174,11 +176,8 @@
         openUrl,
         invoke,
         notify,
-        /** Set by the identity part below once the certificate exists. */
+        /** Resolved once this visit's certificate and claim exist (see identity below). */
         ready: Promise.resolve(),
-        _setCertificate(value) {
-            certificate = value;
-        },
     };
     Object.defineProperty(window, 'GB_ROOM', { value: api, writable: false, configurable: false });
 
@@ -207,6 +206,279 @@
     document.addEventListener('DOMContentLoaded', wireLibraries, { once: true });
     window.addEventListener('pagehide', () => {
         if (!left) notify('left', {});
+    });
+
+    // ------------------------------------------------------------------------------------
+    // 5. Identity: checked by the wallets, not by the room server
+    // ------------------------------------------------------------------------------------
+    //
+    // The room window makes one WebRTC certificate for this visit. Someone who joined with an
+    // invitation shows a claim: { id, fp, proof }, where fp is that certificate's fingerprint
+    // and proof was made by their wallet from the invitation's secret (bsty-rooms/proof.rs).
+    //
+    //   Host:  the wallet checks the claim against the invitations it sent. The lobby shows
+    //          whose invitation it is. Once the connection is negotiated, this file checks
+    //          that the other end's certificate is the one in the claim. WebRTC itself
+    //          refuses a connection whose certificate differs from the session description,
+    //          so a match means: the holder of that invitation is at the other end, with
+    //          nobody in between. Then the host answers with its own claim for the same
+    //          invitation.
+    //   Guest: the wallet checks the host's claim against the invitation it joined with,
+    //          and this file checks the certificate in the same way.
+    //
+    // A claim that the wallet accepts but whose certificate is not the connection's is
+    // somebody replaying it. The host closes that connection.
+
+    const CLAIM = {
+        id: /^[0-9a-f]{16}$/,
+        fp: /^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/,
+        proof: /^[0-9a-f]{64}$/,
+    };
+
+    /** A claim with exactly its three fields in their fixed shapes, or null. */
+    function cleanClaim(value) {
+        if (!value || typeof value !== 'object') return null;
+        const id = value.id;
+        const fp = typeof value.fp === 'string' ? value.fp.toUpperCase() : '';
+        const proof = value.proof;
+        if (typeof id !== 'string' || typeof proof !== 'string') return null;
+        if (!CLAIM.id.test(id) || !CLAIM.fp.test(fp) || !CLAIM.proof.test(proof)) return null;
+        return { id, fp, proof };
+    }
+
+    /** Every certificate fingerprint a session description names. */
+    function sdpFingerprints(sdp) {
+        const found = [];
+        for (const line of String(sdp || '').split(/\r?\n/)) {
+            const match = /^a=fingerprint:(\S+)\s+(\S+)\s*$/i.exec(line);
+            if (match) found.push({ algorithm: match[1].toLowerCase(), value: match[2].toUpperCase() });
+        }
+        return found;
+    }
+
+    /**
+     * The description names this SHA-256 fingerprint and no other certificate. A second
+     * fingerprint, or one with another hash, would let a different certificate through, so
+     * either makes this false.
+     */
+    function sdpMatches(sdp, fingerprint) {
+        const found = sdpFingerprints(sdp);
+        return found.length > 0 && found.every((f) => f.algorithm === 'sha-256' && f.value === fingerprint);
+    }
+
+    async function fingerprintOf(cert) {
+        if (typeof cert.getFingerprints === 'function') {
+            const own = cert.getFingerprints().find((f) => /^sha-256$/i.test(f.algorithm || ''));
+            if (own && own.value) return own.value.toUpperCase();
+        }
+        // Web views without getFingerprints: read it from an offer made with the certificate.
+        const pc = new RTCPeerConnection({ certificates: [cert] });
+        try {
+            pc.createDataChannel('gb');
+            const offer = await pc.createOffer();
+            const found = sdpFingerprints(offer.sdp).find((f) => f.algorithm === 'sha-256');
+            if (!found) throw new Error('no certificate fingerprint');
+            return found.value;
+        } finally {
+            pc.close();
+        }
+    }
+
+    let myClaim = null; // what this participant shows: only when joined with an invitation
+    let page = null; // set by client.js: { send(to, claim), drop(peerId), log(type, text) }
+    const watched = new Map(); // peer id -> what is known about that connection
+    const early = new Map(); // host claims that arrived before their connection existed
+    const verdicts = new Map(); // "id|fp|proof" -> Promise of the host wallet's verdict
+    let hostNotice = null;
+
+    api.ready = (async () => {
+        try {
+            const cert = await RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' });
+            const fingerprint = await fingerprintOf(cert);
+            // The wallet remembers this fingerprint and makes proofs for no other.
+            const claim = cleanClaim(await invoke('room_bridge_identity', { fingerprint }));
+            certificate = cert;
+            myClaim = claim && claim.fp === fingerprint ? claim : null;
+        } catch (err) {
+            // No certificate of our own: the room works as upstream, with nobody verified.
+            certificate = null;
+            myClaim = null;
+        }
+    })();
+
+    function say(type, text) {
+        if (page && typeof page.log === 'function') page.log(type, text);
+    }
+
+    /** Ask the host's wallet about a guest's claim, once per claim. */
+    function hostVerdict(claim) {
+        const key = claim.id + '|' + claim.fp + '|' + claim.proof;
+        if (!verdicts.has(key)) {
+            if (verdicts.size >= 256) verdicts.clear();
+            verdicts.set(
+                key,
+                invoke('room_bridge_verify', { claim }).then(
+                    (v) => ({ ok: !!(v && v.ok), label: v && v.ok ? String(v.label || '') : '' }),
+                    () => ({ ok: false, label: '' })
+                )
+            );
+        }
+        return verdicts.get(key);
+    }
+
+    function decorate(peerId, element) {
+        const entry = watched.get(peerId);
+        const name = element || document.getElementById(peerId + '_name');
+        if (!name) return;
+        const verified = !!entry && entry.state === 'verified';
+        name.classList.toggle('gbVerified', verified);
+        if (verified) {
+            name.dataset.gbIdentity =
+                entry.role === 'host' ? 'Sent your invitation' : entry.label ? 'Invited: ' + entry.label : 'Invited';
+            name.title =
+                entry.role === 'host'
+                    ? 'Verified by your wallet: this is the person who sent the invitation you joined with.'
+                    : 'Verified by your wallet: this is the person you sent this invitation to.';
+        } else {
+            delete name.dataset.gbIdentity;
+            name.removeAttribute('title');
+        }
+    }
+
+    function check(peerId) {
+        const entry = watched.get(peerId);
+        if (!entry || !entry.expected || entry.state === 'replayed') return;
+        const remote = entry.pc.remoteDescription;
+        if (!remote || !remote.sdp) return; // not negotiated yet
+        if (sdpMatches(remote.sdp, entry.expected)) {
+            if (entry.state === 'verified') return;
+            entry.state = 'verified';
+            decorate(peerId);
+            if (entry.role === 'guest') {
+                say('toast', (entry.label || 'A guest') + ' is verified: this is the person you invited.');
+                // Answer with the host's own claim for the same invitation.
+                invoke('room_bridge_host_proof', { inviteId: entry.invite })
+                    .then((claim) => {
+                        const own = cleanClaim(claim);
+                        if (own && page && watched.get(peerId) === entry) page.send(peerId, own);
+                    })
+                    .catch(() => {});
+            } else {
+                clearTimeout(hostNotice);
+                say('toast', 'Verified: the person who sent your invitation is in this room.');
+            }
+        } else if (entry.role === 'guest') {
+            // The wallet accepted this claim in the lobby, and the connection is somebody else's.
+            entry.state = 'replayed';
+            decorate(peerId);
+            if (page) page.drop(peerId);
+            say(
+                'error',
+                'A connection showed the invitation of ' +
+                    (entry.label || 'one of your guests') +
+                    ' but is not theirs. It was closed. The room server, or someone between you and it, may be interfering.'
+            );
+        } else {
+            // The host's claim does not fit this connection: this participant is not the host.
+            entry.expected = null;
+            entry.state = 'unknown';
+            decorate(peerId);
+        }
+    }
+
+    /** client.js: a connection to another participant was created. */
+    function watchPeer(peerId, pc, info) {
+        if (typeof peerId !== 'string' || !pc) return;
+        const entry = { pc, state: 'unknown', role: null, label: '', expected: null, invite: null, tries: 0 };
+        watched.set(peerId, entry);
+        pc.addEventListener('signalingstatechange', () => check(peerId));
+        const claim = cleanClaim(info && info.gb_identity);
+        if (api.host && claim) {
+            hostVerdict(claim).then((verdict) => {
+                if (watched.get(peerId) !== entry || !verdict.ok) return;
+                entry.role = 'guest';
+                entry.label = verdict.label;
+                entry.expected = claim.fp;
+                entry.invite = claim.id;
+                check(peerId);
+            });
+        }
+        if (early.has(peerId)) {
+            const waiting = early.get(peerId);
+            early.delete(peerId);
+            onIdentity({ from: peerId, claim: waiting });
+        }
+        if (myClaim && !hostNotice) {
+            hostNotice = setTimeout(() => {
+                const any = Array.from(watched.values()).some((e) => e.state === 'verified' && e.role === 'host');
+                if (!any && watched.size) {
+                    say(
+                        'toast',
+                        'Nobody here has proven to be the person who invited you. That is expected if they joined from a web browser instead of the wallet.'
+                    );
+                }
+            }, 20000);
+        }
+    }
+
+    function forgetPeer(peerId) {
+        watched.delete(peerId);
+        early.delete(peerId);
+    }
+
+    /** client.js: the room server relayed a claim from another participant (the host's answer). */
+    function onIdentity(message) {
+        const peerId = message && message.from;
+        const claim = cleanClaim(message && message.claim);
+        if (typeof peerId !== 'string' || !claim || !myClaim) return; // nothing to check it against
+        const entry = watched.get(peerId);
+        if (!entry) {
+            if (early.size < 32) early.set(peerId, claim);
+            return;
+        }
+        if (entry.expected || entry.tries >= 8) return;
+        entry.tries += 1;
+        invoke('room_bridge_verify_host', { claim })
+            .then((verdict) => {
+                if (watched.get(peerId) !== entry || entry.expected || !verdict || !verdict.ok) return;
+                entry.role = 'host';
+                entry.label = String(verdict.label || '');
+                entry.expected = claim.fp;
+                check(peerId);
+            })
+            .catch(() => {});
+    }
+
+    /** lobby.js: say whose invitation a waiting guest shows. Fills `element`, text only. */
+    function describeLobbyPeer(peer, element) {
+        if (!api.host || !element) return;
+        const claim = cleanClaim(peer && peer.gb_identity);
+        const show = (text, kind) => {
+            element.textContent = text;
+            element.dataset.gbIdentity = kind;
+            element.hidden = false;
+        };
+        if (!claim) return show('No invitation shown', 'none');
+        show('Checking invitation\u2026', 'checking');
+        hostVerdict(claim).then((verdict) => {
+            if (verdict.ok) show('Your invitation: ' + (verdict.label || 'a guest'), 'yours');
+            else show('Shows an invitation that is not yours', 'unknown');
+        });
+    }
+
+    Object.assign(api, {
+        /** The claim to send when joining, or undefined. */
+        identityClaim: () => myClaim || undefined,
+        attach(hooks) {
+            page = hooks && typeof hooks === 'object' ? hooks : null;
+        },
+        watchPeer,
+        forgetPeer,
+        onIdentity,
+        decorate,
+        describeLobbyPeer,
+        sdpFingerprints,
+        sdpMatches,
     });
 
     // ------------------------------------------------------------------------------------

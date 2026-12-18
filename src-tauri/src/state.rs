@@ -88,6 +88,8 @@ pub struct AppState {
     /// The room window found that this system's web view has no WebRTC: rooms open in the
     /// browser from then on (until the app restarts).
     pub room_no_webrtc: AtomicBool,
+    /// Room invitations opened on this computer, by their public name. Memory only.
+    pub room_invites: Mutex<HashMap<String, bsty_rooms::Invite>>,
 }
 
 impl AppState {
