@@ -172,7 +172,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [roomRequest, setRoomRequest] = useState<T.RoomRequest | null>(null);
   const [rooms, setRoomsState] = useState<T.RoomsOverview | null>(null);
   const roomsRef = useRef<T.RoomsOverview | null>(null);
+  // Answers about rooms, and the timers that take toasts away, can come due after the app
+  // is gone (closing the window while one is on its way): they are dropped then.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
   const setRooms = useCallback((next: T.RoomsOverview | null | ((r: T.RoomsOverview | null) => T.RoomsOverview | null)) => {
+    if (!alive.current) return;
     roomsRef.current = typeof next === 'function' ? next(roomsRef.current) : next;
     setRoomsState(roomsRef.current);
   }, []);
@@ -180,10 +188,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const connectGen = useRef(0);
 
   const toast = useCallback((kind: Toast['kind'], message: string) => {
+    if (!alive.current) return;
     const id = toastId.current++;
     setToasts((t) => [...t.slice(-3), { id, kind, message }]);
     // Errors stay until dismissed; others go away after a while (long enough to read).
-    if (kind !== 'error') setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 9000);
+    if (kind !== 'error') setTimeout(() => alive.current && setToasts((t) => t.filter((x) => x.id !== id)), 9000);
   }, []);
   const dismissToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
 
