@@ -43,6 +43,10 @@ pub const WINDOW: &str = "room";
 pub const PLATFORM: Platform = Platform {
     window_proxy: cfg!(any(windows, target_os = "linux", feature = "rooms-macos-proxy")),
     webrtc_follows_proxy: cfg!(windows),
+    // Set to true once a packet capture on Windows shows that, with relays only, nothing
+    // leaves outside the Tor proxy (docs/VIDEO_ROOMS.md, "Tested"). Until then the setting
+    // is applied and the user is still told the relay may see their IP address.
+    confinement_confirmed: false,
 };
 
 /// The room that is open. Memory only.
@@ -412,8 +416,19 @@ pub fn open_window<R: Runtime>(
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_permission_request(|_, kind| permission(&kind));
     if let Ok(dir) = app.path().app_local_data_dir() {
-        builder = builder.data_directory(dir.join("room-webview"));
+        builder = builder.data_directory(dir.join(launch::webview_data_folder(proxy.is_some(), confine_webrtc)));
     }
+    // Windows (WebView2): the whole command line, proxy included. Giving WebView2 any
+    // argument of our own drops the proxy argument the runtime would add, so it is never
+    // left to the runtime. Other systems ignore this and take the proxy from `proxy_url`.
+    let endpoint = proxy.as_ref().and_then(|p| Some((p.host_str()?, p.port()?)));
+    if proxy.is_some() && endpoint.is_none() {
+        return Err(AppError::new(
+            "rooms_tor_unsupported",
+            "The Tor proxy address cannot be used for the room window.",
+        ));
+    }
+    builder = builder.additional_browser_args(&launch::webview2_args(endpoint, confine_webrtc));
 
     #[cfg(any(not(target_os = "macos"), feature = "rooms-macos-proxy"))]
     if let Some(proxy) = proxy {
@@ -424,17 +439,6 @@ pub fn open_window<R: Runtime>(
         // `bsty_rooms::policy` already refuses this case; never open a room around Tor.
         return Err(AppError::new("rooms_tor_unsupported", bsty_rooms::policy::PolicyError::NoProxyHere.to_string()));
     }
-
-    // WebView2: keep the defaults Tauri sets, and with relays-only add the switch that stops
-    // WebRTC from sending anything outside the proxy.
-    #[cfg(windows)]
-    if confine_webrtc {
-        builder = builder.additional_browser_args(
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-        );
-    }
-    #[cfg(not(windows))]
-    let _ = confine_webrtc;
 
     let window = builder.build().map_err(|e| fail(e.to_string()))?;
 
@@ -531,6 +535,52 @@ mod tests {
             pay: None,
         });
         invite
+    }
+
+    /// The capability files are the wall between the room window and the wallet: the room
+    /// window gets every `room_bridge_*` command and nothing else, and the main window gets
+    /// none of them.
+    #[test]
+    fn the_room_window_is_granted_the_bridge_commands_and_nothing_else() {
+        let permissions = |file: &str| -> Vec<String> {
+            let json: serde_json::Value = serde_json::from_str(file).unwrap();
+            json["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p.as_str().expect("plain permission names only").to_string())
+                .collect()
+        };
+        let room: serde_json::Value = serde_json::from_str(include_str!("../capabilities/room.json")).unwrap();
+        assert_eq!(room["windows"], serde_json::json!([WINDOW]));
+        let mut granted = permissions(include_str!("../capabilities/room.json"));
+        granted.sort();
+        assert_eq!(
+            granted,
+            [
+                "allow-room-bridge-close",
+                "allow-room-bridge-event",
+                "allow-room-bridge-host-proof",
+                "allow-room-bridge-identity",
+                "allow-room-bridge-request",
+                "allow-room-bridge-verify",
+                "allow-room-bridge-verify-host",
+            ]
+        );
+        // Every bridge command the app builds is in that list, so none is left ungranted
+        // and none is granted by another route.
+        let built: Vec<String> = include_str!("../build.rs")
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("\"room_bridge_")?.strip_suffix("\","))
+            .map(|name| format!("allow-room-bridge-{}", name.replace('_', "-")))
+            .collect();
+        assert_eq!(built.len(), granted.len());
+        assert!(built.iter().all(|command| granted.contains(command)), "{built:?}");
+        let main = permissions(include_str!("../capabilities/main.json"));
+        assert!(!main.iter().any(|p| p.contains("room-bridge")), "the wallet's own window has no use for them");
+        assert!(main.iter().any(|p| p == "allow-rooms-open"));
+        let main_json: serde_json::Value = serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
+        assert!(!main_json["windows"].as_array().unwrap().iter().any(|w| w == WINDOW));
     }
 
     #[test]

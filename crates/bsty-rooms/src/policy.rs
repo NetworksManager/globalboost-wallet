@@ -58,6 +58,10 @@ pub struct Platform {
     pub window_proxy: bool,
     /// The web view can be told to send no WebRTC traffic outside the proxy (WebView2).
     pub webrtc_follows_proxy: bool,
+    /// That setting has been confirmed on this kind of system with a packet capture. Until
+    /// it has, the setting is still applied, and the user is told the relay may see their
+    /// IP address: the wallet does not promise what was not checked.
+    pub confinement_confirmed: bool,
 }
 
 /// Facts the UI states before a room opens. Stable identifiers; the wording is in the UI.
@@ -129,7 +133,11 @@ pub fn plan(tor_on: bool, tor_media: TorMedia, platform: Platform, server: &Room
         TorMedia::Relay => {
             let confine = proxy_window && platform.webrtc_follows_proxy;
             notes.push(Note::PeersDoNotSeeIp);
-            notes.push(if confine { Note::RelayOverTor } else { Note::RelayMaySeeIp });
+            notes.push(if confine && platform.confinement_confirmed {
+                Note::RelayOverTor
+            } else {
+                Note::RelayMaySeeIp
+            });
             notes.push(Note::NeedsTcpRelay);
             Ok(Plan { proxy_window, ice_policy: IcePolicy::Relay, confine_webrtc: confine, notes })
         }
@@ -140,9 +148,11 @@ pub fn plan(tor_on: bool, tor_media: TorMedia, platform: Platform, server: &Room
 mod tests {
     use super::*;
 
-    const WINDOWS: Platform = Platform { window_proxy: true, webrtc_follows_proxy: true };
-    const LINUX: Platform = Platform { window_proxy: true, webrtc_follows_proxy: false };
-    const OLD_MAC: Platform = Platform { window_proxy: false, webrtc_follows_proxy: false };
+    const WINDOWS: Platform = Platform { window_proxy: true, webrtc_follows_proxy: true, confinement_confirmed: true };
+    const WINDOWS_UNCONFIRMED: Platform = Platform { confinement_confirmed: false, ..WINDOWS };
+    const LINUX: Platform = Platform { window_proxy: true, webrtc_follows_proxy: false, confinement_confirmed: false };
+    const OLD_MAC: Platform =
+        Platform { window_proxy: false, webrtc_follows_proxy: false, confinement_confirmed: false };
 
     fn server(s: &str) -> RoomServer {
         RoomServer::parse(s).unwrap()
@@ -170,6 +180,11 @@ mod tests {
         let p = plan(true, TorMedia::Relay, LINUX, &server("https://boostr.live")).unwrap();
         assert!(p.proxy_window && !p.confine_webrtc);
         assert_eq!(p.ice_policy, IcePolicy::Relay);
+        assert!(p.notes.contains(&Note::RelayMaySeeIp) && !p.notes.contains(&Note::RelayOverTor));
+
+        // Where it can but nobody has checked the result yet: confine anyway, promise nothing.
+        let p = plan(true, TorMedia::Relay, WINDOWS_UNCONFIRMED, &server("https://boostr.live")).unwrap();
+        assert!(p.proxy_window && p.confine_webrtc);
         assert!(p.notes.contains(&Note::RelayMaySeeIp) && !p.notes.contains(&Note::RelayOverTor));
     }
 

@@ -137,6 +137,42 @@ pub fn may_navigate(url: &str) -> bool {
     }
 }
 
+/// Command line of the room window's web view on Windows (WebView2).
+///
+/// Setting any argument there replaces everything the Tauri runtime would have passed,
+/// **including the proxy**. So this is the whole list, always: the runtime's two defaults,
+/// the proxy when the room goes through Tor, no DNS lookups ahead of time (they would go
+/// to the system's resolver, not through the proxy), and with relays only the switch that
+/// keeps WebRTC from sending anything outside the proxy.
+///
+/// `proxy` is the wallet's SOCKS5 proxy on this computer, as host and port.
+pub fn webview2_args(proxy: Option<(&str, u16)>, confine_webrtc: bool) -> String {
+    let mut args = String::from(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required",
+    );
+    if let Some((host, port)) = proxy {
+        // A host that could break out of the argument is refused by `window_proxy_url`
+        // before this is called (loopback addresses only); keep only what an address has.
+        let host: String =
+            host.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '[' | ']')).collect();
+        args.push_str(&format!(" --proxy-server=socks5://{host}:{port} --dns-prefetch-disable"));
+        if confine_webrtc {
+            args.push_str(" --force-webrtc-ip-handling-policy=disable_non_proxied_udp");
+        }
+    }
+    args
+}
+
+/// Which data folder the room window's web view uses. WebView2 wants a folder of its own
+/// for every different command line, so each way of connecting has one.
+pub fn webview_data_folder(proxied: bool, confine_webrtc: bool) -> &'static str {
+    match (proxied, confine_webrtc) {
+        (false, _) => "room-webview",
+        (true, false) => "room-webview-tor",
+        (true, true) => "room-webview-tor-relays",
+    }
+}
+
 /// Build the context for a room on `server`.
 pub fn context(
     server: &RoomServer,
@@ -174,6 +210,38 @@ mod tests {
             IcePolicy::Relay,
             "neon",
         )
+    }
+
+    #[test]
+    fn the_windows_web_view_is_always_told_about_the_proxy() {
+        // No Tor: the defaults the runtime would use, and nothing about a proxy.
+        let direct = webview2_args(None, false);
+        assert!(direct.starts_with("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"));
+        assert!(direct.contains("--autoplay-policy=no-user-gesture-required"));
+        assert!(!direct.contains("proxy") && !direct.contains("webrtc"));
+        // A confinement request without a proxy changes nothing: there is nothing to confine to.
+        assert_eq!(webview2_args(None, true), direct);
+
+        // Tor on: the proxy is in the list whether or not WebRTC is confined. Passing custom
+        // arguments drops the runtime's own proxy argument, so leaving it out here would
+        // send the room around Tor.
+        for confine in [false, true] {
+            let args = webview2_args(Some(("127.0.0.1", 9150)), confine);
+            assert!(args.contains(" --proxy-server=socks5://127.0.0.1:9150"), "{args}");
+            assert!(args.contains(" --dns-prefetch-disable"));
+            assert_eq!(args.contains("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"), confine);
+            assert!(args.starts_with(&direct));
+        }
+        // Nothing but an address gets into the command line.
+        let odd = webview2_args(Some(("127.0.0.1 --remote-debugging-port=9222", 1)), false);
+        assert!(!odd.contains(" --remote-debugging-port"));
+        assert_eq!(webview2_args(Some(("[::1]", 9050)), false).matches("socks5://[::1]:9050").count(), 1);
+
+        // One data folder per command line.
+        let folders =
+            [webview_data_folder(false, false), webview_data_folder(true, false), webview_data_folder(true, true)];
+        assert_eq!(folders, ["room-webview", "room-webview-tor", "room-webview-tor-relays"]);
+        assert_eq!(webview_data_folder(false, true), "room-webview");
     }
 
     #[test]
