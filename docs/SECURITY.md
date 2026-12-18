@@ -16,7 +16,13 @@
 | Private notes | Encrypted on this computer (XChaCha20-Poly1305; content key wrapped per recipient with HKDF over secp256k1 ECDH, or Argon2id for a passphrase) before the transaction is built; the header is authenticated; sizes are padded. The wallet's messaging key comes from Core's deterministic signature, so its secret never leaves Core. Opened notes stay in memory and are cleared when the viewer closes or the wallet changes. |
 | AI prompts leaking | Model servers must be on this computer (or the user's LAN when allowed); the Studio window's CSP allows only localhost; web search is opt-in. |
 | A compromised web page inside the app | Window capabilities: the Studio window can call no commands; the main window only the listed ones. |
-| Leaving the wallet for video calls | Boostr rooms open in the system browser, never inside the wallet window, so camera and microphone permissions stay with the browser. The only command involved builds `https://boostr.live/join/<name>` itself and accepts only names made of letters, digits, `-` and `_`, so the UI cannot use it to open any other site. A dialog explains what Boostr can see before each room opens; rooms can be turned off in Settings. |
+| Video rooms: a large web app next to a wallet | The room client runs in its own window, from its own `gbroom://` address, private and without history. It can call seven `room_bridge_*` commands and nothing else: no wallet command, plugin, file or event. It is given no key, invitation token, address, amount or balance. Its Content-Security-Policy allows one outside host, the room server; it cannot navigate, open links, or frame anything. Camera, microphone and screen sharing are the only permissions the web view grants it. |
+| Video rooms: being recorded | The room software has no recording code, on the client or the server, and the room window removes the browser's `MediaRecorder` before any script runs. Rooms open inside the wallet only on a room server that says it is the no-recording build. Other people can still capture their own screen. |
+| Video rooms: the room server | It introduces the participants and keeps the lobby and the password. It never gets audio, video, chat or files (WebRTC, encrypted between the participants), invitations (private notes), or payment addresses (inside the invitations). It can see who is in which room and when, and it can let someone into a room; it cannot make them look verified. |
+| Video rooms: someone pretending to be your guest or your host | Invitations are sealed for one messaging key and carry a random token. Each wallet proves it holds the invitation for the WebRTC certificate of that visit; the other wallet checks the proof and the room page checks the certificate the connection really uses. A proof copied to another connection does not fit and the host's window closes that connection. The room window gets proofs only, for one certificate per visit. |
+| Video rooms: the room asking the wallet to pay | The room window cannot send or inscribe. "Send a private tip" and "Keep as a private note" raise a question in the main window, one at a time; the tip request carries no address and no amount (the address is in the sealed invitation the wallet holds). After a yes, the normal Send or Inscribe screen still asks for review and confirmation. |
+| Video rooms and Tor | With Tor on, signaling goes through the wallet's Tor proxy or the room does not open. Calls use relays only (TURN over TCP or TLS) unless the user chooses direct calls, so the other people never see the IP address. Nothing falls back to a direct connection or to the browser by itself. |
+| Leaving the wallet for video calls | Where a room cannot open inside the wallet, or when the user chooses it, the room opens in the system browser. The command involved builds `<room server>/join/<name>` itself from the validated room server in Settings and accepts only names made of letters, digits, `-` and `_`, so the UI cannot use it to open any other site. A dialog explains what the room server can see before each room opens; rooms can be turned off in Settings. |
 | The built-in node | It runs as your user with its own data folder. RPC listens on 127.0.0.1 only, on a port of its own, with a fresh cookie password each start that only your user can read. It accepts no incoming peer connections (`-listen=0`). With Tor on, the wallet waits for Tor and starts the node with `-proxy`, so every peer connection and seed lookup goes through Tor; it never starts the node without Tor while Tor is on. |
 | Tampered node or miner binaries | Installers carry `globalboostd` and `bsty-miner` built by GitHub Actions from the GlobalBoost Core tag pinned in `src-tauri/binaries/CORE_REF`, never downloaded at run time. Each build is smoke-tested (the miner's known-answer self-test and real regtest mining) before it goes into an installer, and the installers are covered by `SHA256SUMS.txt`. |
 | Mining without exposing keys | Starting the node or the miner never needs the wallet password. Solo mining pays an address the node already knows, or one you enter, which is checked before mining starts. |
@@ -58,9 +64,31 @@
   Miner screen says so when Tor is on.
 * Windows Security or another antivirus may flag `bsty-miner` or `globalboostd`, as it does
   most CPU miners. The help explains how to allow them again in Windows Security.
-* A Boostr room at an address shows Boostr that address together with your IP address, and
-  anyone who knows the address can join. The browser does not use the wallet's Tor setting.
+* A Boostr room at an address shows the room server that address together with your IP
+  address (a Tor address when Tor is on and the room is inside the wallet), and anyone who
+  knows the address can ask to join. The browser does not use the wallet's Tor setting.
   The app says so before the room opens; private rooms avoid both.
+* Video rooms: a private note does not prove who sealed it, so an invitation shows the
+  sender's messaging key to compare, and "Sent your invitation" in a room means the
+  sender of that invitation, whoever that is. Guests do not verify each other. An
+  invited person can pass their invitation on.
+* Video rooms: the lobby and the room password are kept by the room server. A dishonest
+  server can let someone in, or read the whiteboard, polls and file names (not chat or
+  file contents). Look for the verified mark when it matters.
+* Video rooms: on Linux with Tor on, the relay connection may not go through Tor, so the
+  relay's operator may see your IP address (the other participants do not). On Windows
+  the room window is started with the proxy and with WebRTC confined to it, but neither
+  that nor the absence of DNS lookups outside Tor has been confirmed with a packet
+  capture, so the wallet gives the same warning there. In-app rooms have not been run on
+  Windows or macOS yet (see VIDEO_ROOMS.md, "Tested").
+* Video rooms: a payment to join or a tip is an ordinary transaction to a fresh address.
+  The chain shows it like any payment. PayJoin and silent payments are not part of Send
+  in this version.
+* Video rooms: invitations, their tokens and room passwords are in the app's memory
+  while the room is open. When a host sends an invitation as a private note on the
+  chain, its content passes through the main window on its way to Inscribe.
+* The room software (`vendor/mirotalk/`) is a large third-party code base under the
+  AGPL. Upstream fixes have to be merged by hand: see its `GLOBALBOOST.md`.
 
 ## Reporting a vulnerability
 

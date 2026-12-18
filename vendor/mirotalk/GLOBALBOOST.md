@@ -113,6 +113,45 @@ peer connections are created, `gbOnJoined()`, `gbPublicOrigin` for links people 
 and the wallet branches in `exitRoom()` and `openURL()`. The signaling library is now
 `public/vendor/socket.io/` (upstream fetched it from the server at `/socket.io/`).
 
+## 5. Wallet identity
+
+People who join from the GlobalBoost Wallet with an invitation can prove it, and the
+host can prove itself to them, without trusting this server. The wallet's documentation
+(`docs/VIDEO_ROOMS.md`, "Who is in the room") has the whole design. In this copy:
+
+- **A claim** is `{ id, fp, proof }`: the public name of an invitation, the SHA-256
+  fingerprint of the WebRTC certificate of one visit, and an HMAC only a holder of the
+  invitation can compute for that certificate. The wallet makes and checks claims; this
+  software only carries them.
+- **Server** (`app/src/gbIdentity.js`, `server.js`, `roomLobby.js`): a claim sent with
+  `join` is reduced to exactly those three fields in their fixed shapes, or dropped. It
+  is shown to presenters with the lobby list and to the room with the participant. The
+  new `gbIdentity` socket event relays a claim to one participant of the same room with
+  the real sender attached. The server cannot check or make a claim.
+- **Client** (`public/js/gbBridge.js`, section 5): one certificate per visit, used for
+  every peer connection; the claim is sent when joining; the host's lobby says whose
+  invitation a waiting guest shows (`lobby.js` has a small `describePeer` hook); once a
+  connection is negotiated, the claim counts only if the remote description names that
+  certificate and no other; the host then answers with its own claim. A claim that the
+  wallet accepts but that does not fit the connection is somebody replaying it, and the
+  host closes that connection. Verified participants get a mark on their name
+  (`.gbVerified` in `videoGrid.css`).
+- In a normal browser none of this runs, and a participant without a claim is simply not
+  verified.
+
+## 6. Requests to the wallet
+
+Inside the wallet the room page can ask the wallet's main window to show two things. It
+cannot do either itself, and it is given no address, amount or balance:
+
+- **Send a private tip:** the `gbTipBtn` button in `client.html` is hidden unless the
+  wallet says the invitation allows tips. Pressing it sends `{ kind: 'tip' }`.
+- **Keep as a private note:** an extra action on text chat messages (`gbKeepMessage()`),
+  present only inside the wallet. It sends the message text and the sender's name.
+
+Both go through `room_bridge_request`, the seventh and last wallet command this page
+names. `tests/test-gbBridge.js` checks that list.
+
 ## Tests
 
 ```
@@ -125,8 +164,13 @@ npm test          # upstream suite plus the files below
   on by default).
 - `tests/test-gbNoThirdParty.js`: no remote script, style sheet, font or image in any
   page; `public/vendor` matches its manifest; avatars, emoji and translations stay local.
-- `tests/test-gbBridge.js`: the wallet bridge without a browser. The wallet repository
+- `tests/test-gbBridge.js`: the wallet bridge without a browser, including the requests
+  to the wallet and the list of wallet commands the page may name. The wallet repository
   also runs it against a real server and real WebRTC (`tools/rooms-e2e`).
+- `tests/test-gbIdentity.js`: identity claims on the server (fixed shape, lobby list,
+  relay only inside a room) and in the page (verified only for the connection's own
+  certificate, a replayed claim closed, the lobby line).
+- `tests/test-chatMessageActions.js` (upstream) has one added case for the keep action.
 - Removed with the features they tested: `test-recordingAudioMix.js`,
   `test-recordingExit.js`, `test-whisper.js`.
 
@@ -134,4 +178,11 @@ npm test          # upstream suite plus the files below
 
 - The landing page (`/`) still carries upstream's marketing text and sponsor logos. Point
   `/` at `/newcall`, or replace `public/views/landing.html`, before going public.
+- Signaling messages (offers, answers, the whiteboard, polls, file names) are readable by
+  the server, as upstream. Identity claims make tampering with a verified connection
+  detectable; they do not hide signaling. Encrypting signaling between host and guest
+  with a key from the invitation is the next step (`docs/VIDEO_ROOMS.md`, "Toward fewer
+  central parts").
+- Merging upstream releases is manual: every changed line is marked `[GlobalBoost]`, and
+  the recording audit in `tests/test-gbNoRecording.js` fails if recording code returns.
 - Upstream `README.md` and `docs/` describe features this copy removed.

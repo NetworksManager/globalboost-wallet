@@ -14,7 +14,8 @@
 //! * Once the two are connected, the host's room window compares the fingerprint in the
 //!   proof with the fingerprint of the connection it actually has (WebRTC encrypts with that
 //!   certificate). If a room server tried to put someone else in the guest's place, or to
-//!   sit in the middle of the call, the fingerprints differ and the host is warned.
+//!   sit in the middle of the call, the fingerprints differ: the host's room window closes
+//!   that connection and says why.
 //! * The host proves itself to the guest the same way, with the same token.
 //!
 //! The room server relays all of this and learns nothing it can reuse: a proof is bound to

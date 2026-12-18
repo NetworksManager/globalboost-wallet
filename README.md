@@ -7,7 +7,7 @@
 <p align="center">
   A private, easy-to-read desktop wallet for <strong>GlobalBoost (BSTY)</strong>.<br>
   Coin control, PSBTs, multisig and hardware wallets, built-in Tor, Ordinals,
-  offline paper wallets, CPU mining and a private AI studio, in one app.<br>
+  offline paper wallets, CPU mining, private video rooms and a private AI studio, in one app.<br>
   The GlobalBoost node and the optimized miner are included: nothing else to install.
 </p>
 
@@ -33,7 +33,7 @@
 | **Paper wallets** | The BSTY Paper Wallet tools, fully offline: single, print, BIP38, bulk, brain, vanity, split keys and key checking (old GlobalBoost-Y keys too). |
 | **Private AI Studio** | Chat with and compare AI models running on your own computer (Ollama, LM Studio, llama.cpp); the full GlobalBoost Studio opens in an isolated window. |
 | **Miner included** | The optimized yescrypt miner comes with the app. Start and stop solo or pool mining, pick threads and pay rewards to a new wallet address, one you already have, or any BSTY address. See your hashrate, blocks or shares, estimated earnings and the miner log. Your wallet can stay locked while mining. |
-| **Meet on Boostr** | Video call other users in a Boostr.live room: start a private room, join any room by name, or meet at a BSTY address from Receive, Send or History. Rooms open in your browser, where Boostr asks you to turn on your microphone and audio before you join. |
+| **Private video rooms** | *Meet on Boostr* opens video rooms in their own wallet window: no recording, a password and a lobby, sound and picture straight between the people in the room, and through Tor when Tor is on. Invite people with an encrypted private note; in the room, your wallet and theirs check each other, so nobody can sit in between. Optional private tips and payments to join use the normal Send screen. Join any room by name, or meet at a BSTY address from Receive, Send or History. Rooms still open in your web browser where the wallet cannot run them. See [docs/VIDEO_ROOMS.md](docs/VIDEO_ROOMS.md). |
 | **Easy on the eyes** | Dark by default with a one-click light mode, large Atkinson Hyperlegible text (90% to 200%), maximum contrast, reduced motion, full keyboard use and screen-reader labels. Audited with axe-core: 0 WCAG A/AA violations in both themes. |
 
 | | | |
@@ -100,9 +100,14 @@ npm run dev:mock         # http://127.0.0.1:5173
 ### Tests
 
 ```sh
-cargo test --workspace   # 79 Rust unit tests (+ 2 tests against a real node that skip without one)
-npm test                 # 72 TypeScript tests (incl. published BIP38 vectors)
+cargo test --workspace   # Rust unit tests (+ tests against a real node that skip without one)
+npm test                 # TypeScript tests (incl. published BIP38 vectors)
 npx tsc --noEmit         # type check
+# the room software (its server needs a config.js, copied from the template)
+( cd vendor/mirotalk && npm ci && cp -n app/src/config.template.js app/src/config.js && npm test )
+# video rooms with real WebRTC between Chrome pages
+cargo build -p bsty-rooms --example rooms_cli
+( cd tools/rooms-e2e && npm ci && CHROME=/usr/bin/google-chrome npm test )
 ```
 
 Integration test against a real node, accessibility audit and screenshot tour:
@@ -112,7 +117,8 @@ Integration test against a real node, accessibility audit and screenshot tour:
 
 Every pull request runs [CI](.github/workflows/ci.yml): formatting, Clippy and tests on
 Linux, Windows and macOS, a build with the minimum Rust version, the TypeScript tests,
-the axe-core accessibility audit and the full wallet flow against a real GlobalBoost Core
+the axe-core accessibility audit, the room software's tests and the video room browser
+tests, and the full wallet flow against a real GlobalBoost Core
 node in regtest, including the built-in node manager and the miner self-test. The bundled
 node and miner are built for every platform and checked by mining real regtest blocks on
 each one. Pushing a version tag builds installers for all three systems, with the node and
@@ -129,6 +135,9 @@ crates/
   bsty-miner/      bsty-miner supervisor and status parser
   bsty-node/       built-in node manager: start, adopt, watch and stop globalboostd
   bsty-ai/         local-only relay for AI model servers
+  bsty-rooms/      video rooms: Tor policy, room window policy, invitations, identity proofs
+vendor/
+  mirotalk/        the room software (modified MiroTalk P2P, AGPL-3.0): room server and client
 src-tauri/         Tauri app: commands, settings, labels, custom schemes, capabilities
   binaries/        globalboostd and bsty-miner for the installers (built by CI; CORE_REF)
   resources/studio GlobalBoost Studio single-file build (MIT)
@@ -136,10 +145,10 @@ src/
   lib/             API bridge, types, formatting, mock backend
   lib/bsty/        offline crypto: addresses, keys, BIP38, Shamir, BBQr
   ui/              accessible components
-  modules/         wallet, node, miner, ordinals, paperwallet, studio, settings, help
+  modules/         wallet, node, miner, ordinals, paperwallet, studio, boostr (video rooms), settings, help
   styles/          design tokens, layout, print
 docs/              architecture, implementation plan, UI, testing, security, releasing
-tools/             test vector generator, e2e scripts, node and miner build scripts
+tools/             test vector generator, e2e scripts, video room browser tests, node and miner build scripts
 .github/           CI and release workflows
 ```
 
@@ -150,9 +159,38 @@ tools/             test vector generator, e2e scripts, node and miner build scri
 * [UI design and component breakdown](docs/UI_COMPONENTS.md)
 * [Testing](docs/TESTING.md)
 * [Security model](docs/SECURITY.md)
+* [Video rooms: architecture, privacy and running your own room server](docs/VIDEO_ROOMS.md)
 * [Releasing](docs/RELEASING.md)
 * In the app, *Help and guides*: *Using the built-in node*, *Mining with the included miner*
-  and *Video rooms on Boostr*
+  and *Video rooms*
+
+## Video rooms in short
+
+*Meet on Boostr* opens a private video room in a second window of the wallet. The full
+description is in [docs/VIDEO_ROOMS.md](docs/VIDEO_ROOMS.md).
+
+* **The room software** is a modified copy of [MiroTalk P2P](https://github.com/miroslavpejic85/mirotalk)
+  in `vendor/mirotalk/`, with all recording removed and no third-party requests. The
+  client is built into the app; the server is what you run as a room server.
+* **Peer to peer:** audio, video, screen sharing, chat and file contents go straight
+  between the participants over WebRTC, encrypted. With Tor on, calls use relays only by
+  default, so the others never see your IP address.
+* **Still a server:** signaling. A room server introduces the participants and keeps
+  the lobby and the room password. It sees room names, shown names and connection
+  addresses, never the call. Anyone can run one from `vendor/mirotalk/` (five commands,
+  in [docs/VIDEO_ROOMS.md](docs/VIDEO_ROOMS.md#run-your-own-room-server)), then enter its
+  address under *Settings > Video rooms*.
+* **Private notes:** an invitation (room, password, a secret for identity, optionally a
+  payment address) is sealed for the invited wallet's `gbmsg1` messaging key with the
+  wallet's existing private-note encryption. It travels as text, or as an inscription
+  through the normal Inscribe screen. No server reads it. Chat messages can be kept as
+  private notes the same way.
+* **Identity:** each wallet proves it holds the invitation for the encryption
+  certificate of that call, and the other side checks the proof against the connection
+  it really has. The room server cannot fake this.
+* **Payments:** a tip or a payment to join goes to a fresh address carried inside the
+  invitation, through the normal Send screen. The room window can only ask the wallet to
+  show a question; it cannot send, sign or see a balance.
 
 ## Related GlobalBoost projects
 
@@ -164,4 +202,9 @@ tools/             test vector generator, e2e scripts, node and miner build scri
 
 ## License
 
-MIT. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+MIT, except `vendor/mirotalk/`, the room software for video rooms, which is a modified
+copy of MiroTalk P2P under the **GNU AGPL v3.0** ([vendor/mirotalk/LICENSE](vendor/mirotalk/LICENSE),
+changes listed in [vendor/mirotalk/GLOBALBOOST.md](vendor/mirotalk/GLOBALBOOST.md)). Installers
+that include video rooms ship that client, so its source, this repository, has to stay
+available to the people who receive them. See [LICENSE](LICENSE) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

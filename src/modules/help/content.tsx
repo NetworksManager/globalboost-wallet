@@ -342,9 +342,41 @@ export const ARTICLES: Article[] = [
           <li>Open <em>Meet on Boostr</em> in the menu on the left and select <em>Start a private room</em>.</li>
           <li>Read what the window says about the room, then select <em>Open in the wallet</em>.</li>
           <li>The room opens in its own window. You are its host: the room has a password and a lobby.</li>
-          <li>Back in the wallet, select <em>Copy invitation</em> and send it to the people you want to meet. It holds the room link and the password.</li>
+          <li>Back in the wallet, invite people (see the next section).</li>
           <li>When someone arrives they wait in the lobby. Admit them from the room window.</li>
         </ol>
+        <h2>Invite someone with a private note</h2>
+        <p>This is the private way to invite someone who also has the wallet. The invitation is sealed for their wallet alone, and no server reads it.</p>
+        <ol>
+          <li>Ask them for their messaging key. It starts with <code>gbmsg1</code>. They find it under <em>Meet on Boostr &gt; Invitations &gt; Show my messaging key</em>. It is safe to share.</li>
+          <li>With your room open, paste the key under <em>Invite someone with a private note</em>, type what you call them, and select <em>Make invitation</em>. The wallet asks for your password if it is locked.</li>
+          <li>Send it one of two ways. <em>Copy sealed invitation</em> gives you text to send over any channel. <em>Send as a private note on the chain</em> fills in <em>Ordinals &gt; Inscribe</em>: add their Ordinals address, review the fee and sign there.</li>
+        </ol>
+        <p>For people without the wallet, <em>Copy invitation (link and password)</em> gives plain text. Anyone who has that text can ask to join, so send it over a channel you trust.</p>
+        <h2>Join with an invitation</h2>
+        <ol>
+          <li>Open <em>Meet on Boostr</em> and go to <em>Invitations</em>.</li>
+          <li>Paste the sealed invitation (it starts with <code>gbinvite:</code>) and select <em>Open invitation</em>. If it was sent on the chain, select <em>Look in my private notes</em> instead.</li>
+          <li>Check who it says it is from. A private note does not prove its sender, so compare the key with the one you know for that person.</li>
+          <li>Select <em>Join in the wallet</em>. The room and its password come from the invitation. Wait in the lobby until the host lets you in.</li>
+        </ol>
+        <h2>Knowing who is in the room</h2>
+        <ul>
+          <li>The host sees in the lobby whose invitation a waiting person shows, under the name the host gave them, whatever name they typed.</li>
+          <li>Once connected, a green mark appears on the picture: <em>Invited: Alice</em> for the host, <em>Sent your invitation</em> for the guest. Your two wallets checked each other for this very connection. The room server cannot fake the mark, and nobody can sit between you unnoticed.</li>
+          <li>People who joined with a plain link, or from a web browser, have no mark. Guests do not check each other.</li>
+          <li>If the host's wallet finds that a connection shows a guest's invitation but is not theirs, it closes that connection and tells the host.</li>
+        </ul>
+        <h2>Tips and payments to join</h2>
+        <ul>
+          <li>When you make an invitation, <em>Let them send me a private tip</em> adds a new receive address of your wallet to it. <em>Ask for a payment to join</em> adds an amount too.</li>
+          <li>The address is made for that one invitation and travels only inside it. The room server never sees it.</li>
+          <li>The invited person sees what you ask and pays from the normal <em>Send</em> screen. In the room, the coins button asks their wallet to show the tip question. The room itself cannot pay.</li>
+          <li><em>Check payments</em> shows what has arrived for each invitation. You decide whom to admit: nothing enforces the payment.</li>
+          <li>A payment is an ordinary transaction and is visible on the chain like any other.</li>
+        </ul>
+        <h2>Keeping a chat message</h2>
+        <p>Point at a message in the room chat and select the pin, <em>Keep as a private note</em>. The wallet shows the text and asks. <em>Open Inscribe</em> then fills in a private note that only your wallet can open. Inscribing costs a network fee and cannot be undone, so you review and sign it yourself.</p>
         <h2>Join a room</h2>
         <ol>
           <li>Under <em>Join a room</em>, type the room name or paste the link you were sent.</li>
@@ -366,10 +398,11 @@ export const ARTICLES: Article[] = [
         <h2>What the others and the room server can see</h2>
         <ul>
           <li>Sound and picture go straight between the computers of the people in the room. They do not pass through a server.</li>
-          <li>The room server introduces you to each other and keeps the lobby and the password. It sees the room name, the name you show and the address you connect from.</li>
+          <li>The room server introduces you to each other and keeps the lobby and the password. It sees the room name, the name you show and the address you connect from. It also carries the whiteboard, polls and the names of shared files. Chat and the files themselves go straight between the people in the room.</li>
+          <li>Invitations sent as private notes, and the payment addresses inside them, are never seen by the room server.</li>
           <li>In a direct call, the people in the room can see your IP address. That is how direct calls work.</li>
           <li>With Tor on, the connection to the room server goes through Tor, and calls go through relays only, so the others do not see your IP address. This is slower, and the room server has to offer a relay. You can choose direct calls instead in <em>Settings &gt; Video rooms</em>.</li>
-          <li>Your keys, balance and wallet are never shared. The room window cannot sign or send anything.</li>
+          <li>Your keys, balance and wallet are never shared. The room window cannot sign or send anything. It can only ask the wallet to show you a question.</li>
         </ul>
         <h2>In your web browser instead</h2>
         <p>Every room can also open in your web browser. Choose <em>In my web browser</em> before the room opens. The wallet does this by itself on computers where calls cannot run inside it, which is common on Linux, and it tells you why.</p>

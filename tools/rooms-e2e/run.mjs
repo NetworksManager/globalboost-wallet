@@ -11,7 +11,8 @@
 // web views of macOS and Linux, are not exercised: see docs/VIDEO_ROOMS.md, "Tested".
 //
 //   cargo build -p bsty-rooms --example rooms_cli
-//   cd vendor/mirotalk && npm ci && cd ../../tools/rooms-e2e && npm ci
+//   cd vendor/mirotalk && npm ci && cp -n app/src/config.template.js app/src/config.js
+//   cd ../../tools/rooms-e2e && npm ci
 //   CHROME=/usr/bin/google-chrome npm test
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
