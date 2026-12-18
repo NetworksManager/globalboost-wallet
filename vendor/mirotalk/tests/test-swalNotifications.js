@@ -111,7 +111,7 @@ describe('SweetAlert notification UX', function () {
     });
 
     it('honors position and fourth-argument duration for recoverable errors', () => {
-        context.userLog('error', 'Whisper microphone error', 'top-end', 6000);
+        context.userLog('error', 'Microphone error', 'top-end', 6000);
         const options = swal.fire.firstCall.args[0];
         assert.equal(options.toast, true);
         assert.equal(options.position, 'top-end');
@@ -228,7 +228,6 @@ describe('SweetAlert notification UX', function () {
         'You have disabled speech messages',
         'Caption will be shown, when you receive a new transcript',
         'Transcription will be sent to all participants',
-        'Server-side Whisper transcription enabled',
     ]) {
         it(`uses immediate feedback for ${label}`, () => {
             const calls = client.match(/userLog\(\s*'switch',\s*(?:'[^']*'|`[^`]*`)/g) || [];

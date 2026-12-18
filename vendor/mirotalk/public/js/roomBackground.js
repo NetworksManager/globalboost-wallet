@@ -41,27 +41,12 @@ const ROOM_BG_PRESETS = [
 ].map((name) => `../images/room-background/${name}.webp`);
 
 // Animated loops, for the camera background only (the room background stays a still image).
-// Never replace a clip in place: the server lets browsers cache them for 30 days (see public/images/camera-background/README.md)
+// [GlobalBoost] The 17 stock clips (40 MB) are not shipped, to keep the wallet installer small.
+// Your own image or video file still works as a camera background. To bring the stock clips
+// back, copy public/images/camera-background/ from upstream MiroTalk P2P 2.4.31 and list the
+// clip names here again.
 const CAMERA_BG_VIDEO_PRESETS = Object.freeze(
-    [
-        'cozy-fireplace',
-        'christmas-fireplace',
-        'christmas-tree',
-        'modern-living-room',
-        'rainy-city-window',
-        'beach-paradise',
-        'tropical-island',
-        'tropical-sunset',
-        'swiss-alps',
-        'mountain-clouds',
-        'winter-moon',
-        'countryside-meadow',
-        'aquarium',
-        'space-stars',
-        'milky-way',
-        'starry-lake',
-        'northern-lights',
-    ].map((name) =>
+    [].map((name) =>
         Object.freeze({
             src: `../images/camera-background/${name}.mp4`,
             poster: `../images/camera-background/${name}.jpg`,

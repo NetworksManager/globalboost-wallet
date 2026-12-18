@@ -458,6 +458,10 @@
     }
 
     function resolveMode() {
+        // [GlobalBoost] The Google Translate widget is removed (it loaded a third-party script into
+        // every room page). Only the translation files shipped in public/lang are used, whatever
+        // the server setting or a saved browser preference says.
+        if (window.GB_PRIVATE) return { mode: 'native', source: 'server' };
         const override = getModeOverride();
         if (override) return { mode: override, source: 'browser' };
         return { mode: configMode(), source: 'server' };
@@ -545,6 +549,7 @@
     function renderModeSelect(currentMode, currentSource) {
         const container = document.getElementById('tabLanguages');
         if (!container || document.getElementById('i18nModeSelect')) return;
+        if (window.GB_PRIVATE) return; // [GlobalBoost] one mode only, nothing to choose
 
         // Same card layout as the "Language" field above.
         const section = document.createElement('div');

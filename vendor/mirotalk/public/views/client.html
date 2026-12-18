@@ -42,7 +42,7 @@
         <link rel="stylesheet" href="../css/client.css" />
         <link rel="stylesheet" href="../css/videoGrid.css" />
         <link rel="stylesheet" href="../css/whiteboard.css" />
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css" />
+        <link rel="stylesheet" href="../vendor/quill/quill.snow.css" />
         <link rel="stylesheet" href="../css/editor.css" />
         <link rel="stylesheet" href="../css/poll.css" />
         <link rel="stylesheet" href="../css/quiz.css" />
@@ -51,36 +51,31 @@
 
         <!-- https://cdnjs.com/libraries/font-awesome -->
 
-        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" />
+        <link rel="stylesheet" href="../vendor/fontawesome/css/all.min.css" />
 
         <!-- https://animate.style 4 using for swal fadeIn-Out -->
 
-        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css" />
+        <link rel="stylesheet" href="../vendor/animate.css/animate.min.css" />
 
         <!-- flatpickr  https://flatpickr.js.org/themes/ -->
 
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4/dist/flatpickr.min.css" />
-        <link rel="stylesheet" href="https://npmcdn.com/flatpickr/dist/themes/airbnb.css" />
+        <link rel="stylesheet" href="../vendor/flatpickr/flatpickr.min.css" />
+        <link rel="stylesheet" href="../vendor/flatpickr/themes/airbnb.css" />
 
         <!--  pickr  https://github.com/simonwep/pickr -->
 
         <!-- 'classic' theme -->
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@simonwep/pickr@1/dist/themes/classic.min.css" />
+        <link rel="stylesheet" href="../vendor/pickr/themes/classic.min.css" />
         <!-- 'monolith' theme -->
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@simonwep/pickr@1/dist/themes/monolith.min.css" />
+        <link rel="stylesheet" href="../vendor/pickr/themes/monolith.min.css" />
         <!-- 'nano' theme -->
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@simonwep/pickr@1/dist/themes/nano.min.css" />
+        <link rel="stylesheet" href="../vendor/pickr/themes/nano.min.css" />
 
         <!-- Highlight  https://github.com/highlightjs/highlight.js -->
 
-        <link
-            rel="stylesheet"
-            href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/styles/atom-one-dark.min.css"
-        />
+        <link rel="stylesheet" href="../vendor/highlight.js/styles/atom-one-dark.min.css" />
 
         <!-- JavaScripts -->
-
-        <script async src="../js/stats.js"></script>
     </head>
 
     <body>
@@ -594,19 +589,6 @@
 
                         <div class="device-menu-divider extra-menu-divider" data-group="sharing"></div>
 
-                        <!-- RECORDING & CAPTURE -->
-                        <div class="device-menu-header extra-menu-group" data-buttons="recordStreamBtn,snapshotRoomBtn">
-                            RECORDING & CAPTURE
-                        </div>
-                        <button id="recordStreamBtn" class="app-dropdown-action">
-                            <i class="fas fa-record-vinyl"></i> Start Recording
-                        </button>
-                        <button id="snapshotRoomBtn" class="app-dropdown-action">
-                            <i class="fas fa-camera-retro"></i> Snapshot
-                        </button>
-
-                        <div class="device-menu-divider extra-menu-divider" data-group="recording"></div>
-
                         <!-- TOOLS -->
                         <div
                             class="device-menu-header extra-menu-group"
@@ -1075,14 +1057,6 @@
                                     </div>
                                     <hr />
                                 </li>
-                                <li id="transcriptWhisperLi" class="hidden">
-                                    <div class="transcription-switch-row">
-                                        <i class="fa-solid fa-wand-magic-sparkles"></i>
-                                        <span class="transcription-switch-label">Whisper mode</span>
-                                        <input id="transcriptWhisperMode" class="toggle" type="checkbox" />
-                                    </div>
-                                    <hr />
-                                </li>
                                 <li class="msger-menu-action-row">
                                     <button
                                         id="captionSaveBtn"
@@ -1157,9 +1131,6 @@
                     <span class="settings-nav-label">Meeting</span>
                     <button id="tabRoomBtn" class="fas fa-home tablinks">
                         <p class="tabButtonText">Room</p>
-                    </button>
-                    <button id="tabRecordingBtn" class="fas fa-record-vinyl tablinks">
-                        <p class="tabButtonText">Recording</p>
                     </button>
                     <span id="settingsDevicesLabel" class="settings-nav-label">Devices</span>
                     <button id="tabVideoBtn" class="fas fa-video tablinks">
@@ -1644,40 +1615,6 @@
                         </div>
                     </div>
 
-                    <div id="tabRecording" class="tabcontent">
-                        <div class="settings-section-intro">
-                            <h3>Recording</h3>
-                            <p>Control and review your local meeting recordings.</p>
-                        </div>
-                        <div class="settings-field">
-                            <div class="title">
-                                <i class="fa-solid fa-film"></i>
-                                <p>Recording type</p>
-                            </div>
-                            <select id="recordingTypeSelect">
-                                <option value="camera">Camera</option>
-                                <option id="recordingScreenOption" value="screen">Screen/Window</option>
-                            </select>
-                            <p class="settings-field-hint">Audio from all participants is included.</p>
-                        </div>
-                        <div class="recording-controls">
-                            <button id="recordingActionBtn" class="buttons">
-                                <i class="fas fa-record-vinyl"></i>
-                                <p>Start recording</p>
-                            </button>
-                            <button id="pauseRecBtn" class="buttons">
-                                <i class="far fa-pause-circle"></i>
-                                <p>Pause recording</p>
-                            </button>
-                            <button id="resumeRecBtn" class="buttons">
-                                <i class="far fa-play-circle"></i>
-                                <p>Resume recording</p>
-                            </button>
-                        </div>
-                        <span class="recording-time notranslate" id="recordingTime" aria-live="polite"></span>
-                        <div class="clw" id="lastRecordingInfo"></div>
-                    </div>
-
                     <div id="tabMedia" class="tabcontent">
                         <div class="settings-section-intro">
                             <h3>Share media</h3>
@@ -1765,16 +1702,6 @@
                                         <td><i class="fa-solid fa-s"></i></td>
                                         <td><i class="fas fa-desktop"></i></td>
                                         <td><strong>Toggle</strong> screen</td>
-                                    </tr>
-                                    <tr>
-                                        <td><i class="fa-solid fa-r"></i></td>
-                                        <td><i class="fas fa-record-vinyl"></i></td>
-                                        <td><strong>Toggle</strong> recording</td>
-                                    </tr>
-                                    <tr>
-                                        <td><i class="fa-solid fa-t"></i></td>
-                                        <td><i class="fas fas fa-camera-retro"></i></td>
-                                        <td><strong>Snapshot</strong> screen/window/tab</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -3217,10 +3144,6 @@ Note</textarea>
             <i data-template-attr-class="iconClass"></i><span data-template-text="label"></span>
         </template>
 
-        <template id="tpl-last-recording-info">
-            Last recording info: <span data-template-html="recordingInfo"></span>
-        </template>
-
         <template id="tpl-room-busy-message">
             The room is limited to <span data-template-text="maxUsers"></span> users. Please try again later
         </template>
@@ -3250,29 +3173,26 @@ Note</textarea>
         - https://www.npmjs.com/package/axios                               (https://github.com/axios/axios)
         - https://highlightjs.org/                                          (https://github.com/highlightjs/highlight.js)
         -->
-        <script defer src="https://webrtc.github.io/adapter/adapter-latest.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/xss@1/dist/xss.min.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/marked@15/marked.min.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/sweetalert2@11.4.8"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/fabric@5.5.2-browser/dist/fabric.min.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/qrious@4.0.2/dist/qrious.min.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/emoji-mart@5/dist/browser.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/jspdf@3.0.4/dist/jspdf.umd.min.js"></script>
-        <script defer src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
-        <script defer src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/2.11.8/umd/popper.min.js"></script>
-        <script defer src="https://cdnjs.cloudflare.com/ajax/libs/tippy.js/6.3.7/tippy-bundle.umd.min.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/flatpickr@4"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/@simonwep/pickr@1/dist/pickr.min.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/@simonwep/pickr@1/dist/pickr.es5.min.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/ua-parser-js@1.0.42/dist/ua-parser.min.js"></script>
-        <script defer src="https://cdn.jsdelivr.net/npm/axios@1/dist/axios.min.js"></script>
-        <script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"></script>
+        <script defer src="../js/gbPrivate.js"></script>
+        <script defer src="../vendor/webrtc-adapter/adapter.js"></script>
+        <script defer src="../vendor/xss/xss.min.js"></script>
+        <script defer src="../vendor/marked/marked.min.js"></script>
+        <script defer src="../vendor/sweetalert2/sweetalert2.all.min.js"></script>
+        <script defer src="../vendor/fabric/fabric.min.js"></script>
+        <script defer src="../vendor/quill/quill.js"></script>
+        <script defer src="../vendor/qrious/qrious.min.js"></script>
+        <script defer src="../vendor/emoji-mart/browser.js"></script>
+        <script defer src="../vendor/pdfjs/pdf.min.js"></script>
+        <script defer src="../vendor/crypto-js/crypto-js.js"></script>
+        <script defer src="../vendor/popper/popper.min.js"></script>
+        <script defer src="../vendor/tippy/tippy-bundle.umd.min.js"></script>
+        <script defer src="../vendor/flatpickr/flatpickr.min.js"></script>
+        <script defer src="../vendor/pickr/pickr.min.js"></script>
+        <script defer src="../vendor/ua-parser-js/ua-parser.min.js"></script>
+        <script defer src="../vendor/axios/axios.min.js"></script>
+        <script defer src="../vendor/highlight.js/highlight.min.js"></script>
         <script defer src="/socket.io/socket.io.js"></script>
         <script defer src="../js/localStorage.js"></script>
-        <script defer src="../js/helpers.js"></script>
         <script defer src="../js/common.js"></script>
         <script defer src="../js/brand.js"></script>
         <script defer src="../js/geoLocation.js"></script>
@@ -3289,8 +3209,6 @@ Note</textarea>
         <script defer src="../js/screenTouchZoom.js"></script>
         <script defer src="../js/swal.js"></script>
         <script defer src="../js/i18n.js"></script>
-        <script defer src="../js/translate.js"></script>
-        <script defer src="../js/fixWebmDuration.js"></script>
         <script defer src="../js/screenReader.js"></script>
         <script defer src="../js/wakeLock.js"></script>
         <script defer src="../js/roomTemplate.js"></script>
@@ -3307,7 +3225,6 @@ Note</textarea>
         <script defer src="../js/networkStats.js"></script>
         <script defer src="../js/speechRecognition.js"></script>
         <script defer src="../js/voiceCommands.js"></script>
-        <script defer src="../js/whisperTranscription.js"></script>
         <script defer src="../js/nodeProcessor.js"></script>
 
         <!-- end of Js scripts -->

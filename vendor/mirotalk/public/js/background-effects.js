@@ -418,6 +418,8 @@ class BackgroundEffects {
     static videoOwners = new WeakMap();
 
     static supported() {
+        // [GlobalBoost] Needs MediaPipe from third-party hosts: off until served locally (gbPrivate.js)
+        if (globalThis.GB_PRIVATE?.thirdPartyModels === false) return false;
         const canvas = document.createElement('canvas');
         return typeof canvas.captureStream === 'function' && !!canvas.getContext('webgl2');
     }

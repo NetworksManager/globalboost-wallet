@@ -14,7 +14,7 @@ let buttons = {
         showAudioBtn: true,
         showVideoBtn: true,
         showScreenBtn: true, // autodetected
-        showRecordStreamBtn: true,
+        showRecordStreamBtn: false, // [GlobalBoost] removed
         showChatRoomBtn: true,
         showParticipantsBtn: true,
         showCaptionRoomBtn: true,
@@ -25,7 +25,7 @@ let buttons = {
         showEditorBtn: true,
         showPollBtn: true,
         showBreakoutBtn: true, // Presenters only, shown when the server enables breakout rooms (BREAKOUT_ROOMS_ENABLED)
-        showSnapshotRoomBtn: true,
+        showSnapshotRoomBtn: false, // [GlobalBoost] removed
         showFileShareBtn: true,
         showShareMediaBtn: true,
         showDocumentPipBtn: true,
@@ -77,7 +77,7 @@ let buttons = {
         videoBtnClickAllowed: true,
         showVideoPipBtn: true,
         showKickOutBtn: true,
-        showSnapShotBtn: true,
+        showSnapShotBtn: false, // [GlobalBoost] removed
         showFileShareBtn: true,
         showShareVideoAudioBtn: true,
         showGeoLocationBtn: true,
@@ -87,7 +87,7 @@ let buttons = {
     },
     local: {
         showVideoPipBtn: true,
-        showSnapShotBtn: true,
+        showSnapShotBtn: false, // [GlobalBoost] removed
         showVideoCircleBtn: true,
         showZoomInOutBtn: false,
         showVideoFocusBtn: true,

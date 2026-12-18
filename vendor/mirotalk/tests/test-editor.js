@@ -297,7 +297,7 @@ describe('shared editor over data channels', () => {
     });
 
     it('is wired into the room UI and the chat data channel', () => {
-        assert.match(clientHtml, /quill@2\.0\.3\/dist\/quill\.js/);
+        assert.match(clientHtml, /\.\.\/vendor\/quill\/quill\.js/); // [GlobalBoost] served locally, not from a CDN
         assert.match(clientHtml, /src="\.\.\/js\/editor\.js"/);
         assert.match(clientHtml, /id="editorRoom"[^>]*/);
         assert.match(clientHtml, /class="editor-body notranslate" translate="no"/);

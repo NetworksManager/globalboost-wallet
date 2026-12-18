@@ -746,7 +746,6 @@ describe('screen annotation laser pointer and color swatches', () => {
         overlay.undoButton.disabled.should.be.true();
         overlay.clearButton.disabled.should.be.true();
         overlay.visibilityButton.disabled.should.be.false();
-        overlay.downloadButtons.every((button) => !button.disabled).should.be.true();
         overlay.canvas.dispatchEvent(new dom.window.MouseEvent('pointerdown', { clientX: 100, clientY: 100 }));
         overlay.annotations.size.should.equal(0);
         overlay.addTextAnnotation({ annotationId: 'owned', drawerId: 'local', text: 'Label', x: 0.2, y: 0.2 });
@@ -807,7 +806,7 @@ describe('screen annotation laser pointer and color swatches', () => {
     });
 });
 
-describe('screen annotation snapshots and diamond geometry', () => {
+describe('screen annotation geometry', () => {
     let dom;
     let overlay;
     let drawnImages;
@@ -840,109 +839,16 @@ describe('screen annotation snapshots and diamond geometry', () => {
         }
         overlay.render = (showDetails = true) => renderModes.push(showDetails);
         overlay.textAnnotations = new Map();
-        overlay.downloadButtons = [
-            dom.window.document.createElement('button'),
-            dom.window.document.createElement('button'),
-        ];
     });
 
     afterEach(() => dom.window.close());
 
-    it('composes the video and drawing canvas at source resolution without selection controls', async () => {
-        const snapshot = await overlay.captureSnapshot();
-        snapshot.width.should.equal(1920);
-        snapshot.height.should.equal(1080);
-        drawnImages[0].should.deepEqual([overlay.video, 0, 0, 1920, 1080]);
-        drawnImages[1].should.deepEqual([overlay.canvas, 0, 0, 1920, 1080]);
-        renderModes.should.deepEqual([false, true]);
-    });
-
-    it('exports only the video frame when annotations are locally hidden', async () => {
-        overlay.annotationsHidden = true;
-        overlay.textAnnotations.set('label', {});
-        const snapshot = await overlay.captureSnapshot();
-        snapshot.width.should.equal(1920);
-        drawnImages.length.should.equal(1);
-        should(drawnImages[0][0]).equal(overlay.video);
-        renderModes.length.should.equal(0);
-    });
-
-    it('captures formatted text at canvas-relative coordinates and cleans up on renderer failure', async () => {
-        const element = dom.window.document.createElement('div');
-        element.className = 'video-drawing-text-annotation video-drawing-text-selected video-drawing-text-bold';
-        element.innerHTML =
-            '<span class="video-drawing-text-content">Label</span><button>Edit</button><span class="video-drawing-text-author">Author</span>';
-        element.style.transform = 'rotate(15deg)';
-        for (const [property, value] of Object.entries({
-            offsetLeft: 100,
-            offsetTop: 90,
-            offsetWidth: 150,
-            offsetHeight: 60,
-        })) {
-            Object.defineProperty(element, property, { value });
-        }
-        overlay.screenWrap.appendChild(element);
-        overlay.textAnnotations.set('label', { element });
-        dom.window.html2canvas = async (frame, options) => {
-            const clone = frame.querySelector('.video-drawing-text-annotation');
-            clone.style.left.should.equal('80px');
-            clone.style.top.should.equal('60px');
-            clone.style.transform.should.equal('rotate(15deg)');
-            clone.classList.contains('video-drawing-text-bold').should.be.true();
-            clone.classList.contains('video-drawing-text-selected').should.be.false();
-            should(clone.querySelector('button, .video-drawing-text-author')).equal(null);
-            options.scale.should.equal(2.4);
-            throw new Error('renderer failure');
-        };
-        await should(overlay.captureSnapshot()).be.rejectedWith('renderer failure');
-        should(dom.window.document.querySelector('[aria-hidden="true"]')).equal(null);
-        element.querySelector('button').textContent.should.equal('Edit');
-    });
-
-    it('downloads a PNG and restores the download controls', async () => {
-        let saved;
-        dom.window.saveBlobToFile = (blob, name) => (saved = { blob, name });
-        await overlay.downloadSnapshot('png');
-        saved.name.should.match(/^screen-annotations-.*\.png$/);
-        saved.blob.size.should.be.above(0);
-        overlay.isCapturing.should.be.false();
-        overlay.downloadButtons.every((button) => !button.disabled).should.be.true();
-    });
-
-    it('downloads a correctly sized single-page PDF', async () => {
-        let options;
-        let imageArgs;
-        let fileName;
-        dom.window.jspdf = {
-            jsPDF: class {
-                constructor(config) {
-                    options = config;
-                }
-                addImage(...args) {
-                    imageArgs = args;
-                }
-                save(name) {
-                    fileName = name;
-                }
-            },
-        };
-        await overlay.downloadSnapshot('pdf');
-        options.orientation.should.equal('landscape');
-        Array.from(options.format).should.deepEqual([1920, 1080]);
-        imageArgs.slice(1).should.deepEqual(['PNG', 0, 0, 1920, 1080]);
-        fileName.should.match(/\.pdf$/);
-    });
-
-    it('reports an unavailable video frame without leaving downloads disabled', async () => {
-        Object.defineProperty(overlay.video, 'readyState', { value: 0 });
-        let reported;
-        dom.window.console.error = () => {};
-        dom.window.userLog = (type, message) => (reported = { type, message });
-        await overlay.downloadSnapshot('png');
-        reported.type.should.equal('error');
-        overlay.isCapturing.should.be.false();
-        overlay.downloadButtons.every((button) => !button.disabled).should.be.true();
-        drawnImages.length.should.equal(0);
+    // [GlobalBoost] Saving a frame of the shared screen is removed with the rest of capture.
+    it('has no way to save the annotated screen', () => {
+        should(dom.window.Overlay.prototype.captureSnapshot).equal(undefined);
+        should(dom.window.Overlay.prototype.downloadSnapshot).equal(undefined);
+        const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'videoDrawing.js'), 'utf8');
+        source.includes('Download annotated screen').should.be.false();
     });
 
     it('surrounds the full circle with its selection border before and after moving', () => {

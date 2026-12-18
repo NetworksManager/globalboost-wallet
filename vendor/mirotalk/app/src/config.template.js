@@ -288,8 +288,9 @@ module.exports = {
     // ==========================================
     // Default lobby state of new rooms: guests wait until a presenter admits them.
     // Presenters can turn it on/off per room. Presenters and authenticated users never wait.
+    // [GlobalBoost] Private rooms: the lobby is on unless LOBBY_ENABLED=false.
     lobby: {
-        enabled: getEnvBoolean(process.env.LOBBY_ENABLED),
+        enabled: getEnvBoolean(process.env.LOBBY_ENABLED, true),
     },
 
     // ==========================================
@@ -439,39 +440,6 @@ module.exports = {
     },
 
     // ==========================================
-    // Whisper Speech-to-Text (server-side transcription)
-    // ==========================================
-    // Server-side audio transcription using an OpenAI-compatible Whisper
-    // endpoint. Works with the official OpenAI API or any self-hosted,
-    // OpenAI-compatible server (whisper.cpp server, faster-whisper, etc.).
-    //
-    // IMPORTANT: Whisper is a side-channel only. The browser records short
-    // audio segments from a SECONDARY copy of the local microphone stream and
-    // sends them here for transcription. It NEVER sits in the WebRTC media
-    // path: the RTCPeerConnection audio track is untouched and keeps the
-    // lowest possible latency. The resulting text is distributed to peers over
-    // the existing WebRTC DataChannel, not through this server.
-    //
-    // - enabled        : Enable/disable Whisper transcription [true/false] (default: false)
-    // - basePath       : OpenAI-compatible API endpoint (default: 'https://api.openai.com/v1/')
-    //                    For a self-hosted server use e.g. 'http://localhost:8000/v1/'
-    // - apiKey         : API secret key (ALWAYS store in .env, never sent to the browser).
-    //                    May be empty for self-hosted servers that don't require auth.
-    // - model          : Whisper model name (default: 'whisper-1')
-    // - language       : Optional ISO-639-1 language hint (e.g. 'en'). Empty = auto-detect.
-    // - segmentSeconds : Length of each recorded audio segment sent for transcription (default: 3)
-    // - maxAudioBytes  : Reject audio segments larger than this (default: 25MB)
-    whisper: {
-        enabled: getEnvBoolean(process.env.WHISPER_ENABLED),
-        basePath: process.env.WHISPER_BASE_PATH || 'https://api.openai.com/v1/',
-        apiKey: process.env.WHISPER_API_KEY || '',
-        model: process.env.WHISPER_MODEL || 'whisper-1',
-        language: process.env.WHISPER_LANGUAGE || '',
-        segmentSeconds: parseInt(process.env.WHISPER_SEGMENT_SECONDS) || 3,
-        maxAudioBytes: parseInt(process.env.WHISPER_MAX_AUDIO_BYTES) || 25 * 1024 * 1024,
-    },
-
-    // ==========================================
     // IP Lookup
     // ==========================================
     ipLookup: {
@@ -513,9 +481,11 @@ module.exports = {
     // Stats / Analytics
     // ==========================================
     stats: {
-        enabled: process.env.STATS_ENABLED ? getEnvBoolean(process.env.STATS_ENABLED) : true,
-        src: process.env.STATS_SCR || 'https://stats.mirotalk.com/script.js',
-        id: process.env.STATS_ID || 'c7615aa7-ceec-464a-baba-54cb605d7261',
+        // [GlobalBoost] No analytics: the page loader (public/js/stats.js) and the /stats
+        // endpoint are removed, so this can only describe itself as off.
+        enabled: false,
+        src: '',
+        id: '',
     },
 
     // ##########################################################
@@ -532,7 +502,7 @@ module.exports = {
         htmlInjection: getEnvBoolean(process.env.BRAND_HTML_INJECTION, true),
         app: {
             language: process.env.UI_LANGUAGE || 'en', // https://en.wikipedia.org/wiki/List_of_ISO_639_language_codes
-            translationMode: process.env.UI_TRANSLATION_MODE || 'google', // In-room UI: auto (native file else Google) | native (human files only, no Google) | google (default, always Google)
+            translationMode: 'native', // [GlobalBoost] bundled translation files only; the Google Translate widget is removed
             name: process.env.APP_NAME || 'MiroTalk',
             title:
                 process.env.APP_TITLE ||
@@ -791,7 +761,7 @@ module.exports = {
             showShareQr: getEnvBoolean(process.env.SHOW_SHARE_ROOM_QR_ON_HOVER, true),
             showShareRoomBtn: getEnvBoolean(process.env.SHOW_SHARE_BUTTON, true), // For guests
             showHideMeBtn: getEnvBoolean(process.env.SHOW_HIDE_ME, true),
-            showRecordStreamBtn: getEnvBoolean(process.env.SHOW_RECORD_BUTTON, true),
+            showRecordStreamBtn: false, // [GlobalBoost] recording is removed from this build
             showFullScreenBtn: getEnvBoolean(process.env.SHOW_FULLSCREEN_BUTTON, true),
             showRoomEmojiPickerBtn: getEnvBoolean(process.env.SHOW_EMOJI, true),
             showCaptionRoomBtn: getEnvBoolean(process.env.SHOW_CAPTION_BUTTON, true),
@@ -800,7 +770,7 @@ module.exports = {
             showEditorBtn: getEnvBoolean(process.env.SHOW_EDITOR_BUTTON, true),
             showPollBtn: getEnvBoolean(process.env.SHOW_POLL_BUTTON, true),
             showBreakoutBtn: getEnvBoolean(process.env.SHOW_BREAKOUT_ROOM_BUTTON, true), // Presenters only, shown when breakoutRooms.enabled (BREAKOUT_ROOMS_ENABLED)
-            showSnapshotRoomBtn: getEnvBoolean(process.env.SHOW_SNAPSHOT, true),
+            showSnapshotRoomBtn: false, // [GlobalBoost] frame capture is removed from this build
             showFileShareBtn: getEnvBoolean(process.env.SHOW_FILE_SHARE_BUTTON, true),
             showShareMediaBtn: getEnvBoolean(process.env.SHOW_SHARE_MEDIA_BUTTON, true),
             showDocumentPipBtn: getEnvBoolean(process.env.SHOW_DOCUMENT_PIP, true),
@@ -850,7 +820,7 @@ module.exports = {
             videoBtnClickAllowed: getEnvBoolean(process.env.REMOTE_VIDEO_BUTTON_CLICK_ALLOWED, true),
             showVideoPipBtn: getEnvBoolean(process.env.ENABLE_PIP, true),
             showKickOutBtn: getEnvBoolean(process.env.SHOW_EJECT_BUTTON, true),
-            showSnapShotBtn: getEnvBoolean(process.env.SHOW_SNAPSHOT_BUTTON, true),
+            showSnapShotBtn: false, // [GlobalBoost] frame capture is removed from this build
             showFileShareBtn: getEnvBoolean(process.env.SHOW_SEND_FILE, true),
             showShareVideoAudioBtn: getEnvBoolean(process.env.SHOW_SEND_VIDEO, true),
             showGeoLocationBtn: getEnvBoolean(process.env.SHOW_GEO_LOCATION, true),
@@ -860,7 +830,7 @@ module.exports = {
         },
         local: {
             showVideoPipBtn: getEnvBoolean(process.env.ENABLE_PIP, true),
-            showSnapShotBtn: getEnvBoolean(process.env.SHOW_SNAPSHOT_BUTTON, true),
+            showSnapShotBtn: false, // [GlobalBoost] frame capture is removed from this build
             showVideoCircleBtn: getEnvBoolean(process.env.SHOW_VIDEO_CIRCLE_BUTTON, true),
             showZoomInOutBtn: getEnvBoolean(process.env.SHOW_ZOOM_BUTTON),
             showVideoFocusBtn: getEnvBoolean(process.env.SHOW_FOCUS_BUTTON, true),

@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700&display=swap');
+@import url('../vendor/fonts/montserrat.css');
 
 /*--------------------------------------------------------------
 # Root settings
@@ -2113,11 +2113,6 @@ body {
     padding: 12px;
     border-top: 1px solid rgba(255, 255, 255, 0.1);
     background: rgba(0, 0, 0, 0.2);
-}
-
-/* Whisper mode hides the language selects; keep the play/stop button on the right. */
-.caption-inputarea.caption-inputarea-whisper {
-    justify-content: flex-end;
 }
 
 .caption-inputarea select {
@@ -6174,48 +6169,6 @@ body.room-bg-active #videoMediaContainer.mouse-light {
     font-size: 0.82rem;
 }
 
-.recording-controls {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 10px;
-}
-
-#mySettings #recordingActionBtn {
-    display: inline-flex;
-}
-
-#mySettings .recording-controls .buttons {
-    align-items: center;
-    gap: 8px;
-    float: none;
-    min-height: 42px;
-}
-
-#mySettings .recording-controls .buttons i,
-#mySettings .recording-controls .buttons p {
-    margin: 0;
-    padding: 0;
-}
-
-#recordingActionBtn.recording-active {
-    border-color: #ff4500;
-    color: #ff8a65;
-}
-
-.recording-time {
-    display: block;
-    margin-bottom: 20px;
-    color: #ff8a65;
-    font-weight: 700;
-    white-space: nowrap;
-}
-
-.recording-time:empty {
-    display: none;
-}
-
 .settings-field
     > .title
     + :is(
@@ -8810,9 +8763,7 @@ body {
     object-fit: contain;
 }
 
-#audioMediaContainer,
-#pauseRecBtn,
-#resumeRecBtn {
+#audioMediaContainer {
     display: none;
 }
 

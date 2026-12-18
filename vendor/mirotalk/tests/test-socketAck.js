@@ -104,7 +104,8 @@ describe('socket events without acknowledgment (DoS)', function () {
         res.should.be.false();
     });
 
-    it('survives getWhisperTranscription with a null payload', async () => {
+    // [GlobalBoost] The handler is removed; the event is simply unknown to the server.
+    it('survives the removed getWhisperTranscription event', async () => {
         socket.emit('getWhisperTranscription', null, () => {});
         await assertServerAlive();
     });

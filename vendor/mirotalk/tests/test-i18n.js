@@ -268,7 +268,9 @@ describe('customize room page (native translation)', () => {
         const html = fs.readFileSync(path.join(__dirname, '../public/views/customizeRoom.html'), 'utf8');
         const pageScript = fs.readFileSync(path.join(__dirname, '../public/js/customizeRoom.js'), 'utf8');
         assert.match(html, /<script defer src="\.\.\/js\/i18n\.js"><\/script>/);
-        assert.match(html, /<script defer src="\.\.\/js\/translate\.js"><\/script>/);
+        // [GlobalBoost] The Google Translate loader is removed; only the bundled files translate.
+        assert.doesNotMatch(html, /translate\.js/);
+        assert.match(html, /<script defer src="\.\.\/js\/gbPrivate\.js"><\/script>/);
 
         dom = new JSDOM(html, { url: 'https://example.test/customizeRoom', runScripts: 'outside-only' });
         const { window } = dom;

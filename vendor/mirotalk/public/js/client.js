@@ -29,7 +29,10 @@ const copyRoomUrlBtn = getId('copyRoomUrlBtn');
 const roomSessionDuration = getRoomDuration();
 const BREAKOUT_TICKET_KEY = 'mirotalk_breakout_ticket';
 const roomId = getRoomId();
-const myRoomUrl = window.location.origin + getJoinRoomPath(roomId); // share room url
+// [GlobalBoost] Origin other people can reach: the room server. Inside the GlobalBoost Wallet this
+// page is served from the app itself, so window.location is not something to share.
+const gbPublicOrigin = window.GB_ROOM?.server || window.location.origin;
+const myRoomUrl = gbPublicOrigin + getJoinRoomPath(roomId); // share room url
 
 // Images
 const images = {
@@ -68,7 +71,6 @@ const className = {
     screenOff: 'fas fa-stop-circle',
     handPulsate: 'fas fa-hand-paper pulsate',
     privacy: 'far fa-circle',
-    snapShot: 'fas fa-camera-retro',
     pinUnpin: 'fas fa-map-pin',
     mirror: 'fas fa-arrow-right-arrow-left',
     zoomIn: 'fas fa-magnifying-glass-plus',
@@ -206,7 +208,6 @@ const usernameEmoji = getId('usernameEmoji');
 
 // Buttons bar
 const shareRoomBtn = getId('shareRoomBtn');
-const recordStreamBtn = getId('recordStreamBtn');
 const fullScreenBtn = getId('fullScreenBtn');
 const chatRoomBtn = getId('chatRoomBtn');
 const participantsSplit = getId('participantsSplit');
@@ -224,7 +225,6 @@ const whiteboardBtn = getId('whiteboardBtn');
 const editorBtn = getId('editorBtn');
 const pollBtn = getId('pollBtn');
 const breakoutBtn = getId('breakoutBtn');
-const snapshotRoomBtn = getId('snapshotRoomBtn');
 const fileShareBtn = getId('fileShareBtn');
 const shareMediaBtn = getId('shareMediaBtn');
 const documentPiPBtn = getId('documentPiPBtn');
@@ -405,8 +405,6 @@ const captionDropDownMenuBtn = getId('captionDropDownMenuBtn');
 const captionDropDownContent = getId('captionDropDownContent');
 const transcriptShowOnMsgEl = getId('transcriptShowOnMsg');
 const transcriptSendToAllEl = getId('transcriptSendToAll');
-const transcriptWhisperModeEl = getId('transcriptWhisperMode');
-const transcriptWhisperLi = getId('transcriptWhisperLi');
 const captionChat = getId('captionChat');
 const captionEmptyNotice = getId('captionEmptyNotice');
 const captionFooter = getId('captionFooter');
@@ -418,9 +416,6 @@ const mySessionTime = getId('mySessionTime'); // conference session time
 const tabVideoBtn = getId('tabVideoBtn');
 const tabAudioBtn = getId('tabAudioBtn');
 const tabVideoShareBtn = getId('tabVideoShareBtn');
-const tabRecordingBtn = getId('tabRecordingBtn');
-const recordingTypeSelect = getId('recordingTypeSelect');
-const recordingScreenOption = getId('recordingScreenOption');
 const tabProfileBtn = getId('tabProfileBtn');
 const tabShortcutsBtn = getId('tabShortcutsBtn');
 const tabConnectivityBtn = getId('tabConnectivityBtn');
@@ -500,11 +495,6 @@ const videoFpsDiv = getId('videoFpsDiv');
 const screenFpsSelect = getId('screenFps');
 const screenQualitySelect = getId('screenQuality');
 const pushToTalkDiv = getId('pushToTalkDiv');
-const recordingActionBtn = getId('recordingActionBtn');
-const pauseRecBtn = getId('pauseRecBtn');
-const resumeRecBtn = getId('resumeRecBtn');
-const recordingTime = getId('recordingTime');
-const lastRecordingInfo = getId('lastRecordingInfo');
 const themeSelect = getId('mirotalkTheme');
 const videoObjFitSelect = getId('videoObjFitSelect');
 const btnsBarSelect = getId('mainButtonsBarPosition');
@@ -981,26 +971,7 @@ let pushToTalkAudioContext = null;
 let isShortcutsEnabled = false;
 let themeCardDebounce = null;
 
-// recording
-let mediaRecorder;
-let recordedBlobs;
-let audioRecorder; // helpers.js
-let screenAudioRecorder; // helpers.js - mixes participant audio with system/tab audio
-let recScreenStream; // screen media to recording
-let recScreenAudioTracks = []; // raw system/tab audio tracks to stop on recording end
-let recTimer;
-let recCodecs;
-let recElapsedTime;
-let recStartTs = null;
-let isStreamRecording = false;
-let isStreamRecordingPaused = false;
-let isRecScreenStream = false;
-let recordingSavePromise = null;
-let recordingSavePending = false;
-let resolveRecordingSave;
-let rejectRecordingSave;
 let isLeavingRoom = false;
-let pendingRecordingDownload = null;
 
 // whiteboard
 let wbCanvas = null;
@@ -1163,11 +1134,6 @@ function setButtonsToolTip() {
     setTippy(captionTogglePin, 'Toggle caption pin', 'bottom');
     setTippy(captionTheme, 'Ghost theme', 'bottom');
     setTippy(transcriptSendToAllEl, 'When enabled, your transcription will be sent to all participants', 'bottom');
-    setTippy(
-        transcriptWhisperModeEl,
-        'When enabled, uses server-side Whisper for higher accuracy transcription',
-        'bottom'
-    );
     setTippy(speechRecognitionIcon, 'Status', 'bottom');
     setTippy(speechRecognitionStart, 'Start caption', 'top');
     setTippy(speechRecognitionStop, 'Stop caption', 'top');
@@ -2095,13 +2061,6 @@ function handleServerInfo(config) {
     redirectActive = redirect.active;
     redirectURL = redirect.url;
 
-    // Whisper (server-side) transcription capability. Only a capability flag +
-    // segment length are sent; the API key/basePath stay on the server.
-    if (config.whisper && typeof setWhisperServerConfig === 'function') {
-        setWhisperServerConfig(config.whisper);
-        applyWhisperUiAvailability();
-    }
-
     // GIF search (KLIPY) is only delivered to joined peers.
     gifSearchConfig = config.gifSearch?.enabled && config.gifSearch?.apiKey ? config.gifSearch : null;
     initChatGif();
@@ -2283,13 +2242,11 @@ function handleButtonsRule() {
         { element: getId('audioSplit'), display: showAudio, mode: 'inline-flex' },
         { element: getId('videoSplit'), display: showVideo, mode: 'inline-flex' },
         //{ element: screenShareBtn, display: buttons.main.showScreenBtn }, // auto-detected
-        { element: recordStreamBtn, display: buttons.main.showRecordStreamBtn },
-        { element: recordingActionBtn, display: buttons.main.showRecordStreamBtn },
         { element: chatRoomBtn, display: buttons.main.showChatRoomBtn },
         { element: participantsSplit, display: buttons.main.showParticipantsBtn, mode: 'inline-flex' },
         {
             element: captionBtn,
-            display: buttons.main.showCaptionRoomBtn && (speechRecognition || isWhisperAvailable()),
+            display: buttons.main.showCaptionRoomBtn && speechRecognition,
         }, // auto-detected
         { element: getId('voiceCommandsBtn'), display: buttons.main.showVoiceCommandsBtn && !!speechRecognition }, // auto-detected
         { element: roomEmojiPickerBtn, display: buttons.main.showRoomEmojiPickerBtn },
@@ -2303,7 +2260,6 @@ function handleButtonsRule() {
         { element: editorBtn, display: buttons.main.showEditorBtn && RoomEditor.isSupported() },
         { element: pollBtn, display: buttons.main.showPollBtn },
         { element: breakoutBtn, display: isBreakoutBtnVisible() },
-        { element: snapshotRoomBtn, display: buttons.main.showSnapshotRoomBtn && !isMobileDevice },
         { element: fileShareBtn, display: buttons.main.showFileShareBtn },
         { element: shareMediaBtn, display: buttons.main.showShareMediaBtn },
         { element: documentPiPBtn, display: showDocumentPipBtn && buttons.main.showDocumentPipBtn },
@@ -2439,12 +2395,28 @@ async function getButtons() {
     } catch (error) {
         console.error('AXIOS GET CONFIG ERROR', error.message);
     }
+    enforceNoCapture();
     // The camera opens before the settings are loaded: start it with the server frame rate or the user's choice
     if (conferenceProfile.lockVideoQuality || !lsSettings.video_fps_user_set) {
         videoMaxFrameRate = conferenceProfile.videoFps;
     } else {
         videoMaxFrameRate = parseInt(videoFpsSelect.options[lsSettings.video_fps]?.value, 10) || videoMaxFrameRate;
     }
+}
+
+/**
+ * [GlobalBoost] Private rooms: this build has no recording and no frame capture.
+ * The code is removed; these flags only make sure no leftover control is ever shown,
+ * whatever button settings a signaling server sends.
+ */
+function enforceNoCapture() {
+    if (!buttons) return;
+    if (buttons.main) {
+        buttons.main.showRecordStreamBtn = false;
+        buttons.main.showSnapshotRoomBtn = false;
+    }
+    if (buttons.local) buttons.local.showSnapShotBtn = false;
+    if (buttons.remote) buttons.remote.showSnapShotBtn = false;
 }
 
 /**
@@ -3337,6 +3309,8 @@ function refreshGestureHandRaiseSwitches() {
 
 function syncGestureHandRaise() {
     if (typeof HandGesture === 'undefined') return;
+    // [GlobalBoost] Needs MediaPipe from third-party hosts: off until served locally (gbPrivate.js)
+    if (window.GB_PRIVATE?.thirdPartyModels === false) return;
     const isPreJoin = Boolean(typeof Swal !== 'undefined' && Swal.getPopup?.()?.contains(initUser));
     const myVideoEl = getId('myVideo');
     const myVideoWrapEl = getId('myVideoWrap');
@@ -4060,7 +4034,6 @@ async function changeLocalMicrophone(deviceId) {
         });
         myAudio.srcObject = micStream;
         localAudioMediaStream = micStream;
-        syncRecordingAudio();
         logStreamSettingsInfo('Success attached local microphone stream', micStream);
         getMicrophoneVolumeIndicator(micStream);
 
@@ -4323,7 +4296,6 @@ async function recaptureMicrophoneNoiseSuppression(stream, track, enabled) {
     // A running RNNoise worklet is still bound to the old track: feed it the new one
     if (noiseProcessor?.isProcessing && noiseProcessor.originalStream === stream) noiseProcessor.replaceInput(stream);
     getMicrophoneVolumeIndicator(stream);
-    syncRecordingAudio();
     logStreamSettingsInfo('Re-captured microphone to switch browser noise suppression', stream);
     const applied = newTrack.getSettings?.().noiseSuppression;
     if (applied !== undefined && applied !== enabled) {
@@ -4614,7 +4586,7 @@ async function joinToChannel() {
         peer_audio_status: myAudioStatus,
         peer_screen_status: myScreenStatus,
         peer_hand_status: myHandStatus,
-        peer_rec_status: isStreamRecording,
+        peer_rec_status: false, // [GlobalBoost] this build has no recording
         peer_privacy_status: isVideoPrivacyActive,
         userAgent: userAgent,
         // Room-wide time limit request, applied by the server only for presenters
@@ -5331,7 +5303,6 @@ function handleDisconnect(reason) {
     } else {
         showDisconnectBanner();
     }
-    checkRecording();
 
     for (const peer_id in peerConnections) {
         const peerScreenId = peer_id + '___screen';
@@ -5384,7 +5355,6 @@ function handleDisconnect(reason) {
 
     adaptAspectRatio();
     updateAudioUnlockPrompt();
-    syncRecordingAudio();
 
     chatDataChannels = {};
     fileDataChannels = {};
@@ -5469,7 +5439,6 @@ function handleRemovePeer(config) {
     if (peerAudioId in peerAudioMediaElements) {
         peerAudioMediaElements[peerAudioId].remove();
         updateAudioUnlockPrompt();
-        syncRecordingAudio();
     }
     removeRemoteScreenAudio(peer_id);
 
@@ -6686,7 +6655,6 @@ async function loadLocalMedia(stream, kind) {
             const myCurrentSessionTime = document.createElement('span');
             const myVideoPeerName = document.createElement('p');
             const myHandStatusIcon = document.createElement('button');
-            const myVideoToImgBtn = document.createElement('button');
             const myPrivacyBtn = document.createElement('button');
             const myVideoStatusIcon = document.createElement('button');
             const myAudioStatusIcon = document.createElement('button');
@@ -6732,8 +6700,6 @@ async function loadLocalMedia(stream, kind) {
             myAudioStatusIcon.style.cursor = 'default';
 
             // my video to image
-            myVideoToImgBtn.setAttribute('id', 'myVideoToImgBtn');
-            myVideoToImgBtn.className = className.snapShot;
 
             // my video full screen mode
             myVideoFullScreenBtn.setAttribute('id', 'myVideoFullScreenBtn');
@@ -6767,7 +6733,6 @@ async function loadLocalMedia(stream, kind) {
                 setTippy(myPrivacyBtn, 'Toggle video privacy', 'bottom');
                 setTippy(myVideoStatusIcon, 'My video is on', 'bottom');
                 setTippy(myAudioStatusIcon, 'My audio is on', 'bottom');
-                setTippy(myVideoToImgBtn, 'Take a snapshot', 'bottom');
                 setTippy(myVideoFullScreenBtn, 'Full screen mode', 'bottom');
                 setTippy(myVideoFocusBtn, 'Toggle Focus mode', 'bottom');
                 setTippy(myVideoPiPBtn, 'Toggle picture in picture', 'bottom');
@@ -6799,7 +6764,6 @@ async function loadLocalMedia(stream, kind) {
 
             if (showVideoPipBtn && buttons.local.showVideoPipBtn) myVideoNavBar.appendChild(myVideoPiPBtn);
 
-            buttons.local.showSnapShotBtn && myVideoNavBar.appendChild(myVideoToImgBtn);
             buttons.local.showVideoCircleBtn && myVideoNavBar.appendChild(myPrivacyBtn);
 
             // Local dropdown menu
@@ -6816,8 +6780,6 @@ async function loadLocalMedia(stream, kind) {
             if (showVideoPipBtn && buttons.local.showVideoPipBtn) {
                 myDropdownContent.appendChild(createResponsiveDropdownItem(myVideoPiPBtn, 'Picture in Picture'));
             }
-            buttons.local.showSnapShotBtn &&
-                myDropdownContent.appendChild(createResponsiveDropdownItem(myVideoToImgBtn, 'Take Snapshot'));
             buttons.local.showVideoCircleBtn &&
                 myDropdownContent.appendChild(createResponsiveDropdownItem(myPrivacyBtn, 'Video Privacy'));
             myDropdownContent.appendChild(
@@ -6888,8 +6850,6 @@ async function loadLocalMedia(stream, kind) {
 
             handleFileDragAndDrop(myLocalMedia.id, myPeerId, true);
 
-            buttons.local.showSnapShotBtn && handleVideoToImg(myLocalMedia.id, myVideoToImgBtn.id);
-
             buttons.local.showVideoCircleBtn && handleVideoPrivacyBtn(myLocalMedia.id, myPrivacyBtn.id);
 
             buttons.local.showVideoFocusBtn && handleVideoFocusMode(myVideoFocusBtn, myVideoWrap, myLocalMedia);
@@ -6944,7 +6904,6 @@ async function loadLocalMedia(stream, kind) {
             // html elements
             const myScreenNavBar = document.createElement('div');
             const myScreenPeerName = document.createElement('p');
-            const myScreenToImgBtn = document.createElement('button');
             const myScreenFullScreenBtn = document.createElement('button');
             const myScreenFocusBtn = document.createElement('button');
             const myScreenPinBtn = document.createElement('button');
@@ -6965,8 +6924,6 @@ async function loadLocalMedia(stream, kind) {
             setPresenterBadge(myScreenPeerName, isPresenter);
 
             // my screen to image
-            myScreenToImgBtn.setAttribute('id', 'myScreenToImgBtn');
-            myScreenToImgBtn.className = className.snapShot;
 
             // my screen full screen mode
             myScreenFullScreenBtn.setAttribute('id', 'myScreenFullScreenBtn');
@@ -7001,7 +6958,6 @@ async function loadLocalMedia(stream, kind) {
 
             // no mobile devices
             if (!isMobileDevice) {
-                setTippy(myScreenToImgBtn, 'Take a snapshot', 'bottom');
                 setTippy(myScreenFullScreenBtn, 'Full screen mode', 'bottom');
                 setTippy(myScreenZoomInBtn, 'Zoom in screen', 'bottom');
                 setTippy(myScreenZoomOutBtn, 'Zoom out screen', 'bottom');
@@ -7031,8 +6987,6 @@ async function loadLocalMedia(stream, kind) {
                 );
             buttons.local.showVideoFocusBtn &&
                 myScreenDropdownContent.appendChild(createResponsiveDropdownItem(myScreenFocusBtn, 'Focus Mode'));
-            buttons.local.showSnapShotBtn &&
-                myScreenDropdownContent.appendChild(createResponsiveDropdownItem(myScreenToImgBtn, 'Take Snapshot'));
             myScreenDropdownContent.appendChild(createResponsiveDropdownItem(myScreenDrawingBtn, 'Draw on Screen'));
             myScreenDropdownContent.appendChild(createResponsiveDropdownItem(myScreenCamLayoutBtn, 'Camera Layout'));
             myScreenDropdownContent.appendChild(createResponsiveDropdownItem(myScreenPiPBtn, 'Picture in Picture'));
@@ -7052,8 +7006,6 @@ async function loadLocalMedia(stream, kind) {
             appendPinButton(myScreenNavBar, myScreenPinBtn);
 
             buttons.local.showVideoFocusBtn && myScreenNavBar.appendChild(myScreenFocusBtn);
-
-            buttons.local.showSnapShotBtn && myScreenNavBar.appendChild(myScreenToImgBtn);
 
             myScreenNavBar.appendChild(myScreenDrawingBtn);
 
@@ -7103,8 +7055,6 @@ async function loadLocalMedia(stream, kind) {
             handleScreenCameraLayoutBtn(myScreenCamLayoutBtn);
 
             adaptAspectRatio();
-
-            buttons.local.showSnapShotBtn && handleVideoToImg(myScreenMedia.id, myScreenToImgBtn.id);
 
             isVideoFullScreenSupported && handleVideoPlayerFs(myScreenMedia.id, myScreenFullScreenBtn.id);
 
@@ -7230,7 +7180,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
             const remoteGeoLocationBtn = document.createElement('button');
             const remotePeerKickOut = document.createElement('button');
             const remotePeerBan = document.createElement('button');
-            const remoteVideoToImgBtn = document.createElement('button');
             const remoteVideoFullScreenBtn = document.createElement('button');
             const remoteVideoPinBtn = document.createElement('button');
             const remoteVideoFocusBtn = document.createElement('button');
@@ -7293,8 +7242,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
             remoteVideoAudioUrlBtn.className = className.shareVideoAudio;
 
             // my video to image
-            remoteVideoToImgBtn.setAttribute('id', peer_id + '_snapshot');
-            remoteVideoToImgBtn.className = className.snapShot;
 
             // remote peer kick out
             remotePeerKickOut.setAttribute('id', peer_id + '_kickOut');
@@ -7339,7 +7286,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
                 setTippy(remoteVideoStatusIcon, 'Participant video is on', 'bottom');
                 setTippy(remoteAudioStatusIcon, 'Participant audio is on', 'bottom');
                 setTippy(remoteAudioVolume, 'Volume', 'top');
-                setTippy(remoteVideoToImgBtn, 'Take a snapshot', 'bottom');
                 setTippy(remoteVideoPiPBtn, 'Toggle picture in picture', 'bottom');
                 setTippy(remoteVideoPinBtn, 'Toggle Pin video', 'bottom');
                 setTippy(remoteVideoFocusBtn, 'Toggle Focus mode', 'bottom');
@@ -7389,8 +7335,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
                     createResponsiveDropdownItem(remoteVideoPiPBtn, 'Picture in Picture')
                 );
             }
-            buttons.remote.showSnapShotBtn &&
-                remoteDropdownContent.appendChild(createResponsiveDropdownItem(remoteVideoToImgBtn, 'Take Snapshot'));
             remoteDropdownContent.appendChild(
                 createDropdownItem(remoteVideoMirrorBtn, 'Mirror', remoteDropdownContent, null, () =>
                     remoteMedia.classList.contains('mirror')
@@ -7449,8 +7393,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
 
             if (showVideoPipBtn && buttons.remote.showVideoPipBtn) remoteVideoNavBar.appendChild(remoteVideoPiPBtn);
 
-            buttons.remote.showSnapShotBtn && remoteVideoNavBar.appendChild(remoteVideoToImgBtn);
-
             remoteVideoNavBar.appendChild(remoteVideoStatusIcon);
             remoteVideoNavBar.appendChild(remoteAudioStatusIcon);
 
@@ -7500,7 +7442,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
             adaptAspectRatio();
 
             // handle video to image
-            buttons.remote.showSnapShotBtn && handleVideoToImg(remoteMedia.id, remoteVideoToImgBtn.id, peer_id);
 
             // handle video pin/unpin
             handleVideoPinUnpin(remoteMedia.id, remoteVideoPinBtn.id, remoteVideoWrap.id, peer_id);
@@ -7605,7 +7546,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
             // html elements
             const remoteScreenNavBar = document.createElement('div');
             const remoteScreenPeerName = document.createElement('p');
-            const remoteScreenToImgBtn = document.createElement('button');
             const remoteScreenFullScreenBtn = document.createElement('button');
             const remoteScreenPinBtn = document.createElement('button');
             const remoteScreenFocusBtn = document.createElement('button');
@@ -7647,9 +7587,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
             remoteScreenVideoAudioUrlBtn.setAttribute('id', peer_id + '_screen_videoAudioUrl');
             remoteScreenVideoAudioUrlBtn.className = className.shareVideoAudio;
 
-            remoteScreenToImgBtn.setAttribute('id', peer_id + '_screen_to_img');
-            remoteScreenToImgBtn.className = className.snapShot;
-
             remoteScreenFullScreenBtn.setAttribute('id', peer_id + '_screen_fullScreen');
             remoteScreenFullScreenBtn.className = className.fullScreen;
 
@@ -7681,7 +7618,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
                 setTippy(remoteScreenVideoAudioUrlBtn, 'Send Video or Audio', 'bottom');
                 setTippy(remoteScreenPrivateMsgBtn, 'Open private conversation', 'bottom');
                 setTippy(remoteScreenFileShareBtn, 'Send file', 'bottom');
-                setTippy(remoteScreenToImgBtn, 'Take a snapshot', 'bottom');
                 setTippy(remoteScreenFullScreenBtn, 'Full screen mode', 'bottom');
                 setTippy(remoteScreenZoomInBtn, 'Zoom in screen', 'bottom');
                 setTippy(remoteScreenZoomOutBtn, 'Zoom out screen', 'bottom');
@@ -7715,10 +7651,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
             buttons.remote.showVideoFocusBtn &&
                 remoteScreenDropdownContent.appendChild(
                     createResponsiveDropdownItem(remoteScreenFocusBtn, 'Focus Mode')
-                );
-            buttons.remote.showSnapShotBtn &&
-                remoteScreenDropdownContent.appendChild(
-                    createResponsiveDropdownItem(remoteScreenToImgBtn, 'Take Snapshot')
                 );
             remoteScreenDropdownContent.appendChild(
                 createResponsiveDropdownItem(remoteScreenDrawingBtn, 'Draw on Screen')
@@ -7760,8 +7692,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
             appendPinButton(remoteScreenNavBar, remoteScreenPinBtn);
 
             buttons.remote.showVideoFocusBtn && remoteScreenNavBar.appendChild(remoteScreenFocusBtn);
-
-            buttons.remote.showSnapShotBtn && remoteScreenNavBar.appendChild(remoteScreenToImgBtn);
 
             remoteScreenNavBar.appendChild(remoteScreenDrawingBtn);
 
@@ -7834,7 +7764,6 @@ async function loadRemoteMediaStream(stream, peers, peer_id, kind) {
             buttons.remote.showShareVideoAudioBtn && handlePeerVideoAudioUrl(peer_id, remoteScreenVideoAudioUrlBtn.id);
 
             // screen to image
-            buttons.remote.showSnapShotBtn && handleVideoToImg(remoteScreenMedia.id, remoteScreenToImgBtn.id);
 
             // pin/unpin video
             handleVideoPinUnpin(remoteScreenMedia.id, remoteScreenPinBtn.id, remoteScreenWrap.id, peer_id, true);
@@ -7984,7 +7913,6 @@ function removeRemoteScreenAudio(peer_id) {
         audio.srcObject = null;
         blockedAudioElements.delete(audio);
         updateAudioUnlockPrompt();
-        syncRecordingAudio();
     }
     syncRemoteScreenAudioVolume(peer_id);
 }
@@ -8530,6 +8458,9 @@ function refreshParticipantsCount() {
  * @returns object image
  */
 function genGravatar(email, size = false) {
+    // [GlobalBoost] No Gravatar lookup: it would send a hash of the e-mail address and the
+    // participant's IP address to a third party. The initials avatar is used directly.
+    if (window.GB_PRIVATE) return genAvatarSvg(email, size || 250);
     const hash = md5(email.toLowerCase().trim());
     const avatarSize = size || 250;
     const gravatarURL = `https://www.gravatar.com/avatar/${hash}?s=${avatarSize}&d=404`;
@@ -9673,54 +9604,6 @@ function videoMediaContainerUnpin() {
 }
 
 /**
- * Handle Video to Img click event
- * @param {string} videoStream uuid video element
- * @param {string} videoToImgBtn uuid snapshot btn
- * @param {string} peer_id socket.id
- */
-function handleVideoToImg(videoStream, videoToImgBtn, peer_id = null) {
-    const videoTIBtn = getId(videoToImgBtn);
-    const video = getId(videoStream);
-    videoTIBtn.addEventListener('click', () => {
-        if (video.classList.contains('videoCircle')) {
-            return userLog('toast', 'Snapshot not allowed if video on privacy mode');
-        }
-        if (peer_id !== null) {
-            // handle remote video snapshot
-            const remoteVideoStatusBtn = getId(peer_id + '_videoStatus');
-            if (remoteVideoStatusBtn.className === className.videoOn) {
-                return takeSnapshot(video);
-            }
-        } else {
-            // handle local video snapshot
-            if (myVideoStatusIcon.className === className.videoOn) {
-                return takeSnapshot(video);
-            }
-        }
-        userLog('toast', 'Snapshot not work on video disabled');
-    });
-}
-
-/**
- * Save Video Frame to Image
- * @param {object} video element from where to take the snapshot
- */
-function takeSnapshot(video) {
-    playSound('snapshot');
-    let context, canvas, width, height, dataURL;
-    width = video.videoWidth;
-    height = video.videoHeight;
-    canvas = canvas || document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    context = canvas.getContext('2d');
-    context.drawImage(video, 0, 0, width, height);
-    dataURL = canvas.toDataURL('image/png'); // or image/jpeg
-    // console.log(dataURL);
-    saveDataToFile(dataURL, getDataTimeString() + '-SNAPSHOT.png');
-}
-
-/**
  * Start session time
  */
 function startSessionTime() {
@@ -9774,7 +9657,6 @@ function refreshMyAudioStatus(localAudioMediaStream) {
 function manageButtons() {
     // Buttons bar
     setShareRoomBtn();
-    setRecordStreamBtn();
     setScreenShareBtn();
     setFullScreenBtn();
     setChatRoomBtn();
@@ -9788,7 +9670,6 @@ function manageButtons() {
     setEditorBtn();
     setPollBtn();
     setBreakoutBtn();
-    setSnapshotRoomBtn();
     setMyFileShareBtn();
     setDocumentPiPBtn();
     setMySettingsBtn();
@@ -9966,36 +9847,6 @@ function setScreenShareBtn() {
             { element: screenQualityDiv, display: false },
         ]);
     }
-}
-
-/**
- * Start - Stop Stream recording
- */
-function setRecordStreamBtn() {
-    if (isMobileDevice) {
-        recordingTypeSelect.value = 'camera';
-        recordingScreenOption.disabled = true;
-    }
-    recordStreamBtn.addEventListener('click', (e) => {
-        isStreamRecording ? stopStreamRecording() : startStreamRecording();
-    });
-    recordingActionBtn.addEventListener('click', (e) => {
-        recordStreamBtn.click();
-    });
-}
-
-/**
- * Update the record button label, preserving its icon
- * @param {string} label text to display
- */
-function setRecordStreamBtnLabel(label) {
-    const icon = recordStreamBtn.querySelector('i');
-    recordStreamBtn.textContent = '';
-    if (icon) recordStreamBtn.appendChild(icon);
-    recordStreamBtn.appendChild(document.createTextNode(' ' + label));
-
-    recordingActionBtn.querySelector('p').textContent = label;
-    recordingActionBtn.classList.toggle('recording-active', label === 'Stop Recording');
 }
 
 /**
@@ -10525,18 +10376,6 @@ function setCaptionRoomBtn() {
             lS.setSettings(lsSettings);
         });
 
-        // Whisper mode: switch between Web Speech API and server-side Whisper.
-        // The WebRTC call is never affected by this toggle.
-        transcriptWhisperModeEl?.addEventListener('change', (e) => {
-            playSound('switch');
-            const enabled = setWhisperMode(e.currentTarget.checked);
-            // setWhisperMode may refuse while a transcription is running.
-            e.currentTarget.checked = enabled;
-            enabled
-                ? userLog('switch', 'Server-side Whisper transcription enabled', undefined, undefined, true)
-                : userLog('switch', 'Using browser Web Speech transcription', undefined, undefined, false);
-        });
-
         // close caption box - show left button and status menu if hide
         captionClose.addEventListener('click', (e) => {
             captionMinimize();
@@ -10547,8 +10386,7 @@ function setCaptionRoomBtn() {
         // hide it
         elemDisplay(speechRecognitionStop, false);
 
-        // Start/stop transcription. Handlers branch on the selected mode so the
-        // same buttons drive either the Web Speech API or server-side Whisper.
+        // Start/stop transcription (the browser's own Web Speech API only).
         speechRecognitionStart.addEventListener('click', (e) => {
             // Transcription can only capture speech when the microphone is on.
             if (!myAudioStatus) {
@@ -10558,10 +10396,9 @@ function setCaptionRoomBtn() {
             startTranscription();
         });
         speechRecognitionStop.addEventListener('click', (e) => {
-            if (whisperMode) return stopWhisperTranscription();
             if (speechRecognition) stopSpeech();
         });
-        elemDisplay(captionFooter, !!speechRecognition || isWhisperAvailable(), 'flex');
+        elemDisplay(captionFooter, !!speechRecognition, 'flex');
     } else {
         elemDisplay(captionBtn, false);
         // https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API#browser_compatibility
@@ -10569,10 +10406,9 @@ function setCaptionRoomBtn() {
 }
 
 /**
- * Start transcription using the selected mode (Web Speech API or server-side Whisper).
+ * Start transcription with the browser's Web Speech API.
  */
 function startTranscription() {
-    if (whisperMode) return startWhisperTranscription();
     if (speechRecognition) startSpeech();
 }
 
@@ -10601,21 +10437,6 @@ function confirmTranscriptionStartWithAudioOff() {
             startTranscription();
         }
     });
-}
-
-/**
- * Reveal the transcription UI when the server offers Whisper, even if the
- * browser has no Web Speech API. Called once server info is received.
- */
-function applyWhisperUiAvailability() {
-    if (!isWhisperAvailable()) return;
-    if (transcriptWhisperLi) transcriptWhisperLi.classList.remove('hidden');
-    if (buttons.main.showCaptionRoomBtn) {
-        elemDisplay(captionBtn, true);
-        elemDisplay(captionFooter, true, 'flex');
-    }
-    // Hide the Web-Speech-only language/dialect selectors when they are irrelevant.
-    updateTranscriptionSelectsVisibility();
 }
 
 /**
@@ -10699,6 +10520,7 @@ function setRoomEmojiButton() {
     emojiMartDiv.setAttribute('role', 'tabpanel');
     const pickerRoomOptions = {
         theme: 'dark',
+        data: window.GB_PRIVATE?.emojiData, // [GlobalBoost] local emoji table, no CDN
         onEmojiSelect: sendEmojiToRoom,
     };
     const emojiRoomPicker = new EmojiMart.Picker(pickerRoomOptions);
@@ -10916,6 +10738,7 @@ function setChatEmojiBtn() {
     // Add emoji picker
     const pickerOptions = {
         theme: 'dark',
+        data: window.GB_PRIVATE?.emojiData, // [GlobalBoost] local emoji table, no CDN
         onEmojiSelect: addEmojiToMsg,
     };
     const emojiPicker = new EmojiMart.Picker(pickerOptions);
@@ -12126,64 +11949,6 @@ function setMyFileShareBtn() {
 }
 
 /**
- * Set snapshot room button click event
- */
-function setSnapshotRoomBtn() {
-    snapshotRoomBtn.addEventListener('click', async (e) => {
-        await snapshotRoom();
-    });
-}
-
-/**
- * Snapshot Screen, Window or Tab
- */
-async function snapshotRoom() {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d');
-    const video = document.createElement('video');
-
-    try {
-        const captureStream = await navigator.mediaDevices.getDisplayMedia({
-            video: true,
-        });
-
-        video.srcObject = captureStream;
-        video.onloadedmetadata = () => {
-            video.play();
-        };
-
-        // Wait for the video to start playing
-        video.onplay = async () => {
-            playSound('snapshot');
-
-            // Sleep some ms
-            await sleep(1000);
-
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-            context.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-            // Create a link element to download the image
-            const link = document.createElement('a');
-            link.href = canvas.toDataURL('image/png');
-            link.download = 'Room_' + roomId + '_' + getDataTimeString() + '_snapshot.png';
-            link.click();
-
-            // Stop all video tracks to release the capture stream
-            captureStream.getTracks().forEach((track) => track.stop());
-
-            // Clean up: remove references to avoid memory leaks
-            video.srcObject = null;
-            canvas.width = 0;
-            canvas.height = 0;
-        };
-    } catch (err) {
-        console.error('Error: ' + err);
-        userLog('error', 'Snapshot room error ' + err.message, 6000);
-    }
-}
-
-/**
  * Document Picture-in-Picture button click event
  */
 function setDocumentPiPBtn() {
@@ -12660,13 +12425,6 @@ function setMySettingsBtn() {
     // make chat room draggable for desktop
     if (!isMobileDevice) dragElement(mySettings, mySettingsHeader);
 
-    // Recording pause/resume
-    pauseRecBtn.addEventListener('click', (e) => {
-        pauseRecording();
-    });
-    resumeRecBtn.addEventListener('click', (e) => {
-        resumeRecording();
-    });
     // Styles
     keepCustomTheme.onchange = (e) => {
         themeCustom.keep = e.currentTarget.checked;
@@ -12981,9 +12739,6 @@ function setupMySettings() {
     tabVideoShareBtn.addEventListener('click', (e) => {
         openTab(e, 'tabMedia');
         prefillShareMediaUrlFromClipboard();
-    });
-    tabRecordingBtn.addEventListener('click', (e) => {
-        openTab(e, 'tabRecording');
     });
     tabProfileBtn.addEventListener('click', (e) => {
         openTab(e, 'tabProfile');
@@ -13366,13 +13121,6 @@ function handleShortcuts() {
                     }
                     hideMeBtn.click();
                     break;
-                case 'r':
-                    if (notPresenter && !buttons.main.showRecordStreamBtn) {
-                        toastMessage('warning', 'The presenter has disabled your ability to start recording');
-                        break;
-                    }
-                    recordStreamBtn.click();
-                    break;
                 case 'e':
                     if (notPresenter && !buttons.main.showRoomEmojiPickerBtn) {
                         toastMessage('warning', 'The presenter has disabled your ability to open the room reactions');
@@ -13404,13 +13152,6 @@ function handleShortcuts() {
                         break;
                     }
                     documentPiPBtn.click();
-                    break;
-                case 't':
-                    if (notPresenter && !buttons.main.showSnapshotRoomBtn) {
-                        toastMessage('warning', 'The presenter has disabled your ability to take a snapshot');
-                        break;
-                    }
-                    snapshotRoomBtn.click();
                     break;
                 case 'f':
                     if (notPresenter && !buttons.settings.showFileShareBtn) {
@@ -13565,6 +13306,7 @@ function toggleUsernameEmoji() {
 function handleUsernameEmojiPicker() {
     const pickerOptions = {
         theme: 'dark',
+        data: window.GB_PRIVATE?.emojiData, // [GlobalBoost] local emoji table, no CDN
         onEmojiSelect: addEmojiToUsername,
     };
     const emojiUsernamePicker = new EmojiMart.Picker(pickerOptions);
@@ -13895,7 +13637,6 @@ function attachMediaStream(element, stream) {
     //console.log("DEPRECATED, attachMediaStream will soon be removed.");
     element.srcObject = stream;
     console.log('Success, media stream attached', stream.getTracks());
-    if (element.tagName === 'AUDIO') syncRecordingAudio();
 }
 
 /**
@@ -15321,27 +15062,6 @@ function getAudioTrack(mediaStream) {
 }
 
 /**
- * Check if recording is active, if yes,
- * on disconnect, remove peer, kick out or leave room, we going to save it
- */
-function checkRecording() {
-    if (isStreamRecording || myVideoPeerName.innerText.includes('REC')) {
-        console.log('Going to save recording');
-        stopStreamRecording();
-    }
-    return recordingSavePromise;
-}
-
-/**
- * Handle recording errors
- * @param {string} error
- */
-function handleRecordingError(error, popupLog = true) {
-    console.error('Recording error', error);
-    if (popupLog) userLog('error', error);
-}
-
-/**
  * Get time to string HH:MM:SS
  * @param {number} time in milliseconds
  * @return {string} format HH:MM:SS
@@ -15376,218 +15096,6 @@ function secondsToHms(d) {
 }
 
 /**
- * Start/Stop recording timer
- */
-function startRecordingTimer() {
-    resumeRecButtons();
-    recElapsedTime = 0;
-    recTimer = setInterval(function printTime() {
-        if (!isStreamRecordingPaused) {
-            recElapsedTime++;
-            let recTimeElapsed = secondsToHms(recElapsedTime);
-            myVideoPeerName.innerText = myPeerName + ' 🔴 REC ' + recTimeElapsed;
-            recordingTime.innerText = '🔴 REC ' + recTimeElapsed;
-        }
-    }, 1000);
-}
-function stopRecordingTimer() {
-    clearInterval(recTimer);
-    resetRecButtons();
-}
-
-/**
- * Get MediaRecorder MimeTypes
- * @returns {boolean} is mimeType supported by media recorder
- */
-function getSupportedMimeTypes() {
-    const possibleTypes = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/mp4'];
-    console.log('POSSIBLE CODECS', possibleTypes);
-    return possibleTypes.filter((mimeType) => {
-        return MediaRecorder.isTypeSupported(mimeType);
-    });
-}
-
-/**
- * Start Recording
- * https://github.com/webrtc/samples/tree/gh-pages/src/content/getusermedia/record
- * https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder
- * https://developer.mozilla.org/en-US/docs/Web/API/MediaStream
- */
-function startStreamRecording() {
-    if (recordingSavePending || pendingRecordingDownload) {
-        userLog('warning', 'Please wait while your recording is prepared for download.');
-        return;
-    }
-    recordedBlobs = [];
-
-    // Get supported MIME types and set options
-    const supportedMimeTypes = getSupportedMimeTypes();
-    console.log('MediaRecorder supported options', supportedMimeTypes);
-    const options = { mimeType: supportedMimeTypes[0] };
-
-    recCodecs = supportedMimeTypes[0];
-
-    try {
-        audioRecorder = new MixedAudioRecorder();
-        const audioStreams = getAudioStreamFromAudioElements();
-        console.log('Audio streams tracks --->', audioStreams.getTracks());
-
-        const audioMixerStreams = audioRecorder.getMixedAudioStream(
-            audioStreams
-                .getTracks()
-                .filter((track) => track.kind === 'audio')
-                .map((track) => new MediaStream([track]))
-        );
-
-        const audioMixerTracks = audioMixerStreams.getTracks();
-        console.log('Audio mixer tracks --->', audioMixerTracks);
-
-        const recordingType = isMobileDevice ? 'camera' : recordingTypeSelect.value;
-        recordingType === 'screen'
-            ? startDesktopRecording(options, audioMixerTracks)
-            : startMobileRecording(options, audioMixerTracks);
-    } catch (err) {
-        releaseRecordingAudioMixer();
-        handleRecordingError('Exception while creating MediaRecorder: ' + err);
-    }
-}
-
-/**
- * Starts mobile recording with the specified options and audio mixer tracks.
- * @param {MediaRecorderOptions} options - MediaRecorder options.
- * @param {array} audioMixerTracks - Array of audio tracks from the audio mixer.
- */
-function startMobileRecording(options, audioMixerTracks) {
-    try {
-        // Combine audioMixerTracks and videoTracks into a single array
-        const combinedTracks = [];
-
-        // Add audio mixer tracks to the combinedTracks array if available
-        if (Array.isArray(audioMixerTracks)) {
-            combinedTracks.push(...audioMixerTracks);
-        }
-
-        // Check if there's a local media stream (presumably for the camera)
-        if (useVideo && localVideoMediaStream !== null) {
-            const videoTracks = localVideoMediaStream.getVideoTracks();
-            console.log('Cam video tracks --->', videoTracks);
-
-            // Add video tracks from the local media stream to combinedTracks if available
-            if (Array.isArray(videoTracks)) {
-                combinedTracks.push(...videoTracks);
-            }
-        }
-
-        // Create a new MediaStream using the combinedTracks
-        const recCamStream = new MediaStream(combinedTracks);
-        console.log('New Cam Media Stream tracks  --->', recCamStream.getTracks());
-
-        // Create a MediaRecorder instance with the combined stream and specified options
-        mediaRecorder = new MediaRecorder(recCamStream, options);
-        console.log('Created MediaRecorder', mediaRecorder, 'with options', options);
-
-        // Call a function to handle the MediaRecorder
-        handleMediaRecorder(mediaRecorder);
-    } catch (err) {
-        // Handle any errors that occur during the recording setup
-        releaseRecordingAudioMixer();
-        handleRecordingError('Unable to record the camera + audio: ' + err, false);
-    }
-}
-
-/**
- * Starts desktop recording with the specified options and audio mixer tracks.
- * On desktop devices, it records the screen or window along with all audio tracks.
- * @param {MediaRecorderOptions} options - MediaRecorder options.
- * @param {array} audioMixerTracks - Array of audio tracks from the audio mixer.
- */
-function startDesktopRecording(options, audioMixerTracks) {
-    // Get the desired frame rate for screen recording
-    // screenMaxFrameRate = parseInt(screenFpsSelect.value, 10);
-
-    // Define constraints for capturing the screen
-    const constraints = {
-        video: { frameRate: { max: 30 } }, // Recording max 30fps
-        audio: true, // Allow capturing system/tab audio when the user shares it
-    };
-
-    // Request access to screen capture using the specified constraints
-    navigator.mediaDevices
-        .getDisplayMedia(constraints)
-        .then((screenStream) => {
-            // Get video tracks from the screen capture stream
-            const screenTracks = screenStream.getVideoTracks();
-            console.log('Screen video tracks --->', screenTracks);
-
-            // Get system/tab audio tracks the user chose to share (if any)
-            const screenAudioTracks = screenStream.getAudioTracks();
-            console.log('Screen audio tracks --->', screenAudioTracks);
-
-            // Create an array to combine screen tracks and audio mixer tracks
-            const combinedTracks = [];
-
-            // Add screen video tracks to combinedTracks if available
-            if (Array.isArray(screenTracks)) {
-                combinedTracks.push(...screenTracks);
-            }
-
-            // Determine the audio to record: participant mix, plus system/tab audio if shared
-            let recordAudioTracks = [];
-            if (useAudio && Array.isArray(audioMixerTracks)) {
-                recordAudioTracks = [...audioMixerTracks];
-            }
-            if (screenAudioTracks.length > 0) {
-                // MediaRecorder encodes only one audio track, so mix participant + system/tab audio into one
-                screenAudioRecorder = new MixedAudioRecorder();
-                const streamsToMix = [
-                    ...recordAudioTracks.map((track) => new MediaStream([track])),
-                    ...screenAudioTracks.map((track) => new MediaStream([track])),
-                ];
-                recordAudioTracks = screenAudioRecorder.getMixedAudioStream(streamsToMix).getTracks();
-                recScreenAudioTracks = screenAudioTracks; // keep raw tracks to stop them on recording end
-            }
-            combinedTracks.push(...recordAudioTracks);
-
-            // Create a new MediaStream using the combinedTracks
-            recScreenStream = new MediaStream(combinedTracks);
-            console.log('New Screen/Window Media Stream tracks  --->', recScreenStream.getTracks());
-
-            // Create a MediaRecorder instance with the combined stream and specified options
-            mediaRecorder = new MediaRecorder(recScreenStream, options);
-            console.log('Created MediaRecorder', mediaRecorder, 'with options', options);
-
-            // Set a flag to indicate that screen recording is active
-            isRecScreenStream = true;
-
-            // Call a function to handle the MediaRecorder
-            handleMediaRecorder(mediaRecorder);
-        })
-        .catch((err) => {
-            // Handle any errors that occur during screen recording setup
-            releaseRecordingAudioMixer();
-            handleRecordingError('Unable to record the screen + audio: ' + err, false);
-        });
-}
-
-/**
- * Get a MediaStream containing audio tracks from audio elements on the page.
- * @returns {MediaStream} A MediaStream containing audio tracks.
- */
-function getAudioStreamFromAudioElements() {
-    const audioElements = getSlALL('audio');
-    const audioStream = new MediaStream();
-    audioElements.forEach((audio) => {
-        if (audio.srcObject) {
-            const audioTrack = getAudioTrack(audio.srcObject);
-            if (audioTrack) {
-                audioStream.addTrack(audioTrack);
-            }
-        }
-    });
-    return audioStream;
-}
-
-/**
  * Notify me if someone start to recording they camera/screen/window + audio
  * @param {string} fromId peer_id
  * @param {string} from peer_name
@@ -15595,7 +15103,9 @@ function getAudioStreamFromAudioElements() {
  * @param {string} action recording action
  */
 function notifyRecording(fromId, from, fromAvatar, action) {
-    const msg = '🔴 ' + action + ' conference recording';
+    // [GlobalBoost] This build cannot record. A participant on another MiroTalk client still can,
+    // and that client announces it: keep the announcement and make it a warning.
+    const msg = '🔴 ' + action + ' conference recording (their app, not this one)';
     const chatMessage = {
         from: from,
         fromAvatar: fromAvatar,
@@ -15606,7 +15116,7 @@ function notifyRecording(fromId, from, fromAvatar, action) {
     };
     handleDataChannelChat(chatMessage);
     if (!showChatOnMessage) {
-        const recAgree = action != 'Stop' ? 'Your presence implies you agree to being recorded' : '';
+        const recAgree = action != 'Stop' ? 'This room is meant to be unrecorded. The host can remove them.' : '';
         toastMessage(
             null,
             null,
@@ -15628,275 +15138,6 @@ function notifyRecording(fromId, from, fromAvatar, action) {
 function toggleVideoAudioTabs(disabled = false) {
     tabVideoBtn.disabled = disabled;
     tabAudioBtn.disabled = disabled;
-}
-
-/**
- * Handle Media Recorder
- * @param {object} mediaRecorder
- */
-function handleMediaRecorder(mediaRecorder) {
-    // Always pass a timeslice so the browser flushes encoded chunks into
-    // recordedBlobs periodically instead of buffering the entire recording
-    // in renderer memory. This makes long (>1h) recordings stable and
-    // avoids MediaRecorder auto-stops caused by memory pressure.
-    mediaRecorder.start(1000);
-    recordingSavePending = true;
-    recordingSavePromise = new Promise((resolve, reject) => {
-        resolveRecordingSave = resolve;
-        rejectRecordingSave = reject;
-    });
-    recordingSavePromise.catch((err) => {
-        console.error('Recording save failed:', err);
-        if (!isLeavingRoom) userLog('error', 'Recording save failed: ' + err);
-    });
-    mediaRecorder.addEventListener('start', handleMediaRecorderStart);
-    mediaRecorder.addEventListener('dataavailable', handleMediaRecorderData);
-    mediaRecorder.addEventListener('stop', handleMediaRecorderStop);
-}
-
-/**
- * Handle Media Recorder onstart event
- * @param {object} event of media recorder
- */
-function handleMediaRecorderStart(event) {
-    toggleVideoAudioTabs(true);
-    startRecordingTimer();
-    emitPeersAction('recStart');
-    emitPeerStatus('rec', true);
-    console.log('MediaRecorder started: ', event);
-    isStreamRecording = true;
-    const recordStreamIcon = recordStreamBtn.querySelector('i');
-    recordStreamIcon.style.setProperty('color', '#ff4500');
-    setRecordStreamBtnLabel('Stop Recording');
-    if (isMobileDevice) elemDisplay(swapCameraBtn, false);
-    recStartTs = performance.now();
-    playSound('recStart');
-    screenReaderAccessibility.announceMessage('Recording started');
-}
-
-/**
- * Handle Media Recorder ondata event
- * @param {object} event of media recorder
- */
-function handleMediaRecorderData(event) {
-    console.log('MediaRecorder data: ', event);
-    if (event.data && event.data.size > 0) recordedBlobs.push(event.data);
-}
-
-/**
- * Handle Media Recorder onstop event
- * @param {object} event of media recorder
- */
-async function handleMediaRecorderStop(event) {
-    try {
-        toggleVideoAudioTabs(false);
-        console.log('MediaRecorder stopped: ', event);
-        console.log('MediaRecorder Blobs: ', recordedBlobs);
-        stopRecordingTimer();
-        emitPeersAction('recStop');
-        emitPeerStatus('rec', false);
-        isStreamRecording = false;
-        myVideoPeerName.innerText = myPeerName + ' (me)';
-        if (isRecScreenStream) {
-            recScreenStream.getTracks().forEach((track) => {
-                if (track.kind === 'video') track.stop();
-            });
-            isRecScreenStream = false;
-        }
-        // Stop system/tab audio capture and its mixer, if used
-        if (recScreenAudioTracks.length) {
-            recScreenAudioTracks.forEach((track) => track.stop());
-            recScreenAudioTracks = [];
-        }
-        if (screenAudioRecorder) {
-            screenAudioRecorder.stopMixedAudioStream();
-            screenAudioRecorder = null;
-        }
-
-        const recordStreamIcon = recordStreamBtn.querySelector('i');
-        recordStreamIcon.style.setProperty('color', '#ffffff');
-        setRecordStreamBtnLabel('Start Recording');
-
-        if (isMobileDevice && useVideo) elemDisplay(swapCameraBtn, true, 'block');
-
-        playSound('recStop');
-        screenReaderAccessibility.announceMessage('Recording stopped');
-
-        await downloadRecordedStream();
-        resolveRecordingSave();
-    } catch (err) {
-        rejectRecordingSave(err);
-    } finally {
-        recordingSavePending = false;
-    }
-}
-
-/**
- * Stop recording
- */
-function stopStreamRecording() {
-    if (mediaRecorder.state !== 'inactive') {
-        mediaRecorder.stop();
-        releaseRecordingAudioMixer();
-    }
-    return recordingSavePromise;
-}
-
-/**
- * The recording mix is built at start: keep it in sync with participants who join/leave later
- * and with local microphone replacements.
- */
-function syncRecordingAudio() {
-    if (!audioRecorder?.audioDestination) return;
-    try {
-        audioRecorder.syncTracks(getAudioStreamFromAudioElements().getAudioTracks());
-    } catch (err) {
-        console.warn('Recording audio sync failed', err);
-    }
-}
-
-/**
- * Release the participants audio mixer used for recording
- */
-function releaseRecordingAudioMixer() {
-    if (!audioRecorder) return;
-    try {
-        audioRecorder.stopMixedAudioStream();
-    } catch (err) {
-        console.warn('Recording audio mixer release failed', err);
-    }
-    audioRecorder = null;
-}
-
-/**
- * Pause recording display buttons
- */
-function pauseRecButtons() {
-    displayElements([
-        { element: pauseRecBtn, display: false },
-        { element: resumeRecBtn, display: true, mode: 'inline-flex' },
-    ]);
-}
-/**
- * Resume recording display buttons
- */
-function resumeRecButtons() {
-    displayElements([
-        { element: resumeRecBtn, display: false },
-        { element: pauseRecBtn, display: true, mode: 'inline-flex' },
-    ]);
-}
-/**
- * Reset recording display buttons
- */
-function resetRecButtons() {
-    displayElements([
-        { element: pauseRecBtn, display: false },
-        { element: resumeRecBtn, display: false },
-    ]);
-}
-
-/**
- * Pause recording
- */
-function pauseRecording() {
-    if (mediaRecorder) {
-        isStreamRecordingPaused = true;
-        mediaRecorder.pause();
-        pauseRecButtons();
-        console.log('Pause recording');
-    }
-}
-
-/**
- * Resume recording
- */
-function resumeRecording() {
-    if (mediaRecorder) {
-        mediaRecorder.resume();
-        isStreamRecordingPaused = false;
-        resumeRecButtons();
-        console.log('Resume recording');
-    }
-}
-
-/**
- * Get WebM duration fixer function
- * @returns {Function|null}
- */
-function getWebmFixerFn() {
-    const fn = window.FixWebmDuration;
-    return typeof fn === 'function' ? fn : null;
-}
-
-/**
- * Download recorded stream
- */
-async function downloadRecordedStream() {
-    // Check if we have recorded data
-    if (!recordedBlobs || recordedBlobs.length === 0) {
-        throw new Error('Recording failed: No data was recorded');
-    }
-
-    const type = recordedBlobs[0].type.includes('mp4') ? 'mp4' : 'webm';
-    const rawBlob = new Blob(recordedBlobs, { type: 'video/' + type });
-    const recFileName = getDataTimeString() + '-REC.' + type;
-    const currentDevice = isMobileDevice ? 'MOBILE' : 'PC';
-    const blobFileSize = bytesToSize(rawBlob.size);
-
-    const recordingInfo = `
-        <br/>
-        <br/>
-            <ul>
-                <li>Time: ${recordingTime.innerText}</li>
-                <li>File: ${recFileName}</li>
-                <li>Codecs: ${recCodecs}</li>
-                <li>Size: ${blobFileSize}</li>
-            </ul>
-        <br/>
-        `;
-    lastRecordingInfo.innerHTML = renderRoomTemplate('tpl-last-recording-info', {
-        html: {
-            recordingInfo,
-        },
-    });
-    recordingTime.innerText = '';
-
-    if (!isLeavingRoom)
-        msgHTML(
-            null,
-            null,
-            'Recording',
-            `<div style="text-align: left;">
-                🔴 &nbsp; Recording Info:
-                ${recordingInfo}
-                Please wait to be processed, then will be downloaded to your ${currentDevice} device.
-            </div>`,
-            'top'
-        );
-
-    // Fix WebM duration to make it seekable
-    const fixWebmDuration = async (blob) => {
-        if (type !== 'webm') return blob;
-        try {
-            const fix = getWebmFixerFn();
-            const durationMs = recStartTs ? performance.now() - recStartTs : undefined;
-            const fixed = await fix(blob, durationMs);
-            return fixed || blob;
-        } catch (e) {
-            console.warn('WEBM duration fix failed, saving original blob:', e);
-            return blob;
-        } finally {
-            recStartTs = null;
-        }
-    };
-
-    const finalBlob = await fixWebmDuration(rawBlob);
-    if (isLeavingRoom && (isMobileDevice || isTabletDevice)) {
-        pendingRecordingDownload = { blob: finalBlob, file: recFileName };
-    } else {
-        await saveBlobToFile(finalBlob, recFileName);
-    }
 }
 
 /**
@@ -16952,7 +16193,7 @@ function handleSpeechTranscript(config) {
 
     const { peer_name, peer_avatar, text_data } = config;
 
-    // Optional detected/source language (present for Whisper transcripts).
+    // Optional detected/source language.
     const language = config.language ? filterXSS(String(config.language)) : '';
 
     const time_stamp = getFormatDate(new Date());
@@ -19050,36 +18291,13 @@ async function updateMyPeerAvatarByUrl() {
             localGrid.addEventListener('touchmove', (e) => e.stopPropagation(), { passive: true });
 
             for (let i = 1; i <= 25; i++) {
-                const url = `${window.location.origin}/images/avatars/avatar_${String(i).padStart(2, '0')}.png`;
+                const url = `${gbPublicOrigin}/images/avatars/avatar_${String(i).padStart(2, '0')}.png`;
                 localGrid.appendChild(makeAvatarImg(url));
             }
 
-            // DiceBear random avatars
-            const randomAvatarLabel = document.createElement('p');
-            randomAvatarLabel.textContent = 'Or pick a random avatar:';
-            randomAvatarLabel.style.cssText = 'color:#aaa;font-size:12px;margin:10px 0 6px;text-align:center;';
-
-            const randomAvatarGrid = document.createElement('div');
-            randomAvatarGrid.style.cssText =
-                'display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:4px;';
-            const dicebearStyles = [
-                'bottts-neutral',
-                'adventurer-neutral',
-                'thumbs',
-                'initials',
-                'identicon',
-                'shapes',
-            ];
-
-            for (let i = 0; i < 6; i++) {
-                const seed = Math.random().toString(36).substring(2, 10);
-                const style = dicebearStyles[i % dicebearStyles.length];
-                const url = `https://api.dicebear.com/9.x/${style}/svg?seed=${encodeURIComponent(seed)}`;
-                randomAvatarGrid.appendChild(makeAvatarImg(url));
-            }
-
+            // [GlobalBoost] No DiceBear avatars: every participant's app would fetch them from a third party.
             let insertAfter = input;
-            for (const el of [localLabel, localGrid, randomAvatarLabel, randomAvatarGrid]) {
+            for (const el of [localLabel, localGrid]) {
                 insertAfter.parentNode.insertBefore(el, insertAfter.nextSibling);
                 insertAfter = el;
             }
@@ -24972,75 +24190,10 @@ function leaveRoom() {
 async function exitRoom(url = null) {
     if (isLeavingRoom) return;
     isLeavingRoom = true;
-    const showRecordingProgress = recordingSavePending;
     try {
-        if (showRecordingProgress) {
-            Swal.fire({
-                allowOutsideClick: false,
-                allowEscapeKey: false,
-                background: swBg,
-                position: 'center',
-                title: 'Recording',
-                text: 'Please wait while your recording is prepared for download.',
-                showConfirmButton: false,
-                didOpen: () => Swal.showLoading(),
-            });
-        }
-        await checkRecording();
-        if (showRecordingProgress) Swal.close();
-        if (pendingRecordingDownload) {
-            if (!(await confirmRecordingDownload(pendingRecordingDownload))) return;
-            pendingRecordingDownload = null;
-        }
         url ? openURL(url) : redirectOnLeave();
-    } catch (err) {
-        handleRecordingError('Recording save failed: ' + err);
     } finally {
         isLeavingRoom = false;
-    }
-}
-
-async function confirmRecordingDownload({ blob, file }) {
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    elemDisplay(link, false);
-    link.href = url;
-    link.download = file;
-    document.body.appendChild(link);
-    let downloadStarted = false;
-    try {
-        const result = await Swal.fire({
-            allowOutsideClick: false,
-            allowEscapeKey: false,
-            background: swBg,
-            position: 'center',
-            title: 'Recording',
-            text: 'Download your recording, finish saving it, then continue leaving.',
-            confirmButtonText: 'Download recording',
-            denyButtonText: 'Continue leaving',
-            showDenyButton: true,
-            didOpen: () => {
-                Swal.getDenyButton().disabled = true;
-            },
-            preConfirm: () => {
-                try {
-                    link.click();
-                    downloadStarted = true;
-                    Swal.getDenyButton().disabled = false;
-                } catch (err) {
-                    console.error('Recording download failed:', err);
-                    Swal.showValidationMessage(translateDialogText('Recording download failed. Please try again.'));
-                }
-                return false;
-            },
-            preDeny: () => downloadStarted,
-            showClass: { popup: 'animate__animated animate__fadeInDown' },
-            hideClass: { popup: 'animate__animated animate__fadeOutUp' },
-        });
-        return result.isDenied && downloadStarted;
-    } finally {
-        document.body.removeChild(link);
-        window.URL.revokeObjectURL(url);
     }
 }
 

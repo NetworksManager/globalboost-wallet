@@ -173,23 +173,10 @@ describe('Room background (browser-only)', () => {
         assert.equal(cards[0].querySelector('img').getAttribute('loading'), 'lazy');
     });
 
-    it('ships the camera video presets, with their posters and credits, on disk', () => {
-        assert.equal(CAMERA_BG_VIDEO_PRESETS.length, 17);
-        const readme = fs.readFileSync(path.join(root, 'public/images/camera-background/README.md'), 'utf8');
-        const pattern = /^\.\.\/images\/camera-background\/[a-z0-9-]+\.(mp4|jpg)$/;
-        for (const { src, poster } of CAMERA_BG_VIDEO_PRESETS) {
-            assert.match(src, pattern);
-            assert.equal(poster, src.replace(/\.mp4$/, '.jpg'));
-            const video = path.join(root, 'public/images', src.replace('../images/', ''));
-            const image = path.join(root, 'public/images', poster.replace('../images/', ''));
-            assert.ok(fs.statSync(video).size < 6 * 1024 * 1024, `${src} stays small`);
-            assert.ok(fs.statSync(image).size < 40 * 1024, `${poster} stays small`);
-            assert.ok(readme.includes(`\`${path.basename(src)}\``), `${src} is credited`);
-            // Camera only: never offered as a room background
-            assert.equal(create().isValidPreset(src), false);
-        }
-        const files = fs.readdirSync(path.join(root, 'public/images/camera-background'));
-        assert.equal(files.filter((file) => file.endsWith('.mp4')).length, CAMERA_BG_VIDEO_PRESETS.length);
+    // [GlobalBoost] The stock animated clips are not shipped with this build (installer size).
+    it('ships no stock camera video presets and no clip files', () => {
+        assert.equal(CAMERA_BG_VIDEO_PRESETS.length, 0);
+        assert.equal(fs.existsSync(path.join(root, 'public/images/camera-background')), false);
     });
 
     it('lets browsers cache the camera background clips for 30 days', () => {

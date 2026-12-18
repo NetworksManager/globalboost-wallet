@@ -1,3 +1,8 @@
+> **GlobalBoost private rooms.** This is a modified copy of MiroTalk P2P 2.4.31 with recording,
+> capture, analytics and every third-party request removed, and the lobby on by default.
+> Read [GLOBALBOOST.md](GLOBALBOOST.md) first: parts of the upstream text below describe
+> features this copy no longer has. License: AGPL-3.0, as upstream.
+
 <div align="center">
     <a href="https://p2p.mirotalk.com" target="_blank">
         <img src="public/images/mirotalk-icon.png">

@@ -1,0 +1,441 @@
+{
+    "generated_by": "scripts/gb-vendor-libs.js",
+    "packages": [
+        {
+            "name": "webrtc-adapter",
+            "version": "9.0.6",
+            "license": "BSD-3-Clause",
+            "files": [
+                {
+                    "path": "webrtc-adapter/adapter.js",
+                    "sha256": "4c229747115c1545d5c35ab4dd1dce13de30817fc362697f44dc6abe3efa8d17",
+                    "bytes": 132500
+                }
+            ]
+        },
+        {
+            "name": "xss",
+            "version": "1.0.17",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "xss/xss.min.js",
+                    "sha256": "ee87773ce5fd1cf99e83cb904c102efa82c0131eff352156667593e347e3694c",
+                    "bytes": 31948
+                }
+            ]
+        },
+        {
+            "name": "marked",
+            "version": "15.0.12",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "marked/marked.min.js",
+                    "sha256": "3e7e7d7feb3e5d58cb6c804f68ab5c24cc7e5eb6270fd6e5cbb9124739217d0c",
+                    "bytes": 39903
+                }
+            ]
+        },
+        {
+            "name": "sweetalert2",
+            "version": "11.4.8",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "sweetalert2/sweetalert2.all.min.js",
+                    "sha256": "687b874d4ed274c52e441173257f8f4646dfcbd91dd2e1874bcb9ce0cfcd541a",
+                    "bytes": 67469
+                }
+            ]
+        },
+        {
+            "name": "fabric",
+            "version": "5.5.2-browser",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "fabric/fabric.min.js",
+                    "sha256": "87e648f362a25983a54024e98249d772a9d12e138a1c72af40af5b4a14fdd3a4",
+                    "bytes": 313837
+                }
+            ]
+        },
+        {
+            "name": "quill",
+            "version": "2.0.3",
+            "license": "BSD-3-Clause",
+            "files": [
+                {
+                    "path": "quill/quill.js",
+                    "sha256": "22afdde505c286165d1d4d4f9f02b505773458d0f770e9e24ee1897184c11c9e",
+                    "bytes": 209241
+                },
+                {
+                    "path": "quill/quill.snow.css",
+                    "sha256": "99302d78bcda5f34450fbeb84c0848a0bb70b62dca555af0f6e0ead4a8f624d2",
+                    "bytes": 24565
+                }
+            ]
+        },
+        {
+            "name": "qrious",
+            "version": "4.0.2",
+            "license": "GPL-3.0",
+            "files": [
+                {
+                    "path": "qrious/qrious.min.js",
+                    "sha256": "4090fc374f77ba9dc6551f715d9fbbbcfa63156af903c0da6dc83595e057909d",
+                    "bytes": 17541
+                }
+            ]
+        },
+        {
+            "name": "qrcodejs",
+            "version": "1.0.0",
+            "license": "see package",
+            "files": [
+                {
+                    "path": "qrcodejs/qrcode.min.js",
+                    "sha256": "c541ef06327885a8415bca8df6071e14189b4855336def4f36db54bde8484f36",
+                    "bytes": 19927
+                }
+            ]
+        },
+        {
+            "name": "emoji-mart",
+            "version": "5.6.0",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "emoji-mart/browser.js",
+                    "sha256": "46e2b164a81ca86af1a6eafd630aedf03e64bab7dde77b3b5c39a7dd26ab9270",
+                    "bytes": 98074
+                }
+            ]
+        },
+        {
+            "name": "@emoji-mart/data",
+            "version": "1.2.1",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "emoji-mart/data/native.json",
+                    "sha256": "e1e7d657dba21af5904ffecf043f313852f5495833fc7bff6b1f0c5c4906d148",
+                    "bytes": 432733
+                }
+            ]
+        },
+        {
+            "name": "pdfjs-dist",
+            "version": "3.11.174",
+            "license": "Apache-2.0",
+            "files": [
+                {
+                    "path": "pdfjs/pdf.min.js",
+                    "sha256": "5b5799e6f8c680663207ac5b42ee14eed2a406fa7af48f50c154f0c0b1566946",
+                    "bytes": 320004
+                },
+                {
+                    "path": "pdfjs/pdf.worker.min.js",
+                    "sha256": "feabdf309770ed24bba31a5467836cdc8cf639c705af27d52b585b041bb8527b",
+                    "bytes": 1087212
+                }
+            ]
+        },
+        {
+            "name": "crypto-js",
+            "version": "4.2.0",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "crypto-js/crypto-js.js",
+                    "sha256": "ee02257ffbaf0a9b481c7039b0f3bb20c360c9674fe4be8b38ae709b2ea59bbe",
+                    "bytes": 219092
+                }
+            ]
+        },
+        {
+            "name": "@popperjs/core",
+            "version": "2.11.8",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "popper/popper.min.js",
+                    "sha256": "4a00b192341976bb76a6eaa7eb6614bbd8649e9081181100cbdba143d3cf65a2",
+                    "bytes": 20083
+                }
+            ]
+        },
+        {
+            "name": "tippy.js",
+            "version": "6.3.7",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "tippy/tippy-bundle.umd.min.js",
+                    "sha256": "a15581a5e19328c1bf881586910174d899c620c14f62e16a4e3516789637a59d",
+                    "bytes": 25668
+                }
+            ]
+        },
+        {
+            "name": "flatpickr",
+            "version": "4.6.13",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "flatpickr/flatpickr.min.js",
+                    "sha256": "1eeab1cb779471a0b0aaa93dd91c2eb1aa537d696f01ab05ea9dabc55e8525a1",
+                    "bytes": 50679
+                },
+                {
+                    "path": "flatpickr/flatpickr.min.css",
+                    "sha256": "1b34a42552c96f10e4dfaaa4a367276b03868aacff63c1ac42ffe331352bc754",
+                    "bytes": 16166
+                },
+                {
+                    "path": "flatpickr/themes/airbnb.css",
+                    "sha256": "2e667bc2789c175181a4a37186139446bb535d797bbe08e536d17255c8d9b079",
+                    "bytes": 21436
+                }
+            ]
+        },
+        {
+            "name": "@simonwep/pickr",
+            "version": "1.10.3",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "pickr/pickr.min.js",
+                    "sha256": "b893ae2145b26ba3f0de101f32f09b011495462173d677e9033665b992bce2ab",
+                    "bytes": 23260
+                },
+                {
+                    "path": "pickr/themes/classic.min.css",
+                    "sha256": "2df82549b5b2c27006e462916c38c4cd5920d429e149edaeaa4251c10b4074db",
+                    "bytes": 8753
+                },
+                {
+                    "path": "pickr/themes/monolith.min.css",
+                    "sha256": "124d919c88cb19b80573cfb18d765da4b539b632cf479f500b812119305fa286",
+                    "bytes": 8939
+                },
+                {
+                    "path": "pickr/themes/nano.min.css",
+                    "sha256": "92537c7594df56943eee68c747b479f435a63b37d10c192d77ec35e36fc2465e",
+                    "bytes": 9015
+                }
+            ]
+        },
+        {
+            "name": "ua-parser-js",
+            "version": "1.0.42",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "ua-parser-js/ua-parser.min.js",
+                    "sha256": "e5d8b165dbb007b1da3999227143d03f6d4bf6b6fae284f8bbec79353890517c",
+                    "bytes": 25377
+                }
+            ]
+        },
+        {
+            "name": "axios",
+            "version": "1.22.0",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "axios/axios.min.js",
+                    "sha256": "e9b9be9bedd25106746d0014ef5cfcfc0b1a20b0928c8b93c5350ba8f775c8d3",
+                    "bytes": 77967
+                }
+            ]
+        },
+        {
+            "name": "@highlightjs/cdn-assets",
+            "version": "11.12.0",
+            "license": "BSD-3-Clause",
+            "files": [
+                {
+                    "path": "highlight.js/highlight.min.js",
+                    "sha256": "8ab71eb09c51f501e5e25157d9cff100e46cc29bcbfc744d0b746d451fca7f53",
+                    "bytes": 129254
+                },
+                {
+                    "path": "highlight.js/styles/atom-one-dark.min.css",
+                    "sha256": "4237ffca7ce6aadb438c457e0a675b125c534bbdda5b87f41f3a1495603bcc9b",
+                    "bytes": 856
+                }
+            ]
+        },
+        {
+            "name": "@fortawesome/fontawesome-free",
+            "version": "6.7.2",
+            "license": "(CC-BY-4.0 AND OFL-1.1 AND MIT)",
+            "files": [
+                {
+                    "path": "fontawesome/css/all.min.css",
+                    "sha256": "74005d7c17d4a02f2f25404ec0655d9bc2fdaa53166874c87d7b7eec69d9088a",
+                    "bytes": 73890
+                },
+                {
+                    "path": "fontawesome/webfonts/fa-brands-400.woff2",
+                    "sha256": "d7236a19bf23cbb2027280e8f51dc99d6c45976a2ed60de73382b034b18a2b68",
+                    "bytes": 118684
+                },
+                {
+                    "path": "fontawesome/webfonts/fa-regular-400.woff2",
+                    "sha256": "e3456d1283b9d75337a773dfd147bf908fd02c01b4bf48576d8603a69b13cbe5",
+                    "bytes": 25472
+                },
+                {
+                    "path": "fontawesome/webfonts/fa-solid-900.woff2",
+                    "sha256": "aa75998623a391e61c6901794ace832e3ecdd288b56d608f21bea0411acc0b8e",
+                    "bytes": 158220
+                },
+                {
+                    "path": "fontawesome/webfonts/fa-v4compatibility.woff2",
+                    "sha256": "0ce9033c69dc714f5f45ef9bf17d55e4c46bcdfad6799a4e92b38e7781bf86bd",
+                    "bytes": 4796
+                }
+            ]
+        },
+        {
+            "name": "animate.css",
+            "version": "4.1.1",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "animate.css/animate.min.css",
+                    "sha256": "5fbaeb9f8e25d7e0143bae61d4b1802c16ce7390b96ceb2d498b0d96ff4c853f",
+                    "bytes": 71750
+                }
+            ]
+        },
+        {
+            "name": "scrollreveal",
+            "version": "4.0.9",
+            "license": "GPL-3.0",
+            "files": [
+                {
+                    "path": "scrollreveal/scrollreveal.min.js",
+                    "sha256": "60775a98b5cb201122711b1cbb88207b781dcc94961afbd682060c8826300a0d",
+                    "bytes": 16613
+                }
+            ]
+        },
+        {
+            "name": "animejs",
+            "version": "3.2.2",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "animejs/anime.min.js",
+                    "sha256": "b5ce1be3c3f530f192e0f2571d1942846096d66119cbada34bfdc912c4873f35",
+                    "bytes": 17384
+                }
+            ]
+        },
+        {
+            "name": "@fontsource/montserrat",
+            "version": "5.3.1",
+            "license": "OFL-1.1",
+            "files": [
+                {
+                    "path": "fonts/montserrat-latin-400-normal.woff2",
+                    "sha256": "e66bcd2761ab6924b25ce70dafe10e57a39193c4fea1516730bd9cb5240af6c8",
+                    "bytes": 18780
+                },
+                {
+                    "path": "fonts/montserrat-latin-500-normal.woff2",
+                    "sha256": "2b53300fb9471520df2f4905847fb7a209879b2029ae893c05c6ee346b1320cd",
+                    "bytes": 18748
+                },
+                {
+                    "path": "fonts/montserrat-latin-600-normal.woff2",
+                    "sha256": "d857325c360f7128b347ca924c1974967aaa886ba47dad22e4042d6c38b26a83",
+                    "bytes": 18688
+                },
+                {
+                    "path": "fonts/montserrat-latin-700-normal.woff2",
+                    "sha256": "f9d9e65b15372cebcafc3acd1e664a564c5c4b23278de4d5760de9a13c530371",
+                    "bytes": 18824
+                }
+            ]
+        },
+        {
+            "name": "@fontsource/fira-sans",
+            "version": "5.3.1",
+            "license": "OFL-1.1",
+            "files": [
+                {
+                    "path": "fonts/fira-sans-latin-600-normal.woff2",
+                    "sha256": "55e09735e30d8492afac5d59ac433c6b367bb7dd00c46e157cfe95c9fb29e833",
+                    "bytes": 24844
+                }
+            ]
+        },
+        {
+            "name": "@fontsource/lato",
+            "version": "5.3.1",
+            "license": "OFL-1.1",
+            "files": [
+                {
+                    "path": "fonts/lato-latin-400-normal.woff2",
+                    "sha256": "918b7dc3e2e2d015c16ce08b57bcb64d2253bafc1707658f361e72865498e537",
+                    "bytes": 23580
+                },
+                {
+                    "path": "fonts/lato-latin-700-normal.woff2",
+                    "sha256": "c447dd7677b419db7b21dbdfc6277c7816a913ffda76fd2e52702df538de0e49",
+                    "bytes": 23040
+                }
+            ]
+        },
+        {
+            "name": "@fontsource/ibm-plex-sans",
+            "version": "5.3.1",
+            "license": "OFL-1.1",
+            "files": [
+                {
+                    "path": "fonts/ibm-plex-sans-latin-400-normal.woff2",
+                    "sha256": "3b646991d30055a93a4ecc499713d4347953a74a947ecab435ab72070cbdab0e",
+                    "bytes": 22588
+                },
+                {
+                    "path": "fonts/ibm-plex-sans-latin-600-normal.woff2",
+                    "sha256": "8960851d691c054ed38e259bdcf1a6190d157b4203ed5bb32c632a863fb8ec2f",
+                    "bytes": 24252
+                }
+            ]
+        },
+        {
+            "name": "(generated)",
+            "version": "-",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "fonts/montserrat.css",
+                    "sha256": "4ca7f19b6f1b76211a6abfe109dbaf04481291875a64d970825810023e14cf59",
+                    "bytes": 821
+                },
+                {
+                    "path": "fonts/fira-sans.css",
+                    "sha256": "6254c6ef14567ad273f643152f8c6aefc68fdd855e2b60d86a5f618672a64626",
+                    "bytes": 261
+                },
+                {
+                    "path": "fonts/lato.css",
+                    "sha256": "0217c148187ebc62ef04e8875f807f11f887a580478fd11d8b5986f7cd26cd9b",
+                    "bytes": 425
+                },
+                {
+                    "path": "fonts/ibm-plex-sans.css",
+                    "sha256": "0f1504b35e468ff470f52ed9315fd9acb10d00579aaaa15cc8c3e52f9ca67069",
+                    "bytes": 461
+                }
+            ]
+        }
+    ]
+}

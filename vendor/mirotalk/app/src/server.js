@@ -536,21 +536,6 @@ if (configGifSearch.enabled && !configGifSearch.apiKey) {
     log.warning('GIF search (KLIPY) seems enabled, but you missing the apiKey!');
 }
 
-// Whisper Speech-to-Text (OpenAI-compatible, server-side transcription).
-// Whisper is an asynchronous SIDE-CHANNEL: it transcribes short audio segments
-// sent by the browser and returns text. It is intentionally NOT part of the
-// WebRTC media path, so it can never block, delay or modify peer audio/video.
-const configWhisper = config.whisper || {};
-const whisperLib = require('./lib/whisper');
-if (configWhisper.enabled) {
-    log.info('Whisper transcription enabled', {
-        basePath: configWhisper.basePath,
-        model: configWhisper.model,
-        language: configWhisper.language || 'auto',
-        segmentSeconds: configWhisper.segmentSeconds,
-    });
-}
-
 // IP Whitelist
 const ipWhitelist = config.ipWhitelist;
 
@@ -925,10 +910,20 @@ app.get('/customizeRoom', OIDCAuth, (req, res) => {
     htmlInjector.injectHtml(views.customizeRoom, res);
 });
 
-// Get stats endpoint
-app.get('/stats', (req, res) => {
-    //log.debug('Send stats', statsData);
-    res.send(statsData);
+// [GlobalBoost] What this server is. The GlobalBoost Wallet reads this before it opens a room
+// inside the app, and refuses servers that are not this no-recording build (a stock MiroTalk
+// server answers 404 here). No secrets and nothing about rooms or peers.
+app.get('/gb/info', (req, res) => {
+    res.status(200).json({
+        fork: 'globalboost-private-rooms',
+        fork_version: 1,
+        upstream: 'mirotalk-p2p',
+        upstream_version: packageJson.version,
+        recording: false,
+        capture: false,
+        analytics: false,
+        lobby_default: config.lobby?.enabled === true,
+    });
 });
 
 // MiroTalk P2P documentation
@@ -2194,12 +2189,6 @@ io.sockets.on('connect', async (socket) => {
             // Breakout rooms run within the main room time limit
             time_limit:
                 RoomTimeLimit.get(channel) || (breakoutSession ? RoomTimeLimit.get(breakoutSession.mainRoom) : null),
-            // Whisper is exposed as a capability flag + segment length only.
-            // The API key/basePath are server-side secrets and are never sent.
-            whisper: {
-                enabled: configWhisper.enabled,
-                segmentSeconds: configWhisper.segmentSeconds,
-            },
             // KLIPY requires searches to originate from the browser, so only joined peers get the app key.
             gifSearch: gifSearchClientConfig,
             // Chat translation: capability flag, limits and the language list only (no credentials).
@@ -3178,103 +3167,6 @@ io.sockets.on('connect', async (socket) => {
         config.peer_name = peers[room_id][socket.id].peer_name;
 
         await sendToRoom(room_id, socket.id, 'caption', config);
-    });
-
-    /**
-     * Whisper speech-to-text (OpenAI API or any OpenAI-compatible self-hosted server).
-     *
-     * This is an ASYNC SIDE-CHANNEL and is completely independent from the WebRTC
-     * media path: the browser records a short segment from a SECONDARY copy of the
-     * local microphone, sends it here for transcription, and distributes the
-     * resulting text to peers over the WebRTC DataChannel. Peer audio/video is never
-     * routed through Whisper, so call latency does not depend on Whisper latency.
-     *
-     * The Whisper API key lives only in server config and is NEVER sent to the browser.
-     * https://platform.openai.com/docs/api-reference/audio/createTranscription
-     */
-    socket.on('getWhisperTranscription', async (payload, cb) => {
-        if (typeof cb !== 'function') return;
-
-        // Destructuring defaults don't apply to null, guard to avoid crashing the process
-        const { room_id, audio, mimeType, language } = payload && typeof payload === 'object' ? payload : {};
-
-        // Security: only a joined peer of the room may use the transcription proxy.
-        if (!isPeerInRoom(room_id, socket.id)) {
-            return cb({ error: 'Room not found' });
-        }
-
-        if (!configWhisper.enabled) {
-            return cb({ error: 'Whisper transcription is disabled. Please try again later!' });
-        }
-
-        try {
-            // 1. Validate + decode the base64 audio payload and enforce the
-            //    configured max size (defense against oversized uploads).
-            const buffer = whisperLib.decodeAudioPayload(audio, configWhisper.maxAudioBytes);
-
-            // 2. Restrict to a small allow-list of audio MIME types and map to a file extension.
-            const type = typeof mimeType === 'string' && mimeType.startsWith('audio/') ? mimeType : 'audio/webm';
-            const ext = whisperLib.resolveAudioExtension(type);
-
-            // 3. Build the multipart/form-data request expected by the OpenAI-compatible /audio/transcriptions endpoint
-            const FormData = require('form-data');
-            const form = new FormData();
-            form.append('file', buffer, { filename: `segment.${ext}`, contentType: type });
-            form.append('model', configWhisper.model || 'whisper-1');
-            form.append('response_format', 'verbose_json');
-
-            // Per-request language hint wins over the server default; empty = auto-detect.
-            const lang = typeof language === 'string' && language ? language : configWhisper.language;
-            if (lang) form.append('language', lang);
-
-            const headers = { ...form.getHeaders() };
-            // Only attach auth when configured (self-hosted servers may not require it).
-            if (configWhisper.apiKey) headers['Authorization'] = `Bearer ${configWhisper.apiKey}`;
-
-            // basePath comes from trusted server config only; we just append the fixed path.
-            const base = (configWhisper.basePath || 'https://api.openai.com/v1/').replace(/\/?$/, '/');
-            const url = `${base}audio/transcriptions`;
-
-            const response = await axios.post(url, form, {
-                headers,
-                timeout: 30000,
-                maxBodyLength: Infinity,
-                maxContentLength: Infinity,
-            });
-
-            // Support both the OpenAI shape ({ text }) and plain-string/verbose responses.
-            const raw = response.data && typeof response.data === 'object' ? response.data.text : response.data;
-            const detectedLanguage =
-                (response.data && typeof response.data === 'object' && response.data.language) || lang || '';
-
-            // 4. Filter Whisper hallucinations + low-confidence/no-speech output on
-            //    silent/near-silent audio.
-            const segments = Array.isArray(response.data?.segments) ? response.data.segments : [];
-            const text = whisperLib.filterTranscript(typeof raw === 'string' ? raw : '', segments);
-
-            // Do NOT log raw audio, API keys, or full transcripts. Metadata only.
-            log.debug('Whisper transcription', {
-                room_id,
-                language: detectedLanguage || 'auto',
-                bytes: buffer.length,
-                chars: text.length,
-            });
-
-            cb({ text, language: detectedLanguage });
-        } catch (error) {
-            // Never leak API credentials or upstream URLs to the client.
-            const safeMessage = error?.response?.status
-                ? `Whisper request failed (HTTP ${error.response.status})`
-                : error?.code === 'ECONNABORTED'
-                  ? 'Whisper request timed out'
-                  : error?.message || 'Whisper transcription failed';
-            log.error('Whisper transcription error', {
-                room_id,
-                status: error?.response?.status,
-                message: error?.message,
-            });
-            cb({ error: safeMessage });
-        }
     });
 
     /**

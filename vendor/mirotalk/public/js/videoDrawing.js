@@ -159,8 +159,6 @@ class VideoDrawingOverlay {
             'Delete selected annotation',
             'Clear my screen annotations',
             'Clear screen annotations',
-            'Download annotated screen (PNG)',
-            'Download annotated screen (PDF)',
             'Hide annotation toolbar',
         ];
         annotationTooltipLabels.forEach(translateTooltip);
@@ -360,21 +358,7 @@ class VideoDrawingOverlay {
             this.permissionsButton = permissionsButton;
         }
 
-        const exportTools = this.createToolbarGroup('Annotation downloads', setTranslatedAttribute);
-        this.downloadButtons = [];
-        for (const [format, icon, label] of [
-            ['png', 'fas fa-download', 'Download annotated screen (PNG)'],
-            ['pdf', 'fas fa-file-pdf', 'Download annotated screen (PDF)'],
-        ]) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = icon;
-            setAccessibleLabel(button, label);
-            button.addEventListener('click', () => this.downloadSnapshot(format));
-            exportTools.appendChild(button);
-            this.downloadButtons.push(button);
-        }
-        moreTools.appendChild(exportTools);
+        // [GlobalBoost] No "download annotated screen": it saved a frame of the shared screen.
         const exitButton = document.createElement('button');
         exitButton.type = 'button';
         exitButton.className = 'video-drawing-exit fas fa-power-off';
@@ -417,7 +401,6 @@ class VideoDrawingOverlay {
                 ...(this.permissionsButton
                     ? [[this.permissionsButton, this.permissionsButton['__i18nAttr_aria-label']]]
                     : []),
-                ...this.downloadButtons.map((button) => [button, button['__i18nAttr_aria-label']]),
                 [exitButton, 'Disable screen drawing'],
                 [closeButton, 'Hide annotation toolbar'],
             ]) {
@@ -2150,100 +2133,6 @@ class VideoDrawingOverlay {
     clearDrawerNameTimer(annotationId) {
         clearTimeout(this.drawerNameTimers.get(annotationId));
         this.drawerNameTimers.delete(annotationId);
-    }
-
-    async captureSnapshot() {
-        const width = this.canvas.clientWidth;
-        const height = this.canvas.clientHeight;
-        if (this.video.readyState < 2 || !this.video.videoWidth || !this.video.videoHeight || !width || !height) {
-            throw new Error('No screen video frame is available');
-        }
-        const snapshot = document.createElement('canvas');
-        snapshot.width = this.video.videoWidth;
-        snapshot.height = this.video.videoHeight;
-        const context = snapshot.getContext('2d');
-        context.drawImage(this.video, 0, 0, snapshot.width, snapshot.height);
-        if (this.annotationsHidden) return snapshot;
-        try {
-            this.render(false);
-            context.drawImage(this.canvas, 0, 0, snapshot.width, snapshot.height);
-        } finally {
-            this.render();
-        }
-        if (!this.textAnnotations.size) return snapshot;
-        if (typeof window.html2canvas !== 'function') throw new Error('Screen capture library is unavailable');
-
-        const frame = document.createElement('div');
-        Object.assign(frame.style, {
-            position: 'absolute',
-            left: '-100000px',
-            top: '0',
-            width: `${width}px`,
-            height: `${height}px`,
-            overflow: 'hidden',
-            pointerEvents: 'none',
-            fontFamily: getComputedStyle(this.screenWrap).fontFamily,
-        });
-        frame.setAttribute('aria-hidden', 'true');
-        Object.assign(snapshot.style, { width: `${width}px`, height: `${height}px`, display: 'block' });
-        frame.appendChild(snapshot);
-        for (const { element } of this.textAnnotations.values()) {
-            const clone = element.cloneNode(true);
-            clone.classList.remove('video-drawing-text-selected', 'video-drawing-text-select-mode');
-            clone.querySelectorAll('button, .video-drawing-text-author').forEach((control) => control.remove());
-            Object.assign(clone.style, {
-                left: `${element.offsetLeft - this.canvas.offsetLeft}px`,
-                top: `${element.offsetTop - this.canvas.offsetTop}px`,
-                width: `${element.offsetWidth}px`,
-                height: `${element.offsetHeight}px`,
-                borderColor: 'transparent',
-                boxShadow: 'none',
-            });
-            frame.appendChild(clone);
-        }
-        document.body.appendChild(frame);
-        try {
-            return await window.html2canvas(frame, {
-                backgroundColor: null,
-                scale: snapshot.width / width,
-                width,
-                height,
-                logging: false,
-            });
-        } finally {
-            frame.remove();
-        }
-    }
-
-    async downloadSnapshot(format) {
-        if (this.isCapturing) return;
-        this.isCapturing = true;
-        this.downloadButtons.forEach((button) => (button.disabled = true));
-        try {
-            const snapshot = await this.captureSnapshot();
-            const fileName = `screen-annotations-${new Date().toISOString().replace(/[:.]/g, '-')}`;
-            if (format === 'pdf') {
-                if (!window.jspdf?.jsPDF) throw new Error('PDF library is unavailable');
-                const pdf = new window.jspdf.jsPDF({
-                    orientation: snapshot.width >= snapshot.height ? 'landscape' : 'portrait',
-                    unit: 'px',
-                    format: [snapshot.width, snapshot.height],
-                    hotfixes: ['px_scaling'],
-                });
-                pdf.addImage(snapshot, 'PNG', 0, 0, snapshot.width, snapshot.height);
-                pdf.save(`${fileName}.pdf`);
-            } else {
-                const blob = await new Promise((resolve) => snapshot.toBlob(resolve, 'image/png'));
-                if (!blob) throw new Error('Screen image could not be encoded');
-                saveBlobToFile(blob, `${fileName}.png`);
-            }
-        } catch (error) {
-            console.error('Screen annotation capture failed', error);
-            if (typeof userLog === 'function') userLog('error', 'Unable to download screen annotations');
-        } finally {
-            this.isCapturing = false;
-            this.downloadButtons.forEach((button) => (button.disabled = false));
-        }
     }
 
     render(showDetails = true) {

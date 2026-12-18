@@ -1,0 +1,8 @@
+/* [GlobalBoost] Local copy of the font (Latin subset). See MANIFEST.json. */
+@font-face {
+    font-family: 'Fira Sans';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('./fira-sans-latin-600-normal.woff2') format('woff2');
+}

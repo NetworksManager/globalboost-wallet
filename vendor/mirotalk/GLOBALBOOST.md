@@ -1,0 +1,122 @@
+# GlobalBoost private rooms: what this copy of MiroTalk P2P changes
+
+This directory is a modified copy of [MiroTalk P2P](https://github.com/miroslavpejic85/mirotalk)
+2.4.31 (upstream commit `03c8c4683ad91e11ad74c34afc9ced29dca2200c`, 18 December 2026),
+by Miroslav Pejic, licensed under the **GNU Affero General Public License v3.0** (see
+[LICENSE](LICENSE)). The modifications were made by the GlobalBoost developers in
+December 2026 and are under the same license.
+
+It is two things:
+
+- the **room server** (signaling, lobby, passwords, polls, breakout rooms) that you run
+  yourself, for example at boostr.live, and
+- the **room client** that the GlobalBoost Wallet ships inside the app and that the same
+  server gives to people who join from a web browser.
+
+Lines changed inside upstream files are marked `[GlobalBoost]`. The first commit of this
+directory is the unmodified upstream import, so `git diff` against it shows every change.
+
+## AGPL obligations in short
+
+- Keep `LICENSE` and the copyright notices.
+- If you run this server for other people, or ship this client to them (the wallet does),
+  offer them the corresponding source code of the version you run. Publishing this
+  repository, with your changes, and linking to it from the app and the server meets that.
+- Upstream also sells a commercial license for people who cannot use the AGPL:
+  <https://docs.mirotalk.com/sites/p2p/>.
+
+This is a summary, not legal advice.
+
+## 1. No recording, no capture
+
+Removed from the client (`public/`):
+
+| What                                                                                                                                                        | Where it was                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Recording of camera, screen and all participants' audio (`MediaRecorder`), pause, resume, save, the WebM repair helper and the audio mixer used only for it | `client.js`, `helpers.js`, `fixWebmDuration.js`                             |
+| Record button, the Recording settings tab, the `R` shortcut, the "start/pause/resume/stop the recording" voice commands in every language                   | `client.html`, `client.js`, `voiceCommands.js`, `client.css`                |
+| Snapshot of a participant's video tile, snapshot of the screen (`T` shortcut), "download annotated screen" as PNG or PDF                                    | `client.js`, `videoDrawing.js`, and the `html2canvas` and `jsPDF` libraries |
+| Whisper transcription: the browser recorded microphone segments and uploaded them to the server                                                             | `whisperTranscription.js`, `client.js`, `client.html`                       |
+| The translated strings of all of the above                                                                                                                  | `public/lang/*.json`                                                        |
+
+Removed from the server (`app/`): the `getWhisperTranscription` socket event,
+`app/src/lib/whisper.js`, the `whisper` section of the configuration and its environment
+variables, `docker-compose-whisper.yml`. Upstream P2P has no other server-side recording.
+
+Kept on purpose:
+
+- `enforceNoCapture()` in `client.js` forces the record and snapshot button settings off
+  after the server's button settings arrive, so no server can ask this client to show them.
+- A participant who joins with a different MiroTalk client can still record there, and that
+  client announces it to the room. This client still shows that announcement, as a warning.
+- `captureStream()` is still used to _send_ a shared media file or a placeholder image to
+  the room. Nothing writes a stream to disk.
+- Browser speech recognition (Web Speech API) for live captions is kept. Where the
+  browser or web view provides it, the browser vendor may process the audio in its cloud;
+  it is off until the participant starts it.
+
+What no video app can do: stop a participant from capturing their own screen with other
+software, or from pointing a camera at it.
+
+## 2. Private by default
+
+- The lobby is on for every new room (`LOBBY_ENABLED`, default now `true`). The first
+  participant is the presenter and admits the others; presenters can turn it off per room.
+- `GET /gb/info` says what this server is (`fork`, `recording: false`, `analytics: false`,
+  `lobby_default`). The GlobalBoost Wallet checks it before opening a room inside the app.
+- `LOBBY_ENABLED=false` is set for the upstream test suite in `.mocharc.js`, because those
+  tests assume rooms without a lobby.
+
+## 3. No third parties
+
+Opening a room contacts the room server and nobody else:
+
+- Every browser library, icon font and web font is served from `public/vendor/`
+  (`scripts/gb-vendor-libs.js` pins the versions and copies them from npm;
+  `public/vendor/MANIFEST.json` lists name, version, license and SHA-256 of each file).
+  Upstream loaded them from jsDelivr, cdnjs, unpkg, webrtc.github.io and Google Fonts.
+- Removed: the analytics loader (`stats.js`, `/stats`, enabled by default upstream), the
+  Google Translate widget (`translate.js`), GitHub button scripts, Gravatar lookups and
+  the DiceBear avatar picker. The interface is translated only by the files in
+  `public/lang/`.
+- The emoji pickers get their emoji table from `public/vendor/emoji-mart/data/`.
+- Virtual backgrounds, auto framing and hand-gesture reactions are **off**: they download
+  MediaPipe from jsDelivr and model files from Google the first time they are used. To
+  bring them back, serve those files yourself and flip the switch in
+  `public/js/gbPrivate.js`, which explains the steps.
+- The 17 stock animated camera backgrounds (40 MB of video) are not shipped. Your own
+  image or video file still works as a camera background.
+
+Still third-party if you turn them on in the server configuration: ChatGPT, chat
+translation, GIF search (KLIPY), Sentry, ngrok, IP lookup, e-mail alerts, Mattermost,
+OIDC. All are off by default. A YouTube link shared in a room is loaded from YouTube by
+the participants who watch it; the GlobalBoost Wallet's room window blocks that.
+
+## 4. Inside the GlobalBoost Wallet
+
+`public/js/gbBridge.js` (added in a later commit) connects the room page to the wallet
+when the page runs inside the app: it points signaling at the room server, applies the
+connection policy the wallet chose (direct, or relay-only when Tor is on), proves the
+participant's wallet identity to the host, and hands tips, invitations and pinned
+messages to the wallet for review. In a normal browser the file does nothing.
+
+## Tests
+
+```
+npm install
+npm test          # upstream suite plus the files below
+```
+
+- `tests/test-gbNoRecording.js`: source audit for recording and capture, the client
+  guard, the configuration, and a running server (no analytics or upload endpoint, lobby
+  on by default).
+- `tests/test-gbNoThirdParty.js`: no remote script, style sheet, font or image in any
+  page; `public/vendor` matches its manifest; avatars, emoji and translations stay local.
+- Removed with the features they tested: `test-recordingAudioMix.js`,
+  `test-recordingExit.js`, `test-whisper.js`.
+
+## Known gaps
+
+- The landing page (`/`) still carries upstream's marketing text and sponsor logos. Point
+  `/` at `/newcall`, or replace `public/views/landing.html`, before going public.
+- Upstream `README.md` and `docs/` describe features this copy removed.

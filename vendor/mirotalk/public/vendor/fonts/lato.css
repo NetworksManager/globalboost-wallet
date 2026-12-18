@@ -1,0 +1,16 @@
+/* [GlobalBoost] Local copy of the font (Latin subset). See MANIFEST.json. */
+@font-face {
+    font-family: 'Lato';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('./lato-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+    font-family: 'Lato';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('./lato-latin-700-normal.woff2') format('woff2');
+}

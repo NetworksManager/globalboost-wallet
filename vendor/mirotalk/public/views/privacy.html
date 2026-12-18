@@ -26,8 +26,6 @@
         <link rel="stylesheet" href="../css/newcall.css" />
 
         <!-- JavaScripts -->
-
-        <script async src="../js/stats.js"></script>
     </head>
     <body class="has-animations sticky-header">
         <a class="skip-link" href="#main">Skip to main content</a>
@@ -125,22 +123,15 @@
                                             </p>
                                             <p>
                                                 <strong>Recordings</strong><br />
-                                                Meeting recordings (if enabled by the user) are temporarily stored in
-                                                the user's browser as a
-                                                <a
-                                                    href="https://developer.mozilla.org/en-US/docs/Web/API/Blob"
-                                                    target="_blank"
-                                                    >Blob</a
-                                                >
-                                                and downloaded locally to the user's device.
-                                                <strong>MiroTalk</strong> does not have access to or store these
-                                                recordings.
+                                                This build cannot record. Recording, frame snapshots and server-side
+                                                transcription are removed from the app and from the server. A
+                                                participant can still capture their own screen with other software; no
+                                                video app can prevent that.
                                             </p>
                                             <p>
                                                 <strong>Analytics</strong><br />
-                                                We use Umami to collect aggregated, non-personal usage statistics to
-                                                improve the service. This data is not used to identify users and is not
-                                                sold or shared with third parties.
+                                                None. This build loads no analytics script and has no statistics
+                                                endpoint.
                                             </p>
                                         </div>
                                         <div class="reveal-from-bottom" data-reveal-delay="450">
@@ -311,6 +302,5 @@
         <script defer src="../js/brand.js"></script>
         <script defer src="../js/landing.js"></script>
         <script defer src="../js/landingEffects.js"></script>
-        <script async defer src="https://buttons.github.io/buttons.js"></script>
     </body>
 </html>
