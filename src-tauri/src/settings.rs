@@ -171,7 +171,8 @@ impl Default for MinerSettings {
     }
 }
 
-/// Boostr video rooms (https://boostr.live). Rooms open in the system browser.
+/// Video rooms. Private rooms open inside the wallet with the bundled room client
+/// (`crate::rooms`); any room can also be opened in the system browser.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BoostrSettings {
@@ -179,11 +180,32 @@ pub struct BoostrSettings {
     pub enabled: bool,
     /// Explain what is shared and ask before each room opens.
     pub confirm_before_open: bool,
+    /// Open rooms inside the wallet when this system and the room server allow it.
+    pub in_app: bool,
+    /// The room server (signaling): `https://host`. Anyone can run one, see docs/VIDEO_ROOMS.md.
+    pub server_url: String,
+    /// What audio and video do while Tor is on: relays only (default) or direct.
+    pub tor_media: bsty_rooms::TorMedia,
+    /// Name shown to the other participants. Empty: "Guest".
+    pub display_name: String,
+    /// Join with the camera on.
+    pub camera_on: bool,
+    /// Join with the microphone on.
+    pub microphone_on: bool,
 }
 
 impl Default for BoostrSettings {
     fn default() -> Self {
-        BoostrSettings { enabled: true, confirm_before_open: true }
+        BoostrSettings {
+            enabled: true,
+            confirm_before_open: true,
+            in_app: true,
+            server_url: bsty_rooms::server::DEFAULT_SERVER.into(),
+            tor_media: bsty_rooms::TorMedia::Relay,
+            display_name: String::new(),
+            camera_on: true,
+            microphone_on: true,
+        }
     }
 }
 
@@ -248,6 +270,16 @@ impl Settings {
         if self.node.prune_mib > 0 {
             self.node.prune_mib = self.node.prune_mib.max(bsty_node::MIN_PRUNE_MIB);
         }
+        // The room server is kept as its origin; anything that is not an acceptable server
+        // address goes back to the default instead of being used half-understood.
+        self.boostr.server_url = match bsty_rooms::RoomServer::parse(&self.boostr.server_url) {
+            Ok(server) => server.origin(),
+            Err(_) => bsty_rooms::server::DEFAULT_SERVER.into(),
+        };
+        self.boostr.display_name = match self.boostr.display_name.trim() {
+            "" => String::new(),
+            name => bsty_rooms::launch::clean_display_name(name),
+        };
         self
     }
 
@@ -296,6 +328,37 @@ mod tests {
         assert_eq!(s.clamp().appearance.unit, "boosts");
         let s: Settings = serde_json::from_str(r#"{"appearance":{"unit":"boosts"}}"#).unwrap();
         assert_eq!(s.clamp().appearance.unit, "boosts");
+    }
+
+    #[test]
+    fn video_rooms_default_to_private_choices_and_a_valid_server() {
+        let s = Settings::default();
+        assert!(s.boostr.in_app);
+        assert_eq!(s.boostr.server_url, "https://boostr.live");
+        assert_eq!(
+            s.boostr.tor_media,
+            bsty_rooms::TorMedia::Relay,
+            "with Tor on, relays only unless the user chooses otherwise"
+        );
+        // Settings saved before in-app rooms existed keep working.
+        let old: Settings = serde_json::from_str(r#"{"boostr":{"enabled":true,"confirm_before_open":false}}"#).unwrap();
+        let old = old.clamp();
+        assert!(old.boostr.in_app && !old.boostr.confirm_before_open);
+        assert_eq!(old.boostr.server_url, "https://boostr.live");
+        // A server address is normalized; a bad one never survives.
+        let s: Settings = serde_json::from_str(
+            r#"{"boostr":{"server_url":" Rooms.Example.org/ ","display_name":"  Bruce\u0007  P.  "}}"#,
+        )
+        .unwrap();
+        let s = s.clamp();
+        assert_eq!(s.boostr.server_url, "https://rooms.example.org");
+        assert_eq!(s.boostr.display_name, "Bruce P.");
+        for bad in
+            ["http://rooms.example.org", "https://user:pw@x.org", "javascript:alert(1)", "https://x.org/join/y", ""]
+        {
+            let s: Settings = serde_json::from_value(serde_json::json!({ "boostr": { "server_url": bad } })).unwrap();
+            assert_eq!(s.clamp().boostr.server_url, "https://boostr.live", "{bad}");
+        }
     }
 
     #[test]

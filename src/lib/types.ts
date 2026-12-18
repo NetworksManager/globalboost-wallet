@@ -46,7 +46,90 @@ export interface Settings {
   ordinals: { enabled: boolean; server_url: string; protect_inscriptions: boolean; broadcast_tor_only: boolean; default_postage: number };
   ai: { scope: 'this_computer' | 'local_network'; default_endpoint: string; default_model: string; web_search: boolean; searxng_url: string };
   miner: { threads: number; pool_url: string; pool_user: string; pool_password: string; cpu_priority: number };
-  boostr: { enabled: boolean; confirm_before_open: boolean };
+  boostr: {
+    enabled: boolean;
+    confirm_before_open: boolean;
+    /** Open rooms inside the wallet when this system and the room server allow it. */
+    in_app: boolean;
+    /** The room server (signaling), `https://host`. */
+    server_url: string;
+    /** Audio and video while Tor is on: relays only, or direct. */
+    tor_media: 'relay' | 'direct';
+    display_name: string;
+    camera_on: boolean;
+    microphone_on: boolean;
+  };
+}
+
+/** Facts about how a room connects (bsty_rooms::policy::Note). The wording is in modules/boostr. */
+export type RoomNote =
+  | 'server_sees_ip' | 'signaling_over_tor' | 'server_is_local'
+  | 'peers_see_ip' | 'peers_do_not_see_ip'
+  | 'relay_over_tor' | 'relay_may_see_ip' | 'needs_tcp_relay';
+
+export interface RoomPlan {
+  proxy_window: boolean;
+  ice_policy: 'all' | 'relay';
+  confine_webrtc: boolean;
+  notes: RoomNote[];
+}
+
+/** The room open in the wallet's room window. */
+export interface RoomSession {
+  room: string;
+  /** Origin of the room server. */
+  server: string;
+  /** Link for people who join from a web browser. */
+  link: string;
+  name: string;
+  host: boolean;
+  /** Only for a room this wallet hosts. */
+  password: string | null;
+  joined: boolean;
+  presenter: boolean;
+  participants: number;
+  plan: RoomPlan;
+}
+
+export interface RoomsOverview {
+  /** The room client is part of this build. */
+  bundled: boolean;
+  enabled: boolean;
+  in_app: boolean;
+  server: string;
+  plan: RoomPlan | null;
+  /** Why a room cannot open inside the wallet right now (the browser still works). */
+  blocked: AppError | null;
+  session: RoomSession | null;
+}
+
+export interface RoomServerInfo {
+  fork: string;
+  fork_version: number;
+  upstream_version: string;
+  recording: boolean;
+  capture: boolean;
+  analytics: boolean;
+  lobby_default: boolean;
+}
+
+export interface RoomEvent {
+  kind: 'joined' | 'participants' | 'left' | 'no_relay' | 'closed' | 'unsupported';
+  session?: RoomSession;
+  message?: string;
+}
+
+export interface OpenRoomRequest {
+  /** Empty when hosting: the wallet makes a name that is hard to guess. */
+  room?: string | null;
+  host?: boolean;
+  /** From an invitation when joining. A hosted private room gets a generated one. */
+  password?: string | null;
+  /** Lock a hosted room with a password (default). */
+  private?: boolean;
+  name?: string | null;
+  audio?: boolean;
+  video?: boolean;
 }
 
 export interface NodeStatus {

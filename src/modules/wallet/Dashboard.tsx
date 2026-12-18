@@ -96,7 +96,7 @@ export function Dashboard() {
             <Button variant="primary" size="lg" icon={<ArrowUpRight aria-hidden="true" />} onClick={() => navigate("send")}>Send</Button>
             <Button size="lg" icon={<ArrowDownLeft aria-hidden="true" />} onClick={() => navigate('receive')}>Receive</Button>
             {settings?.boostr.enabled && (
-              <Button size="lg" icon={<Video aria-hidden="true" />} tip="Video call other GlobalBoost users in a Boostr.live room. Opens in your web browser." onClick={() => navigate('meet')}>Meet on Boostr</Button>
+              <Button size="lg" icon={<Video aria-hidden="true" />} tip="Video call other GlobalBoost users. Private rooms open in their own wallet window, with no recording." onClick={() => navigate('meet')}>Meet on Boostr</Button>
             )}
           </div>
           {wallet.frozen_value > 0 && (

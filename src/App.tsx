@@ -49,7 +49,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { id: 'ordinals', label: 'Ordinals', icon: <Gem aria-hidden="true" />, tip: 'Your inscriptions, the gallery and the live mempool', key: '7' },
       { id: 'paper', label: 'Paper wallet', icon: <Printer aria-hidden="true" />, tip: 'Make offline paper wallets. Works without any connection.', key: '8' },
       { id: 'studio', label: 'Private AI Studio', icon: <Bot aria-hidden="true" />, tip: 'Chat with AI models running on your own computer', key: '9' },
-      { id: 'meet', label: 'Meet on Boostr', icon: <Video aria-hidden="true" />, tip: 'Video call other people in a Boostr.live room. Opens in your web browser.' },
+      { id: 'meet', label: 'Meet on Boostr', icon: <Video aria-hidden="true" />, tip: 'Video call other people. Private rooms open in their own wallet window, with no recording.' },
     ],
   },
 ];

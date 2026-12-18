@@ -1,9 +1,12 @@
-//! Boostr video rooms. A room is https://boostr.live/join/<room>, opened in the system
-//! browser so camera and microphone permissions stay with the browser, not the wallet.
+//! Video rooms in the system browser. A room is `<room server>/join/<room>`, by default
+//! https://boostr.live/join/<room>. This is the way to meet that needs nothing from the
+//! system's web view, and the fallback wherever a room cannot open inside the wallet
+//! (`crate::rooms`). Camera and microphone permissions then stay with the browser.
 //!
 //! The UI turns what people type into a clean room name (src/lib/boostr.ts). This side
-//! accepts only names that are already clean and builds the link itself, so this command
-//! can never open anything other than a boostr.live room.
+//! accepts only names that are already clean and builds the link itself from the room
+//! server in Settings (validated by `bsty_rooms::RoomServer`), so this command can never
+//! open anything other than a room on that server.
 
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
@@ -27,14 +30,23 @@ pub fn room_url(room: &str) -> AppResult<String> {
     Ok(format!("{JOIN_BASE}{room}"))
 }
 
+/// The room link on the room server from Settings. The server address is validated again
+/// here (https, or http only for this computer or .onion; no path, no credentials).
+pub fn room_url_on(server: &str, room: &str) -> AppResult<String> {
+    room_url(room)?; // the same rule and message for names
+    let server = bsty_rooms::RoomServer::parse(server).map_err(|e| AppError::new("rooms_bad_server", e.to_string()))?;
+    server.join_url(room).ok_or_else(|| AppError::new("bad_room", "That room name cannot be used."))
+}
+
 /// Open a Boostr room in the default browser. Works with the wallet locked or closed:
 /// only the room name leaves the app, and it goes to the browser, not to the node.
 #[tauri::command]
 pub fn open_boostr_room(state: State<'_, AppState>, room: String) -> AppResult<String> {
-    if !state.settings().boostr.enabled {
-        return Err(AppError::new("boostr_off", "Boostr rooms are turned off. Turn them on in Settings > Boostr."));
+    let settings = state.settings();
+    if !settings.boostr.enabled {
+        return Err(AppError::new("boostr_off", "Video rooms are turned off. Turn them on in Settings > Video rooms."));
     }
-    let url = room_url(&room)?;
+    let url = room_url_on(&settings.boostr.server_url, &room)?;
     open::that_detached(&url).map_err(|e| {
         AppError::new("open_failed", format!("Could not open your web browser ({e}). Copy the room link instead."))
     })?;
@@ -74,6 +86,29 @@ mod tests {
             } else {
                 assert!(room_url(&t.input).is_err(), "{:?}", t.input);
             }
+        }
+    }
+
+    #[test]
+    fn links_use_the_room_server_from_settings_and_nothing_else() {
+        assert_eq!(room_url_on("https://boostr.live", "Team-Sync").unwrap(), "https://boostr.live/join/Team-Sync");
+        assert_eq!(
+            room_url_on("https://rooms.example.org:8443/", "a").unwrap(),
+            "https://rooms.example.org:8443/join/a"
+        );
+        assert_eq!(room_url_on("http://localhost:3000", "a").unwrap(), "http://localhost:3000/join/a");
+        for bad_server in [
+            "http://rooms.example.org",
+            "https://user:pw@rooms.example.org",
+            "https://rooms.example.org/x",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert_eq!(room_url_on(bad_server, "a").unwrap_err().code, "rooms_bad_server", "{bad_server}");
+        }
+        for bad_room in ["a/b", "../x", "a?b", "a#b", ""] {
+            assert_eq!(room_url_on("https://boostr.live", bad_room).unwrap_err().code, "bad_room", "{bad_room}");
         }
     }
 

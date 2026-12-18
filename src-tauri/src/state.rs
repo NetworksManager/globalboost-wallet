@@ -83,6 +83,11 @@ pub struct AppState {
     pub unsealed: Mutex<HashMap<String, (String, Vec<u8>)>>,
     /// New inscriptions found in the transactions that created wallet coins, by txid.
     pub genesis_cache: Mutex<crate::inscriptions::GenesisCache>,
+    /// The video room open in the room window, if any. Memory only.
+    pub room: Mutex<Option<crate::rooms::RoomSession>>,
+    /// The room window found that this system's web view has no WebRTC: rooms open in the
+    /// browser from then on (until the app restarts).
+    pub room_no_webrtc: AtomicBool,
 }
 
 impl AppState {

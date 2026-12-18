@@ -31,6 +31,8 @@ const MANIFEST = path.join(VENDOR, 'MANIFEST.json');
 // package@version -> files to copy: [path inside the package, path under public/vendor/]
 const PACKAGES = {
     'webrtc-adapter@9.0.6': [['out/adapter.js', 'webrtc-adapter/adapter.js']],
+    // Same release as the server's socket.io (package.json). Upstream served it from /socket.io/.
+    'socket.io-client@4.8.4': [['dist/socket.io.min.js', 'socket.io/socket.io.min.js']],
     'xss@1.0.17': [['dist/xss.min.js', 'xss/xss.min.js']],
     'marked@15.0.12': [['marked.min.js', 'marked/marked.min.js']],
     'sweetalert2@11.4.8': [['dist/sweetalert2.all.min.js', 'sweetalert2/sweetalert2.all.min.js']],

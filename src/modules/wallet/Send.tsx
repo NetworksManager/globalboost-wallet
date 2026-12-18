@@ -70,7 +70,7 @@ function RecipientRow({ row, index, onChange, onRemove, network, unit, canRemove
             room={row.address.trim()}
             size="sm"
             label="Call this address on Boostr"
-            explain="Talk to the person on video before you pay, for example to read the address back to each other. Opens Boostr.live in your web browser."
+            explain="Talk to the person on video before you pay, for example to read the address back to each other. You see what is shared before the room opens."
           />
         </>
       )}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rooms-close"
+description = "Enables the rooms_close command without any pre-configured scope."
+commands.allow = ["rooms_close"]
+
+[[permission]]
+identifier = "deny-rooms-close"
+description = "Denies the rooms_close command without any pre-configured scope."
+commands.deny = ["rooms_close"]

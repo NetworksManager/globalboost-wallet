@@ -14,6 +14,18 @@
             ]
         },
         {
+            "name": "socket.io-client",
+            "version": "4.8.4",
+            "license": "MIT",
+            "files": [
+                {
+                    "path": "socket.io/socket.io.min.js",
+                    "sha256": "b9eb7c1fd5436b1ec324493e0b6d1eddf8313eeaf44e5ef6c1040dd82a6b77ea",
+                    "bytes": 47253
+                }
+            ]
+        },
+        {
             "name": "xss",
             "version": "1.0.17",
             "license": "MIT",

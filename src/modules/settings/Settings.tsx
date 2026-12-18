@@ -13,10 +13,26 @@ export function SettingsView() {
   const [tab, setTab] = useState<Tab>('connection');
   const [draft, setDraft] = useState<Settings | null>(settings);
   const [busy, setBusy] = useState<string | null>(null);
+  // Result of "Save and check this server" on the Video rooms tab.
+  const [serverCheck, setServerCheck] = useState<{ ok: boolean; message: string } | null>(null);
   const probe = useLoad(() => api.detectLocalNode(), [settings?.node.network, settings?.node.datadir]);
   const log = useLoad(() => (tab === 'diagnostics' ? api.logTail(200) : Promise.resolve('')), [tab]);
   useEffect(() => setDraft(settings), [settings]);
   if (!draft) return null;
+
+  const checkRoomServer = async () => {
+    setBusy('rooms');
+    setServerCheck(null);
+    try {
+      await saveSettings(draft);
+      const info = await api.roomsCheckServer();
+      setServerCheck({ ok: true, message: `It says: no recording, no capture, no analytics${info.lobby_default ? ', lobby on for new rooms' : ''} (room software ${info.upstream_version || 'unknown'}). Rooms on it can open inside the wallet.` });
+    } catch (e) {
+      setServerCheck({ ok: false, message: (e as { message: string }).message });
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const set = <K extends keyof Settings>(k: K, patch: Partial<Settings[K]>) => setDraft({ ...draft, [k]: { ...(draft[k] as object), ...patch } } as Settings);
 
@@ -79,7 +95,7 @@ export function SettingsView() {
           { id: 'appearance', label: 'Appearance and reading', icon: <Eye aria-hidden="true" /> },
           { id: 'ordinals', label: 'Ordinals', icon: <Gem aria-hidden="true" /> },
           { id: 'ai', label: 'AI Studio', icon: <Bot aria-hidden="true" /> },
-          { id: 'boostr', label: 'Boostr', icon: <Video aria-hidden="true" /> },
+          { id: 'boostr', label: 'Video rooms', icon: <Video aria-hidden="true" /> },
           { id: 'diagnostics', label: 'Diagnostics', icon: <Stethoscope aria-hidden="true" /> },
         ]}
       />
@@ -256,9 +272,45 @@ export function SettingsView() {
       {tab === 'boostr' && (
         <TabPanel id="boostr">
           <section className="card stack">
-            <p className="muted" style={{ margin: 0 }}>Boostr.live video rooms let you call other GlobalBoost users. Rooms open in your web browser, nothing is installed, and the wallet does not need to be unlocked.</p>
+            <p className="muted" style={{ margin: 0 }}>Video rooms let you call other GlobalBoost users. Private rooms open in their own wallet window with no recording; any room can also open in your web browser. The wallet does not need to be unlocked.</p>
             <label className="check"><input type="checkbox" checked={draft.boostr.enabled} onChange={(e) => set('boostr', { enabled: e.target.checked })} /><span><strong>Show Boostr video rooms</strong><br /><span className="muted">The Meet on Boostr screen and the Meet buttons next to addresses on Receive, Send and History.</span></span></label>
-            <label className="check"><input type="checkbox" checked={draft.boostr.confirm_before_open} disabled={!draft.boostr.enabled} onChange={(e) => set('boostr', { confirm_before_open: e.target.checked })} /><span><strong>Explain and ask before opening a room</strong> (recommended)<br /><span className="muted">Shows the room link, what Boostr can see, and what happens when the room opens.</span></span></label>
+            <label className="check"><input type="checkbox" checked={draft.boostr.confirm_before_open} disabled={!draft.boostr.enabled} onChange={(e) => set('boostr', { confirm_before_open: e.target.checked })} /><span><strong>Explain and ask before opening a room</strong> (recommended)<br /><span className="muted">Shows the room link, what the room server and the other people can see, and where the room opens.</span></span></label>
+            <label className="check"><input type="checkbox" checked={draft.boostr.in_app} disabled={!draft.boostr.enabled} onChange={(e) => set('boostr', { in_app: e.target.checked })} /><span><strong>Open rooms inside the wallet</strong> (recommended)<br /><span className="muted">In their own window, kept apart from your wallet, with no recording, and through Tor when Tor is on. When this is off, or where this computer cannot do it, rooms open in your web browser.</span></span></label>
+          </section>
+
+          <section className="card stack" style={{ marginTop: '1.5rem' }} aria-labelledby="rooms-you-h">
+            <h2 id="rooms-you-h">In the room</h2>
+            <Field label="Name shown to the others" htmlFor="rooms-name" hint="Anything you like. Leave it empty to appear as Guest.">
+              <input id="rooms-name" className="input" maxLength={64} value={draft.boostr.display_name} autoComplete="off" onChange={(e) => set('boostr', { display_name: e.target.value })} />
+            </Field>
+            <label className="check"><input type="checkbox" checked={draft.boostr.camera_on} onChange={(e) => set('boostr', { camera_on: e.target.checked })} /><span><strong>Join with the camera on</strong></span></label>
+            <label className="check"><input type="checkbox" checked={draft.boostr.microphone_on} onChange={(e) => set('boostr', { microphone_on: e.target.checked })} /><span><strong>Join with the microphone on</strong></span></label>
+          </section>
+
+          <section className="card stack" style={{ marginTop: '1.5rem' }} aria-labelledby="rooms-server-h">
+            <h2 id="rooms-server-h">Room server</h2>
+            <p className="muted" style={{ margin: 0 }}>The room server introduces the people in a room to each other and keeps the lobby and the room password. Sound and picture do not go through it. It sees the room name, the names people show and the address they connect from (a Tor address when Tor is on). Anyone can run one: the guide explains how.</p>
+            <Field label="Room server address" htmlFor="rooms-server" hint="For example https://boostr.live. Only https addresses, a server on this computer, or a .onion address.">
+              <input id="rooms-server" className="input mono" value={draft.boostr.server_url} autoComplete="off" spellCheck={false} onChange={(e) => { setServerCheck(null); set('boostr', { server_url: e.target.value }); }} />
+            </Field>
+            <div className="btn-row">
+              <Button icon={<ShieldCheck aria-hidden="true" />} busy={busy === 'rooms'} onClick={checkRoomServer} tip="Saves these settings, then asks the server whether it is the private-rooms build without recording">Save and check this server</Button>
+            </div>
+            {serverCheck && (
+              <Callout kind={serverCheck.ok ? 'success' : 'caution'} role="status" title={serverCheck.ok ? 'This is a private-rooms server' : 'Rooms on this server open in your web browser'}>
+                <p>{serverCheck.message}</p>
+              </Callout>
+            )}
+          </section>
+
+          <section className="card stack" style={{ marginTop: '1.5rem' }} aria-labelledby="rooms-tor-h">
+            <h2 id="rooms-tor-h">Calls while Tor is on</h2>
+            <p className="muted" style={{ margin: 0 }}>The connection to the room server always goes through Tor while Tor is on. Sound and picture cannot: Tor does not carry that kind of traffic. Choose what they do instead.</p>
+            <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0, gap: '0.75rem' }}>
+              <legend className="sr-only">Calls while Tor is on</legend>
+              <label className="check"><input type="radio" name="rooms-tor-media" checked={draft.boostr.tor_media === 'relay'} onChange={() => set('boostr', { tor_media: 'relay' })} /><span><strong>Relays only</strong> (recommended)<br /><span className="muted">The call goes through a relay, so the other people never see your IP address. Slower, and the room server must offer a relay, or nobody can be connected.</span></span></label>
+              <label className="check"><input type="radio" name="rooms-tor-media" checked={draft.boostr.tor_media === 'direct'} onChange={() => set('boostr', { tor_media: 'direct' })} /><span><strong>Direct calls</strong><br /><span className="muted">Faster and works everywhere. The people in the room can see your IP address, even though Tor is on.</span></span></label>
+            </fieldset>
             <div><Button variant="primary" icon={<Save aria-hidden="true" />} busy={busy === 'save'} onClick={() => save()}>Save</Button></div>
           </section>
         </TabPanel>

@@ -94,11 +94,24 @@ the participants who watch it; the GlobalBoost Wallet's room window blocks that.
 
 ## 4. Inside the GlobalBoost Wallet
 
-`public/js/gbBridge.js` (added in a later commit) connects the room page to the wallet
-when the page runs inside the app: it points signaling at the room server, applies the
-connection policy the wallet chose (direct, or relay-only when Tor is on), proves the
-participant's wallet identity to the host, and hands tips, invitations and pinned
-messages to the wallet for review. In a normal browser the file does nothing.
+`public/js/gbBridge.js` connects the room page to the wallet when the page runs inside
+the app. In a normal browser it does nothing (there is no launch context). Inside the
+wallet it:
+
+- sends signaling and the few settings calls to the room server the wallet chose; the
+  page itself is served by the app, so the two have different origins;
+- applies the wallet's connection policy: direct, or relays only over TCP when Tor is on;
+- joins with the room password from the wallet, and locks a new private room with it when
+  this participant is the host (`gbOnJoined()` in `client.js`);
+- reports joining, leaving and the number of participants, and closes the window instead
+  of navigating when the participant leaves;
+- opens no other site: an outside link in the chat is copied instead of opened;
+- tells the wallet when the web view has no WebRTC, and then never joins the room.
+
+Hooks in `client.js` are marked `[GlobalBoost]`: `gbRtcConfiguration()` at the one place
+peer connections are created, `gbOnJoined()`, `gbPublicOrigin` for links people share,
+and the wallet branches in `exitRoom()` and `openURL()`. The signaling library is now
+`public/vendor/socket.io/` (upstream fetched it from the server at `/socket.io/`).
 
 ## Tests
 
@@ -112,6 +125,8 @@ npm test          # upstream suite plus the files below
   on by default).
 - `tests/test-gbNoThirdParty.js`: no remote script, style sheet, font or image in any
   page; `public/vendor` matches its manifest; avatars, emoji and translations stay local.
+- `tests/test-gbBridge.js`: the wallet bridge without a browser. The wallet repository
+  also runs it against a real server and real WebRTC (`tools/rooms-e2e`).
 - Removed with the features they tested: `test-recordingAudioMix.js`,
   `test-recordingExit.js`, `test-whisper.js`.
 

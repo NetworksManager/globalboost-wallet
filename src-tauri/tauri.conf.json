@@ -41,7 +41,8 @@
       "freezePrototype": false,
       "capabilities": [
         "main-window",
-        "studio-window"
+        "studio-window",
+        "room-window"
       ]
     }
   },
@@ -49,7 +50,7 @@
     "active": true,
     "targets": "all",
     "category": "Finance",
-    "shortDescription": "GlobalBoost (BSTY) wallet with Tor, multisig, Ordinals, paper wallets and private AI",
+    "shortDescription": "GlobalBoost (BSTY) wallet with Tor, multisig, Ordinals, paper wallets, private AI and private video rooms",
     "longDescription": "A privacy-first desktop wallet for GlobalBoost (BSTY): coin control, PSBT editor, multisig, hardware wallets, built-in Tor, Ordinals, offline paper wallets, mining and a private AI studio.",
     "copyright": "Copyright (c) 2026 The GlobalBoost developers. MIT License.",
     "license": "MIT",
@@ -61,6 +62,9 @@
       "icons/icon.ico"
     ],
     "externalBin": [],
+    "macOS": {
+      "entitlements": "Entitlements.plist"
+    },
     "resources": {
       "resources/studio/LICENSE": "licenses/globalboost-studio-LICENSE"
     }

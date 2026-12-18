@@ -1,0 +1,470 @@
+//! Video rooms inside the wallet.
+//!
+//! A room opens in its own window (label `room`). That window is served from the `gbroom`
+//! scheme by [`protocol`], out of a table of files embedded in the app at build time: the
+//! room client of `vendor/mirotalk`, a fork of MiroTalk P2P without recording. Like the
+//! Studio window it is kept apart from the wallet:
+//!
+//! * its Content-Security-Policy lets it reach one outside host, the room server, for
+//!   signaling (`bsty_rooms::csp`); audio and video go peer to peer over WebRTC;
+//! * its capability file (`capabilities/room.json`) grants only the `room_bridge_*`
+//!   commands, none of which can read keys, sign or send. What the room asks for (a tip, an
+//!   invitation, pinning a message) is handed to the main window, where the user decides;
+//! * it has its own storage that is thrown away when it closes, cannot navigate anywhere
+//!   else, cannot open other windows, and has no `MediaRecorder` (see `bsty_rooms::launch`);
+//! * while Tor is on it gets the wallet's Tor proxy, or it does not open
+//!   (`bsty_rooms::policy`).
+//!
+//! The existing way to meet, a room opened in the system browser
+//! (`commands/boostr.rs`), stays as it was and is the fallback wherever a room cannot be
+//! opened inside the wallet.
+
+use crate::error::{AppError, AppResult};
+use crate::state::AppState;
+use bsty_rooms::policy::{Plan, Platform};
+use bsty_rooms::{assets, csp, launch, RoomServer};
+use serde::Serialize;
+use std::sync::OnceLock;
+use tauri::http::{Method, Request, Response, StatusCode};
+use tauri::{AppHandle, Emitter, Manager, Runtime, UriSchemeContext};
+
+include!(concat!(env!("OUT_DIR"), "/room_assets.rs"));
+
+/// Label of the room window. One room at a time.
+pub const WINDOW: &str = "room";
+
+/// What this build's web view can do for Tor (see `bsty_rooms::policy`).
+///
+/// * Windows (WebView2): the window takes a proxy, and WebRTC can be told to stay inside it.
+/// * Linux (WebKitGTK): the window takes a proxy; WebRTC cannot be confined.
+/// * macOS (WKWebView): a proxy needs macOS 14 and the `rooms-macos-proxy` build feature.
+pub const PLATFORM: Platform = Platform {
+    window_proxy: cfg!(any(windows, target_os = "linux", feature = "rooms-macos-proxy")),
+    webrtc_follows_proxy: cfg!(windows),
+};
+
+/// The room that is open. Memory only.
+pub struct RoomSession {
+    pub room: String,
+    pub server: RoomServer,
+    pub name: String,
+    pub host: bool,
+    /// Room password: generated here for a room this wallet hosts, from the invitation otherwise.
+    pub password: Option<String>,
+    pub plan: Plan,
+    /// Policy sent with every file of the room window.
+    pub csp: String,
+    pub joined: bool,
+    pub presenter: bool,
+    pub participants: u32,
+}
+
+/// What the main window is told about the open room.
+#[derive(Debug, Clone, Serialize)]
+pub struct SessionView {
+    pub room: String,
+    /// Origin of the room server.
+    pub server: String,
+    /// Link for people who join from a web browser.
+    pub link: String,
+    pub name: String,
+    pub host: bool,
+    /// Only for a room this wallet hosts (it goes into invitations).
+    pub password: Option<String>,
+    pub joined: bool,
+    pub presenter: bool,
+    pub participants: u32,
+    pub plan: Plan,
+}
+
+impl RoomSession {
+    pub fn view(&self) -> SessionView {
+        SessionView {
+            room: self.room.clone(),
+            server: self.server.origin(),
+            link: self.server.join_url(&self.room).unwrap_or_default(),
+            name: self.name.clone(),
+            host: self.host,
+            password: if self.host { self.password.clone() } else { None },
+            joined: self.joined,
+            presenter: self.presenter,
+            participants: self.participants,
+            plan: self.plan.clone(),
+        }
+    }
+}
+
+/// Whether the room client is part of this build.
+pub fn bundled() -> bool {
+    !ROOM_ASSETS.is_empty()
+}
+
+/// An embedded file of the room client, by its path under `public/`.
+pub fn asset(rel: &str) -> Option<&'static [u8]> {
+    ROOM_ASSETS.binary_search_by(|(path, _)| (*path).cmp(rel)).ok().map(|i| ROOM_ASSETS[i].1)
+}
+
+/// The room page, prepared once (see `assets::room_page_html`).
+fn room_page() -> Option<&'static [u8]> {
+    static PAGE: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    PAGE.get_or_init(|| {
+        let raw = std::str::from_utf8(asset(assets::ROOM_PAGE)?).ok()?;
+        Some(assets::room_page_html(raw).into_bytes())
+    })
+    .as_deref()
+}
+
+/// Shown for a moment on Linux while camera, microphone and WebRTC are switched on for the
+/// window (`open_window`). No script, nothing to load.
+const START_PAGE: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Video room</title>\
+<style>html{background:#060d20;color:#e8eefc;font:18px system-ui,sans-serif}body{display:grid;place-items:center;height:100vh;margin:0}</style>\
+</head><body><p>Opening the room\u{2026}</p></body></html>";
+const START_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+
+fn plain(status: StatusCode, message: &str) -> Response<Vec<u8>> {
+    Response::builder()
+        .status(status)
+        .header("Content-Type", "text/plain; charset=utf-8")
+        .header("Content-Security-Policy", "default-src 'none'")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(message.as_bytes().to_vec())
+        .unwrap()
+}
+
+/// Answer one request of the `gbroom` scheme. Only the room window is served, only while a
+/// room is open, only GET, and only files embedded in the app.
+pub fn serve(label: &str, session_csp: Option<&str>, method: &Method, path: &str) -> Response<Vec<u8>> {
+    if label != WINDOW {
+        return plain(StatusCode::FORBIDDEN, "only the room window");
+    }
+    if method != Method::GET {
+        return plain(StatusCode::METHOD_NOT_ALLOWED, "GET only");
+    }
+    let Some(policy) = session_csp else {
+        return plain(StatusCode::FORBIDDEN, "no room is open");
+    };
+    let file = |content_type: &str, policy: &str, body: Vec<u8>| {
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("Content-Type", content_type)
+            .header("Content-Security-Policy", policy)
+            .header("Permissions-Policy", csp::PERMISSIONS_POLICY)
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Referrer-Policy", "no-referrer")
+            .header("Cross-Origin-Resource-Policy", "same-origin")
+            .header("Cache-Control", "no-store")
+            .body(body)
+            .unwrap()
+    };
+    if path.split(['?', '#']).next() == Some("/start") {
+        return file("text/html; charset=utf-8", START_CSP, START_PAGE.as_bytes().to_vec());
+    }
+    let Some(rel) = assets::resolve(path) else {
+        return plain(StatusCode::NOT_FOUND, "not found");
+    };
+    let body = if rel == assets::ROOM_PAGE { room_page() } else { asset(&rel) };
+    match body {
+        Some(bytes) => file(assets::content_type(&rel), policy, bytes.to_vec()),
+        None => plain(StatusCode::NOT_FOUND, "not found"),
+    }
+}
+
+/// Handler of the `gbroom` scheme.
+pub fn protocol<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let state = ctx.app_handle().state::<AppState>();
+    let policy = state.room.lock().unwrap().as_ref().map(|s| s.csp.clone());
+    let path = match request.uri().query() {
+        Some(q) => format!("{}?{q}", request.uri().path()),
+        None => request.uri().path().to_string(),
+    };
+    #[cfg(feature = "rooms-smoke")]
+    if let Some(message) = path.strip_prefix("/smoke?m=") {
+        eprintln!("ROOM-PAGE {message}");
+    }
+    serve(ctx.webview_label(), policy.as_deref(), request.method(), &path)
+}
+
+/// Developer check only (cargo feature `rooms-smoke`): the room page reports script errors and
+/// what the web view offers by asking for `/smoke?m=...`, which [`protocol`] prints.
+#[cfg(feature = "rooms-smoke")]
+pub const SMOKE_SCRIPT: &str = r#"
+(function () {
+  var send = function (m) { try { fetch('/smoke?m=' + encodeURIComponent(String(m).slice(0, 600))); } catch (e) {} };
+  window.addEventListener('error', function (e) { send('error: ' + e.message + ' @' + String(e.filename || '').split('/').pop() + ':' + e.lineno); });
+  window.addEventListener('unhandledrejection', function (e) { send('rejection: ' + ((e.reason && (e.reason.message || e.reason.name)) || e.reason)); });
+  var error = console.error;
+  console.error = function () { send('console.error: ' + Array.prototype.map.call(arguments, String).join(' ')); return error.apply(console, arguments); };
+  window.addEventListener('load', function () {
+    setTimeout(function () {
+      send('caps: RTCPeerConnection=' + typeof RTCPeerConnection + ' mediaDevices=' + typeof navigator.mediaDevices +
+        ' getUserMedia=' + typeof (navigator.mediaDevices || {}).getUserMedia + ' secure=' + window.isSecureContext +
+        ' MediaRecorder=' + typeof MediaRecorder + ' ua=' + navigator.userAgent);
+    }, 1500);
+    setInterval(function () {
+      try {
+        var states = Object.keys(peerConnections).map(function (id) { var pc = peerConnections[id]; return pc.signalingState + '/' + pc.iceGatheringState + '/' + pc.iceConnectionState + '/' + pc.connectionState; });
+        send('peers: ' + JSON.stringify(states));
+      } catch (e) {}
+    }, 5000);
+  });
+})();
+"#;
+
+/// The wallet's `socks5h://` proxy address in the form web views take.
+pub fn window_proxy_url(proxy: &str) -> Option<url::Url> {
+    let rest = proxy.strip_prefix("socks5h://").or_else(|| proxy.strip_prefix("socks5://"))?;
+    let url = url::Url::parse(&format!("socks5://{rest}")).ok()?;
+    // Only a proxy on this computer: the wallet's own Tor, or Tor Browser / the tor service.
+    matches!(url.host_str(), Some("127.0.0.1") | Some("localhost") | Some("[::1]")).then_some(url)
+}
+
+/// What the room window may be allowed by the web view: the camera, the microphone and
+/// sharing the screen. The user agreed to those in the wallet before the room opened, and
+/// the operating system still asks on its own the first time. Everything else is refused.
+pub fn permission(kind: &tauri::webview::PermissionKind) -> tauri::webview::PermissionResponse {
+    use tauri::webview::{PermissionKind, PermissionResponse};
+    match kind {
+        PermissionKind::Camera | PermissionKind::Microphone | PermissionKind::DisplayCapture => {
+            PermissionResponse::Allow
+        }
+        _ => PermissionResponse::Deny,
+    }
+}
+
+/// Open the room window for the session stored in `state.room`.
+pub fn open_window<R: Runtime>(
+    app: &AppHandle<R>,
+    script: String,
+    page: String,
+    proxy: Option<url::Url>,
+    confine_webrtc: bool,
+) -> AppResult<()> {
+    use tauri::webview::NewWindowResponse;
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+    let fail = |e: String| AppError {
+        code: "rooms_window".into(),
+        message: "The room window could not be opened.".into(),
+        detail: Some(e),
+    };
+    // Linux: the page is loaded after the web view's media settings are switched on (below).
+    let first =
+        if cfg!(target_os = "linux") { format!("{}://localhost/start", bsty_rooms::SCHEME) } else { page.clone() };
+    let first = url::Url::parse(&first).map_err(|e| fail(e.to_string()))?;
+
+    let mut builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::CustomProtocol(first))
+        .title("Video room - GlobalBoost Wallet")
+        .inner_size(1240.0, 820.0)
+        .min_inner_size(760.0, 540.0)
+        .center()
+        .initialization_script(script)
+        // Storage of its own, gone when the window closes: nothing of a call is kept, and the
+        // proxy below applies to this window only (not to the wallet or the Studio window).
+        .incognito(true)
+        .on_navigation(|url| launch::may_navigate(url.as_str()))
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_permission_request(|_, kind| permission(&kind));
+    if let Ok(dir) = app.path().app_local_data_dir() {
+        builder = builder.data_directory(dir.join("room-webview"));
+    }
+
+    #[cfg(any(not(target_os = "macos"), feature = "rooms-macos-proxy"))]
+    if let Some(proxy) = proxy {
+        builder = builder.proxy_url(proxy);
+    }
+    #[cfg(all(target_os = "macos", not(feature = "rooms-macos-proxy")))]
+    if proxy.is_some() {
+        // `bsty_rooms::policy` already refuses this case; never open a room around Tor.
+        return Err(AppError::new("rooms_tor_unsupported", bsty_rooms::policy::PolicyError::NoProxyHere.to_string()));
+    }
+
+    // WebView2: keep the defaults Tauri sets, and with relays-only add the switch that stops
+    // WebRTC from sending anything outside the proxy.
+    #[cfg(windows)]
+    if confine_webrtc {
+        builder = builder.additional_browser_args(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        );
+    }
+    #[cfg(not(windows))]
+    let _ = confine_webrtc;
+
+    let window = builder.build().map_err(|e| fail(e.to_string()))?;
+
+    // WebKitGTK keeps camera, microphone and WebRTC off unless the app turns them on for the
+    // view. Do that first, then load the room, so the page never sees them missing.
+    #[cfg(target_os = "linux")]
+    window
+        .with_webview(move |webview| {
+            use webkit2gtk::{SettingsExt, WebViewExt};
+            let view = webview.inner();
+            if let Some(settings) = WebViewExt::settings(&view) {
+                settings.set_enable_media_stream(true);
+                settings.set_enable_webrtc(true);
+                settings.set_enable_mediasource(true);
+                settings.set_media_playback_requires_user_gesture(false);
+            }
+            view.load_uri(&page);
+        })
+        .map_err(|e| fail(e.to_string()))?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = &window;
+
+    Ok(())
+}
+
+/// The room window went away (closed by the user, by leaving, or with the wallet).
+pub fn closed<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<AppState>() {
+        let had = state.room.lock().unwrap().take().is_some();
+        if had {
+            // The room name is not logged: it can be an address.
+            tracing::info!("video room closed");
+        }
+    }
+    let _ = app.emit_to("main", "room-event", serde_json::json!({ "kind": "closed" }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CSP: &str = "default-src 'self'";
+
+    fn header<'a>(r: &'a Response<Vec<u8>>, name: &str) -> &'a str {
+        r.headers().get(name).map(|v| v.to_str().unwrap()).unwrap_or("")
+    }
+
+    #[test]
+    fn the_room_client_is_embedded_sorted_and_complete() {
+        assert!(bundled(), "vendor/mirotalk/public is part of the build");
+        assert!(ROOM_ASSETS.windows(2).all(|w| w[0].0 < w[1].0), "sorted for binary search");
+        for needed in [
+            assets::ROOM_PAGE,
+            "js/client.js",
+            "js/gbBridge.js",
+            "js/gbPrivate.js",
+            "css/client.css",
+            "lang/en.json",
+            "vendor/socket.io/socket.io.min.js",
+            "vendor/webrtc-adapter/adapter.js",
+            "vendor/fontawesome/webfonts/fa-solid-900.woff2",
+        ] {
+            assert!(asset(needed).is_some_and(|b| !b.is_empty()), "{needed}");
+        }
+        for absent in ["views/landing.html", "views/login.html", "sw.js", "js/pwa.js", "sponsors/Hetzner.png"] {
+            assert!(asset(absent).is_none(), "{absent}");
+        }
+    }
+
+    /// The same promise as `vendor/mirotalk/tests/test-gbNoRecording.js`, checked on the bytes
+    /// that are actually inside the app.
+    #[test]
+    fn nothing_embedded_can_record() {
+        let forbidden = [
+            "MediaRecorder",
+            "recordStreamBtn",
+            "startStreamRecording",
+            "snapshotRoom",
+            "takeSnapshot",
+            "getWhisperTranscription",
+            "FixWebmDuration",
+            "html2canvas",
+            "stats.mirotalk.com",
+        ];
+        for (path, bytes) in ROOM_ASSETS {
+            // Third-party libraries are pinned by hash in vendor/MANIFEST.json and never record;
+            // pdf.js mentions none of these names either, but binary assets are skipped.
+            if !(path.ends_with(".js") || path.ends_with(".html") || path.ends_with(".css") || path.ends_with(".json"))
+            {
+                continue;
+            }
+            let text = String::from_utf8_lossy(bytes);
+            for word in forbidden {
+                assert!(!text.contains(word), "{path} contains {word}");
+            }
+        }
+        for gone in
+            ["js/helpers.js", "js/fixWebmDuration.js", "js/whisperTranscription.js", "js/stats.js", "js/translate.js"]
+        {
+            assert!(asset(gone).is_none(), "{gone}");
+        }
+        let page = String::from_utf8_lossy(room_page().unwrap());
+        assert!(!page.contains("tabRecording") && !page.contains("fa-record-vinyl"));
+    }
+
+    #[test]
+    fn nothing_embedded_is_loaded_from_another_host() {
+        let page = String::from_utf8_lossy(room_page().unwrap());
+        for tag in page.split('<').filter(|t| t.starts_with("script") || t.starts_with("link") || t.starts_with("img"))
+        {
+            assert!(
+                !tag.contains("src=\"http") && !tag.contains("href=\"http"),
+                "<{}",
+                tag.chars().take(120).collect::<String>()
+            );
+        }
+        assert!(!page.contains("manifest.webmanifest") && !page.contains("{{OG_"), "prepared like the server would");
+    }
+
+    #[test]
+    fn serves_only_the_room_window_and_only_while_a_room_is_open() {
+        let ok = serve(WINDOW, Some(CSP), &Method::GET, "/join?room=a&name=b");
+        assert_eq!(ok.status(), StatusCode::OK);
+        assert_eq!(header(&ok, "Content-Type"), "text/html; charset=utf-8");
+        assert_eq!(header(&ok, "Content-Security-Policy"), CSP);
+        assert_eq!(header(&ok, "X-Content-Type-Options"), "nosniff");
+        assert!(header(&ok, "Permissions-Policy").contains("camera=(self)"));
+        assert!(String::from_utf8_lossy(ok.body()).contains("gbBridge.js"));
+
+        assert_eq!(serve("main", Some(CSP), &Method::GET, "/join").status(), StatusCode::FORBIDDEN);
+        assert_eq!(serve("studio", Some(CSP), &Method::GET, "/js/client.js").status(), StatusCode::FORBIDDEN);
+        assert_eq!(serve(WINDOW, None, &Method::GET, "/join").status(), StatusCode::FORBIDDEN);
+        assert_eq!(serve(WINDOW, Some(CSP), &Method::POST, "/join").status(), StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    #[test]
+    fn serves_embedded_files_and_nothing_else() {
+        let js = serve(WINDOW, Some(CSP), &Method::GET, "/js/client.js");
+        assert_eq!(js.status(), StatusCode::OK);
+        assert_eq!(header(&js, "Content-Type"), "text/javascript; charset=utf-8");
+        assert_eq!(serve(WINDOW, Some(CSP), &Method::GET, "/js/rnnoise.wasm").status(), StatusCode::OK);
+        for missing in [
+            "/views/landing.html",
+            "/js/../views/login.html",
+            "/sw.js",
+            "/brand",
+            "/socket.io/socket.io.js",
+            "/etc/passwd",
+            "/js/nope.js",
+        ] {
+            let r = serve(WINDOW, Some(CSP), &Method::GET, missing);
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{missing}");
+            assert_eq!(header(&r, "Content-Security-Policy"), "default-src 'none'");
+        }
+        let start = serve(WINDOW, Some(CSP), &Method::GET, "/start");
+        assert_eq!(start.status(), StatusCode::OK);
+        assert_eq!(header(&start, "Content-Security-Policy"), START_CSP);
+        assert!(!String::from_utf8_lossy(start.body()).contains("<script"));
+    }
+
+    #[test]
+    fn only_a_local_tor_proxy_is_given_to_the_window() {
+        assert_eq!(window_proxy_url("socks5h://127.0.0.1:9150").unwrap().as_str(), "socks5://127.0.0.1:9150");
+        assert_eq!(window_proxy_url("socks5://localhost:9050").unwrap().as_str(), "socks5://localhost:9050");
+        assert!(window_proxy_url("socks5h://proxy.example.org:1080").is_none());
+        assert!(window_proxy_url("http://127.0.0.1:8080").is_none());
+        assert!(window_proxy_url("").is_none());
+    }
+
+    #[test]
+    fn the_window_may_use_camera_microphone_and_screen_only() {
+        use tauri::webview::{PermissionKind, PermissionResponse};
+        for kind in [PermissionKind::Camera, PermissionKind::Microphone, PermissionKind::DisplayCapture] {
+            assert!(matches!(permission(&kind), PermissionResponse::Allow));
+        }
+        for kind in [PermissionKind::Geolocation, PermissionKind::Notifications, PermissionKind::ClipboardRead] {
+            assert!(matches!(permission(&kind), PermissionResponse::Deny));
+        }
+    }
+}

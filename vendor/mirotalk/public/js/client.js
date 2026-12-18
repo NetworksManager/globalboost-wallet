@@ -951,7 +951,7 @@ let videoFpsSelectedIndex = 1; // 30 fps
 let screenFpsSelectedIndex = 1; // 30 fps
 let screenQualitySelectedIndex = 0; // native
 let isMySettingsVisible = false;
-let thisRoomPassword = null;
+let thisRoomPassword = window.GB_ROOM?.password || null; // [GlobalBoost] from the wallet's invitation, when there is one
 let isRoomLocked = false;
 let isJoinLocked = false;
 // room lobby (waiting list kept by the signaling server)
@@ -2106,6 +2106,46 @@ function handleServerInfo(config) {
     }
 
     checkChatOnJoin();
+    gbOnJoined(); // [GlobalBoost]
+}
+
+/**
+ * [GlobalBoost] Hooks for the GlobalBoost Wallet (public/js/gbBridge.js). In a browser
+ * window.GB_ROOM does not exist and these do nothing beyond what upstream did.
+ */
+
+/**
+ * Peer connection settings: the wallet may ask for relays only (its Tor is on) and supplies
+ * the certificate its identity proof is bound to.
+ * @param {RTCIceServer[]} iceServers from the room server
+ * @returns {RTCConfiguration}
+ */
+function gbRtcConfiguration(iceServers) {
+    const base = { iceServers: iceServers };
+    return window.GB_ROOM?.rtcConfiguration ? window.GB_ROOM.rtcConfiguration(base) : base;
+}
+
+/**
+ * Joined the room. The host of a new private room locks it with the password the wallet
+ * generated, so the room link alone lets nobody in.
+ */
+function gbOnJoined() {
+    if (!window.GB_ROOM) return;
+    const password = window.GB_ROOM.password;
+    if (isPresenter && window.GB_ROOM.host && password && !isRoomLocked) {
+        const config = {
+            room_id: roomId,
+            peer_id: myPeerId,
+            peer_name: myPeerName,
+            peer_uuid: myPeerUUID,
+            action: 'lock',
+            password: password,
+        };
+        thisRoomPassword = password;
+        sendToServer('roomAction', config);
+        handleRoomStatus(config);
+    }
+    window.GB_ROOM.joined({ presenter: isPresenter, locked: isRoomLocked, lobby: isLobbyEnabled });
 }
 
 /**
@@ -4626,7 +4666,7 @@ async function handleAddPeer(config) {
     console.log('iceServers', iceServers[0]);
 
     // https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection
-    const peerConnection = new RTCPeerConnection({ iceServers: iceServers });
+    const peerConnection = new RTCPeerConnection(gbRtcConfiguration(iceServers)); // [GlobalBoost] wallet connection policy
     peerConnections[peer_id] = peerConnection;
     // New senders get their encodings once negotiated: apply this viewer's video wishes then
     peerConnection.addEventListener('signalingstatechange', () => {
@@ -8441,6 +8481,7 @@ function adaptAspectRatio() {
  */
 function refreshParticipantsCount() {
     const participantsCount = countPeerConnections() + 1;
+    window.GB_ROOM?.participants(participantsCount); // [GlobalBoost]
     if (peersCount) peersCount.innerText = participantsCount;
     updateLeaveRoomTooltip(participantsCount);
     if (participantsCountBadge) {
@@ -24191,6 +24232,7 @@ async function exitRoom(url = null) {
     if (isLeavingRoom) return;
     isLeavingRoom = true;
     try {
+        if (window.GB_ROOM) return window.GB_ROOM.leave(); // [GlobalBoost] close the wallet's room window
         url ? openURL(url) : redirectOnLeave();
     } finally {
         isLeavingRoom = false;
@@ -24892,6 +24934,8 @@ async function playSpeaker(deviceId = null, name, path = '../sounds/') {
  * @param {boolean} blank if true opne url in the new tab
  */
 function openURL(url, blank = false) {
+    // [GlobalBoost] The wallet's room window never navigates away or opens other sites.
+    if (window.GB_ROOM) return window.GB_ROOM.openUrl(url, blank);
     blank ? window.open(url, '_blank') : (window.location.href = url);
 }
 

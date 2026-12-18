@@ -662,6 +662,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bsty-rooms"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.2.17",
+ "hex",
+ "hmac 0.12.1",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "bsty-rpc"
 version = "0.1.0"
 dependencies = [
@@ -2412,6 +2429,7 @@ dependencies = [
  "bsty-miner",
  "bsty-node",
  "bsty-ordinals",
+ "bsty-rooms",
  "bsty-rpc",
  "bsty-tor",
  "ciborium",
@@ -2427,6 +2445,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "webkit2gtk",
 ]
 
 [[package]]

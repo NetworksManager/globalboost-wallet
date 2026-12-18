@@ -32,6 +32,10 @@ export async function listen(event: string, cb: (p: unknown) => void) {
   return () => listeners.get(event)?.delete(cb);
 }
 
+const BOOSTR_DEFAULTS: T.Settings['boostr'] = {
+  enabled: true, confirm_before_open: true, in_app: true, server_url: 'https://boostr.live', tor_media: 'relay', display_name: '', camera_on: true, microphone_on: true,
+};
+
 let settings: T.Settings = {
   version: 1,
   // Open the pretend app with ?firstrun to see the first-launch welcome.
@@ -42,16 +46,43 @@ let settings: T.Settings = {
   ordinals: { enabled: true, server_url: 'https://ordpool.globalboost.ai', protect_inscriptions: true, broadcast_tor_only: false, default_postage: 10_000 },
   ai: { scope: 'this_computer', default_endpoint: 'http://localhost:11434/v1', default_model: 'globalboost-1', web_search: false, searxng_url: '' },
   miner: { threads: 4, pool_url: '', pool_user: '', pool_password: 'x', cpu_priority: 0 },
-  boostr: { enabled: true, confirm_before_open: true },
+  boostr: { ...BOOSTR_DEFAULTS },
 };
 
 /** Boostr links the pretend backend was asked to open (the mock never opens a browser). */
 export const boostrOpened: string[] = [];
+/** Rooms the pretend backend was asked to open inside the wallet (it opens no window). */
+export const roomsOpened: T.OpenRoomRequest[] = [];
+/** The pretend room window: which room is open, and why rooms cannot open in the wallet (if so). */
+const mockRooms: { session: T.RoomSession | null; blocked: T.AppError | null; bundled: boolean } = { session: null, blocked: null, bundled: true };
 /** Test helper: Boostr settings back to their defaults and no rooms opened. */
 export function resetMockBoostr() {
-  settings.boostr = { enabled: true, confirm_before_open: true };
+  settings.boostr = { ...BOOSTR_DEFAULTS };
   boostrOpened.length = 0;
+  roomsOpened.length = 0;
+  mockRooms.session = null;
+  mockRooms.blocked = null;
+  mockRooms.bundled = true;
 }
+/** Test helper: make rooms unavailable inside the wallet (as on a system without WebRTC), or available again. */
+export function setMockRoomsBlocked(blocked: T.AppError | null) {
+  mockRooms.blocked = blocked;
+}
+/** Test helper: what the room window would report. */
+export function mockRoomEvent(kind: T.RoomEvent['kind'], patch: Partial<T.RoomSession> = {}) {
+  if (kind === 'closed') mockRooms.session = null;
+  else if (mockRooms.session) mockRooms.session = { ...mockRooms.session, ...patch };
+  emit('room-event', { kind, session: mockRooms.session ?? undefined });
+}
+
+// Same decision as bsty_rooms::policy::plan for a system whose web view takes a proxy.
+function mockRoomPlan(): T.RoomPlan {
+  if (settings.tor.mode === 'off') return { proxy_window: false, ice_policy: 'all', confine_webrtc: false, notes: ['server_sees_ip', 'peers_see_ip'] };
+  if (settings.boostr.tor_media === 'direct') return { proxy_window: true, ice_policy: 'all', confine_webrtc: false, notes: ['signaling_over_tor', 'peers_see_ip'] };
+  return { proxy_window: true, ice_policy: 'relay', confine_webrtc: false, notes: ['signaling_over_tor', 'peers_do_not_see_ip', 'relay_may_see_ip', 'needs_tcp_relay'] };
+}
+const ROOM_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+const mockRandom = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => ROOM_ALPHABET[b % ROOM_ALPHABET.length]).join('');
 
 
 let utxos: T.Utxo[] = [
@@ -568,11 +599,56 @@ const handlers: Record<string, (a: any) => unknown> = {
   open_studio_window: () => undefined,
   // Same rules as src-tauri/src/commands/boostr.rs.
   open_boostr_room: (a) => {
-    if (!settings.boostr.enabled) throw { code: 'boostr_off', message: 'Boostr rooms are turned off. Turn them on in Settings > Boostr.' };
+    if (!settings.boostr.enabled) throw { code: 'boostr_off', message: 'Video rooms are turned off. Turn them on in Settings > Video rooms.' };
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(a.room)) throw { code: 'bad_room', message: 'Room names can use letters A to Z, numbers, dashes and underscores, up to 80 characters.' };
-    const url = `https://boostr.live/join/${a.room}`;
+    const url = `${settings.boostr.server_url}/join/${a.room}`;
     boostrOpened.push(url);
     return url;
+  },
+  // Same rules as src-tauri/src/commands/rooms.rs.
+  rooms_overview: (): T.RoomsOverview => ({
+    bundled: mockRooms.bundled,
+    enabled: settings.boostr.enabled,
+    in_app: settings.boostr.in_app,
+    server: settings.boostr.server_url,
+    plan: mockRooms.blocked ? null : mockRoomPlan(),
+    blocked: mockRooms.blocked,
+    session: mockRooms.session,
+  }),
+  rooms_check_server: (): T.RoomServerInfo => {
+    if (settings.boostr.server_url.includes('stock')) throw { code: 'rooms_server_not_private', message: 'This is not a GlobalBoost private-rooms server (it may be a standard MiroTalk server, which can record). Rooms on it open in your web browser, not inside the wallet.' };
+    return { fork: 'globalboost-private-rooms', fork_version: 1, upstream_version: '2.4.31', recording: false, capture: false, analytics: false, lobby_default: true };
+  },
+  rooms_open: (a): T.RoomSession => {
+    const req = a.req as T.OpenRoomRequest;
+    if (!settings.boostr.enabled) throw { code: 'boostr_off', message: 'Video rooms are turned off. Turn them on in Settings > Video rooms.' };
+    if (!settings.boostr.in_app) throw { code: 'rooms_in_app_off', message: 'Opening rooms inside the wallet is turned off in Settings > Video rooms.' };
+    if (mockRooms.blocked) throw mockRooms.blocked;
+    if (settings.boostr.server_url.includes('stock')) throw { code: 'rooms_server_not_private', message: 'This is not a GlobalBoost private-rooms server (it may be a standard MiroTalk server, which can record). Rooms on it open in your web browser, not inside the wallet.' };
+    const room = req.room?.trim() || (req.host ? `gb-${mockRandom(22)}` : '');
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(room)) throw { code: 'bad_room', message: 'Room names can use letters A to Z, numbers, dashes and underscores, up to 80 characters.' };
+    if (mockRooms.session && mockRooms.session.room !== room) throw { code: 'rooms_busy', message: 'You are in another room. Leave it first, then open this one.' };
+    if (mockRooms.session) return mockRooms.session;
+    roomsOpened.push({ ...req, room });
+    const hostPassword = req.host && req.private !== false ? req.password || mockRandom(20) : null;
+    mockRooms.session = {
+      room,
+      server: settings.boostr.server_url,
+      link: `${settings.boostr.server_url}/join/${room}`,
+      name: (req.name ?? settings.boostr.display_name).trim() || 'Guest',
+      host: !!req.host,
+      password: hostPassword,
+      joined: false,
+      presenter: false,
+      participants: 0,
+      plan: mockRoomPlan(),
+    };
+    // The pretend room window joins a moment later, as its first participant.
+    setTimeout(() => mockRooms.session && mockRoomEvent('joined', { joined: true, presenter: !!req.host, participants: 1 }), 30);
+    return mockRooms.session;
+  },
+  rooms_close: () => {
+    if (mockRooms.session) mockRoomEvent('closed');
   },
   read_text_file: () => '',
   write_text_file: () => undefined,

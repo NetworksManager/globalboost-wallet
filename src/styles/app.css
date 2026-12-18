@@ -302,3 +302,6 @@ table.table { width: 100%; border-collapse: collapse; }
 .meet-link { overflow-wrap: anywhere; }
 .meet-action { display: grid; gap: var(--space-2); justify-items: start; }
 .meet-action p { margin: 0; }
+.meet-where { margin-bottom: var(--space-4); }
+.meet-open { border-color: var(--accent); }
+.meet-open .kv { margin: 0; }

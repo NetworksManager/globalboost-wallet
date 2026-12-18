@@ -12,5 +12,6 @@ pub mod multisig;
 pub mod node;
 pub mod ordinals;
 pub mod psbt;
+pub mod rooms;
 pub mod tor;
 pub mod wallet;

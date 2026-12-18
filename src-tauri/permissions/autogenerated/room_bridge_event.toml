@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-room-bridge-event"
+description = "Enables the room_bridge_event command without any pre-configured scope."
+commands.allow = ["room_bridge_event"]
+
+[[permission]]
+identifier = "deny-room-bridge-event"
+description = "Denies the room_bridge_event command without any pre-configured scope."
+commands.deny = ["room_bridge_event"]
