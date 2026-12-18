@@ -86,6 +86,8 @@ export const api = {
   roomsInviteOpenNote: (id: string) => call<T.RoomInvite>('rooms_invite_open_note', { id }),
   /** Look through the private notes on this wallet's coins for invitations. */
   roomsInvitesScan: () => call<T.RoomInvite[]>('rooms_invites_scan'),
+  /** Host: what has been paid to the addresses of this room's invitations. */
+  roomsInvitePayments: () => call<T.RoomInvitePayment[]>('rooms_invite_payments'),
   /** Join an invitation's room in the system browser instead; returns the link and the password to type there. */
   roomsInviteBrowser: (id: string) => call<{ url: string; password: string | null }>('rooms_invite_browser', { id }),
   // node

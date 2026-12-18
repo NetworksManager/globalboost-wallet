@@ -28,6 +28,7 @@
     "allow-rooms-invite-open-note",
     "allow-rooms-invites-scan",
     "allow-rooms-invite-browser",
+    "allow-rooms-invite-payments",
     "allow-connect-node",
     "allow-node-status",
     "allow-detect-local-node",

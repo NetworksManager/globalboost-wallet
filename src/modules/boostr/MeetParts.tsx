@@ -2,10 +2,11 @@
 // opens, the plain-language facts for both ways of opening one, and the Meet buttons
 // placed next to addresses.
 import { useEffect, useState } from 'react';
-import { DoorOpen, ExternalLink, EyeOff, Info, KeyRound, Mic, MonitorPlay, Network, Shield, ShieldCheck, Users, Video, VideoOff } from 'lucide-react';
-import { canOpenInWallet, useApp, type MeetWhere } from '../../lib/appstate';
+import { Coins, DoorOpen, ExternalLink, EyeOff, Info, KeyRound, Mic, MonitorPlay, Network, Pin, Shield, ShieldCheck, Users, Video, VideoOff } from 'lucide-react';
+import { canOpenInWallet, useApp, type MeetWhere, type SendHandoff } from '../../lib/appstate';
 import { roomUrl } from '../../lib/boostr';
-import type { RoomPlan } from '../../lib/types';
+import { formatAmount } from '../../lib/format';
+import type { RoomPay, RoomPlan } from '../../lib/types';
 import { Button, Callout, Chunked, CopyButton, Dialog, Segmented } from '../../ui';
 
 /** Host part of a server address, for sentences ("boostr.live"). */
@@ -220,6 +221,92 @@ export function BoostrDialog() {
         <input type="checkbox" checked={dontAsk} onChange={(e) => setDontAsk(e.target.checked)} />
         <span>Open rooms straight away from now on<br /><span className="muted small">You can turn this explanation back on in Settings &gt; Video rooms.</span></span>
       </label>
+    </Dialog>
+  );
+}
+
+/** A payment to an invitation's address, as handed to the Send screen. */
+export function payHandoff(pay: RoomPay, hostName: string): SendHandoff {
+  const who = hostName || 'the host';
+  return pay.amount > 0
+    ? { title: `Payment to join the room of ${who}`, address: pay.address, amount: pay.amount, label: `Video room: ${who}` }
+    : { title: `Private tip to ${who}`, address: pay.address, label: `Video room tip: ${who}` };
+}
+
+/**
+ * The room window asked the wallet to show something: the tip screen, or a chat message to
+ * keep as a private note. The room window can only ask. This dialog is where the user says
+ * yes, and after that the usual Send or Inscribe screen still asks for review and signing.
+ */
+export function RoomRequestDialog() {
+  const { roomRequest, dismissRoomRequest, handToSend, handToInscribe, unit } = useApp();
+  if (!roomRequest) return null;
+  if (roomRequest.kind === 'tip') {
+    const who = roomRequest.name || 'the host';
+    const asked = roomRequest.amount > 0;
+    return (
+      <Dialog
+        title={asked ? `Pay ${who} what was asked?` : `Send a private tip to ${who}?`}
+        onClose={dismissRoomRequest}
+        describedBy="room-request-explain"
+        footer={
+          <>
+            <Button onClick={dismissRoomRequest}>Not now</Button>
+            <Button
+              variant="primary"
+              icon={<Coins aria-hidden="true" />}
+              data-autofocus
+              onClick={() => {
+                handToSend(payHandoff({ address: roomRequest.address, amount: roomRequest.amount }, roomRequest.name));
+                dismissRoomRequest();
+              }}
+            >
+              Open Send
+            </Button>
+          </>
+        }
+      >
+        <div id="room-request-explain" className="stack">
+          <p>You pressed the tip button in the room. The room window cannot pay: it asked the wallet to show this.</p>
+          <dl className="kv">
+            <dt>To</dt>
+            <dd>{who}, the sender of your invitation</dd>
+            <dt>Address</dt>
+            <dd><Chunked value={roomRequest.address} /></dd>
+            {asked && <><dt>Asked</dt><dd>{formatAmount(roomRequest.amount, unit)}</dd></>}
+          </dl>
+          <p className="small muted">The address came inside your invitation, not from the room or the room server. <em>Open Send</em> fills it in. You choose the amount, review and confirm there.</p>
+        </div>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog
+      title="Keep this chat message as a private note?"
+      onClose={dismissRoomRequest}
+      describedBy="room-request-explain"
+      footer={
+        <>
+          <Button onClick={dismissRoomRequest}>Not now</Button>
+          <Button
+            variant="primary"
+            icon={<Pin aria-hidden="true" />}
+            data-autofocus
+            onClick={() => {
+              handToInscribe({ title: 'Chat message from a video room', text: roomRequest.from ? `${roomRequest.from}: ${roomRequest.text}` : roomRequest.text, recipients: [], keep: true });
+              dismissRoomRequest();
+            }}
+          >
+            Open Inscribe
+          </Button>
+        </>
+      }
+    >
+      <div id="room-request-explain" className="stack">
+        <p>From the room chat{roomRequest.from ? <>, written by <strong>{roomRequest.from}</strong></> : null}:</p>
+        <pre className="ins-text meet-pin">{roomRequest.text}</pre>
+        <p className="small muted"><em>Open Inscribe</em> fills in a private note that only this wallet can open. Inscribing costs a network fee and is permanent: the chain shows that a sealed note exists, never what it says. You review, sign and broadcast there. Nothing is written until you do.</p>
+      </div>
     </Dialog>
   );
 }

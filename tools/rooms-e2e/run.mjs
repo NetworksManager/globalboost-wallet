@@ -104,9 +104,9 @@ function startAppServer() {
 // ---------------------------------------------------------------------------------------
 // One participant: a page with the app's start-up script and a stand-in for the wallet.
 // ---------------------------------------------------------------------------------------
-async function participant(browser, { room, name, host, password, policy = 'all', wallet = null, before = null }) {
+async function participant(browser, { room, name, host, password, policy = 'all', wallet = null, before = null, tips = false }) {
     const page = await browser.newPage();
-    const log = { name, pageErrors: [], csp: [], hosts: new Set(), failed: [], events: [], commands: [], closed: false };
+    const log = { name, pageErrors: [], csp: [], hosts: new Set(), failed: [], events: [], commands: [], requests: [], closed: false };
     page.on('pageerror', (error) => log.pageErrors.push(String(error.message).slice(0, 300)));
     page.on('console', (message) => {
         const text = message.text();
@@ -123,6 +123,7 @@ async function participant(browser, { room, name, host, password, policy = 'all'
         log.commands.push(command);
         if (command === 'room_bridge_event') log.events.push({ kind: args.kind, ...args.detail });
         if (command === 'room_bridge_close') log.closed = true;
+        if (command === 'room_bridge_request') log.requests.push(args.request);
         return wallet ? wallet(command, args) : null;
     });
     await page.evaluateOnNewDocument(() => {
@@ -131,7 +132,7 @@ async function participant(browser, { room, name, host, password, policy = 'all'
             (window.__cspViolations ||= []).push(`${event.violatedDirective} ${event.blockedURI}`);
         });
     });
-    await page.evaluateOnNewDocument(cli('init', SERVER, room, name, host ? '1' : '0', password || '-', policy, 'dark'));
+    await page.evaluateOnNewDocument(cli('init', SERVER, room, name, host ? '1' : '0', password || '-', policy, 'dark', ...(tips ? ['tips'] : [])));
     if (before) await page.evaluateOnNewDocument(before.script, before.argument);
     const pageUrl = cli('page-url', room, name).replace('gbroom://localhost', APP);
     await page.goto(pageUrl, { waitUntil: 'domcontentloaded' });
@@ -434,7 +435,7 @@ try {
         await until('host joined', () => bruce.log.events.find((e) => e.kind === 'joined'));
         await until('room locked', async () => (await state(bruce)).locked);
         // The guest types any name it likes: the host sees the label it gave the invitation.
-        alice = await participant(browser, { room: ID_ROOM, name: 'SomeTypedName', host: false, password: PASSWORD, wallet: guestWallet(ID_ROOM, invitation, aliceSaw) });
+        alice = await participant(browser, { room: ID_ROOM, name: 'SomeTypedName', host: false, password: PASSWORD, wallet: guestWallet(ID_ROOM, invitation, aliceSaw), tips: true });
         const line = await until('the lobby says whose invitation it is', () =>
             bruce.page.evaluate(() => {
                 const el = document.querySelector('#lobbyList .lobby-peer-identity');
@@ -475,6 +476,39 @@ try {
         const remote = await bruce.page.evaluate(() => Object.values(peerConnections).map((pc) => GB_ROOM.sdpFingerprints(pc.remoteDescription.sdp)));
         for (const f of remote[0]) assert.equal(f.value, aliceSaw.claim.fp);
         assert.match(aliceSaw.claim.fp, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+    });
+
+    await step('the tip button and "keep as a private note" only ask the wallet, with no address or amount', async () => {
+        const buttons = async (p) => p.page.evaluate(() => !document.getElementById('gbTipBtn').classList.contains('hidden'));
+        assert.equal(await buttons(alice), true, 'shown to the guest whose invitation allows tips');
+        assert.equal(await buttons(bruce), false, 'hidden for everyone else');
+        await alice.page.evaluate(() => document.getElementById('gbTipBtn').click());
+        await until('the tip request', () => alice.log.requests.length === 1);
+        assert.deepEqual(alice.log.requests[0], { kind: 'tip' });
+
+        await bruce.page.evaluate(() => {
+            msgerInput.value = 'the invoice is 5 BSTY';
+            sendChatMessage();
+        });
+        const keep = await until('the keep action on the received message', () =>
+            alice.page.evaluate(() => {
+                const message = [...document.querySelectorAll('#msgerChat .msg')].find((m) => m.innerText.includes('the invoice is 5 BSTY'));
+                const button = message?.querySelector('[id^="msg-gbkeep-"]');
+                if (!button) return null;
+                button.click();
+                return true;
+            })
+        );
+        assert.equal(keep, true);
+        await until('the keep request', () => alice.log.requests.length === 2);
+        assert.deepEqual(alice.log.requests[1], { kind: 'pin', text: 'the invoice is 5 BSTY', from: 'Bruce' });
+        // The room page asked for nothing else, and broke no rule doing so.
+        const allowed = new Set(['room_bridge_event', 'room_bridge_close', 'room_bridge_identity', 'room_bridge_verify', 'room_bridge_host_proof', 'room_bridge_verify_host', 'room_bridge_request']);
+        for (const p of [alice, bruce]) {
+            assert.deepEqual([...new Set(p.log.commands)].filter((c) => !allowed.has(c)), []);
+            assert.deepEqual(await p.page.evaluate(() => window.__cspViolations || []), []);
+            assert.deepEqual(p.log.pageErrors, []);
+        }
     });
 
     await step('a copy of the guest claim on somebody else\'s connection is closed by the host, not verified', async () => {

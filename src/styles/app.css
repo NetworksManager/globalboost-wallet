@@ -312,3 +312,6 @@ table.table { width: 100%; border-collapse: collapse; }
 .meet-invited li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .meet-invitation { background: var(--code-bg); }
 .meet-invitation .meet-link { display: block; overflow-wrap: anywhere; }
+.meet-pay { border: 1px solid var(--border); border-radius: 12px; padding: 0.75rem 1rem; margin: 0; }
+.meet-pay legend { padding: 0 0.4rem; font-weight: 600; }
+.meet-pin { max-height: 14rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

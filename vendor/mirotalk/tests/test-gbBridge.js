@@ -269,6 +269,76 @@ describe('[GlobalBoost] wallet bridge', () => {
         });
     });
 
+    describe('requests to the wallet', () => {
+        const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'views', 'client.html'), 'utf8');
+        const requests = (calls) =>
+            calls.invoke.filter((c) => c.command === 'room_bridge_request').map((c) => c.args.request);
+
+        /** A page with the tip button of the room page in it. */
+        function withTipButton(context) {
+            const p = page({ context });
+            const button = p.window.document.createElement('button');
+            button.id = 'gbTipBtn';
+            button.className = 'fas fa-coins hidden';
+            p.window.document.body.appendChild(button);
+            p.ready();
+            return { p, button };
+        }
+
+        it('the tip button is hidden in the page and shown only when the invitation allows tips', () => {
+            assert.match(
+                html,
+                /id="gbTipBtn"\s+class="fas fa-coins hidden"/,
+                'hidden unless the wallet says otherwise'
+            );
+            const without = withTipButton(CONTEXT);
+            assert.equal(without.p.window.GB_ROOM.tips, false);
+            assert.equal(without.button.classList.contains('hidden'), true);
+            without.button.click();
+            assert.deepEqual(requests(without.p.calls), []);
+
+            const allowed = withTipButton({ ...CONTEXT, tips: true });
+            assert.equal(allowed.button.classList.contains('hidden'), false);
+            allowed.button.click();
+            // What is asked has no address and no amount: those are in the wallet's invitation.
+            assert.deepEqual(JSON.parse(JSON.stringify(requests(allowed.p.calls))), [{ kind: 'tip' }]);
+        });
+
+        it('keeping a chat message hands the wallet the text and the sender, and nothing else', () => {
+            const p = page({ context: CONTEXT });
+            p.window.GB_ROOM.keepMessage('the invoice is 5 BSTY', 'Bruce');
+            p.window.GB_ROOM.keepMessage('x'.repeat(9000), 'n'.repeat(200));
+            const sent = JSON.parse(JSON.stringify(requests(p.calls)));
+            assert.deepEqual(sent[0], { kind: 'pin', text: 'the invoice is 5 BSTY', from: 'Bruce' });
+            assert.equal(sent[1].text.length, 4000);
+            assert.equal(sent[1].from.length, 64);
+        });
+
+        it('the room page can ask the wallet for nothing but these', () => {
+            // Every wallet command the room client names, anywhere in its scripts.
+            const scripts = [source, client];
+            const named = new Set();
+            for (const text of scripts) {
+                for (const match of text.matchAll(/invoke\(\s*'([a-z_]+)'/g)) named.add(match[1]);
+            }
+            assert.deepEqual([...named].sort(), [
+                'room_bridge_close',
+                'room_bridge_event',
+                'room_bridge_host_proof',
+                'room_bridge_identity',
+                'room_bridge_request',
+                'room_bridge_verify',
+                'room_bridge_verify_host',
+            ]);
+            assert.match(
+                client,
+                /if \(globalThis\.GB_ROOM\?\.keepMessage && !isImageOnly\)/,
+                'the keep action exists only inside the wallet'
+            );
+            assert.match(client, /function gbKeepMessage\(elementId, from\)/);
+        });
+    });
+
     describe('hooks in the room client', () => {
         it('uses the wallet connection settings for every peer connection', () => {
             assert.equal(

@@ -20,9 +20,13 @@
  *      from the wallet proves it for the WebRTC certificate of this visit; the wallet on the
  *      other side checks the proof, and this file checks that the connection really uses
  *      that certificate. The room server passes the proofs on and cannot make one.
+ *   6. asks the wallet to show its tip screen, or to keep a chat message as a private note.
+ *      The room page can only ask: the wallet's main window shows the request and the
+ *      user decides there, with the wallet's own Send and Inscribe screens.
  *
- * The room page never receives keys or invitation secrets. It gets the launch context and,
- * for identity, proofs that are only good for this room and this visit's certificate.
+ * The room page never receives keys, invitation secrets, addresses, amounts or balances. It
+ * gets the launch context and, for identity, proofs that are only good for this room and
+ * this visit's certificate.
  */
 (function () {
     const context = window.__GB_ROOM_CONTEXT__;
@@ -318,8 +322,12 @@
             verdicts.set(
                 key,
                 invoke('room_bridge_verify', { claim }).then(
-                    (v) => ({ ok: !!(v && v.ok), label: v && v.ok ? String(v.label || '') : '' }),
-                    () => ({ ok: false, label: '' })
+                    (v) => ({
+                        ok: !!(v && v.ok),
+                        label: v && v.ok ? String(v.label || '') : '',
+                        asked: !!(v && v.ok && v.asked),
+                    }),
+                    () => ({ ok: false, label: '', asked: false })
                 )
             );
         }
@@ -461,8 +469,10 @@
         if (!claim) return show('No invitation shown', 'none');
         show('Checking invitation\u2026', 'checking');
         hostVerdict(claim).then((verdict) => {
-            if (verdict.ok) show('Your invitation: ' + (verdict.label || 'a guest'), 'yours');
-            else show('Shows an invitation that is not yours', 'unknown');
+            if (!verdict.ok) return show('Shows an invitation that is not yours', 'unknown');
+            // What arrived is in the wallet's main window: this window is told no amounts.
+            const asked = verdict.asked ? '. You asked for a payment: check it in the wallet' : '';
+            show('Your invitation: ' + (verdict.label || 'a guest') + asked, 'yours');
         });
     }
 
@@ -480,6 +490,42 @@
         sdpFingerprints,
         sdpMatches,
     });
+
+    // ------------------------------------------------------------------------------------
+    // 6. Requests to the wallet
+    // ------------------------------------------------------------------------------------
+    // Nothing is sent, paid or written from this window. A request names what the user
+    // pressed; where a tip goes is in the invitation, which only the wallet holds.
+
+    function ask(request, shown) {
+        return invoke('room_bridge_request', { request }).then(
+            () => say('toast', shown),
+            (err) => say('warning', (err && err.message) || 'The wallet could not show this right now.')
+        );
+    }
+
+    Object.assign(api, {
+        /** The invitation this visit uses lets the guest tip the host. */
+        tips: context.tips === true,
+        sendTip: () =>
+            ask({ kind: 'tip' }, 'Continue in the wallet window. It shows where the tip goes before anything is sent.'),
+        keepMessage: (text, from) =>
+            ask(
+                { kind: 'pin', text: String(text || '').slice(0, 4000), from: String(from || '').slice(0, 64) },
+                'Continue in the wallet window to keep this message as a private note.'
+            ),
+    });
+
+    document.addEventListener(
+        'DOMContentLoaded',
+        () => {
+            const tip = document.getElementById('gbTipBtn');
+            if (!tip || !api.tips) return;
+            tip.classList.remove('hidden');
+            tip.addEventListener('click', () => api.sendTip());
+        },
+        { once: true }
+    );
 
     // ------------------------------------------------------------------------------------
     // Links: this window opens no other site

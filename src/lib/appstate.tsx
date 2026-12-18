@@ -31,8 +31,21 @@ export interface InscribeHandoff {
   /** Text content, or a small file given as base64. */
   text?: string;
   file?: { name: string; contentType: string; b64: string; size: number };
-  /** Seal it as a private note for these messaging keys. */
+  /** Seal it as a private note for these messaging keys (none: only this wallet can open it). */
   recipients: string[];
+  /** Keep the inscription in this wallet instead of sending it to someone. */
+  keep?: boolean;
+}
+
+/** A payment another screen hands to Send, where the user fills in the rest, reviews and signs. */
+export interface SendHandoff {
+  /** Why the form is filled in ("Private tip to Bruce"). */
+  title: string;
+  address: string;
+  /** Boosts; left for the user to type when absent or 0. */
+  amount?: number;
+  /** Label kept in this wallet for the payment. */
+  label?: string;
 }
 
 /** Where a room opens: in the wallet's own room window, or in the system web browser. */
@@ -105,6 +118,13 @@ interface Ctx {
   /** The pending handoff, handed out once. */
   takeInscribeHandoff: () => InscribeHandoff | null;
   inscribeHandoffPending: boolean;
+  /** Go to Send with the recipient filled in; nothing is sent until the user reviews and confirms there. */
+  handToSend: (handoff: SendHandoff) => void;
+  takeSendHandoff: () => SendHandoff | null;
+  sendHandoffPending: boolean;
+  /** What the room window asked the wallet to show (a tip, a chat message to keep), until the user answers. */
+  roomRequest: T.RoomRequest | null;
+  dismissRoomRequest: () => void;
 }
 
 const AppContext = createContext<Ctx | null>(null);
@@ -147,6 +167,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [roomInvites, setRoomInvites] = useState<T.RoomInvite[]>([]);
   const inscribeHandoff = useRef<InscribeHandoff | null>(null);
   const [inscribeHandoffPending, setInscribeHandoffPending] = useState(false);
+  const sendHandoff = useRef<SendHandoff | null>(null);
+  const [sendHandoffPending, setSendHandoffPending] = useState(false);
+  const [roomRequest, setRoomRequest] = useState<T.RoomRequest | null>(null);
   const [rooms, setRoomsState] = useState<T.RoomsOverview | null>(null);
   const roomsRef = useRef<T.RoomsOverview | null>(null);
   const setRooms = useCallback((next: T.RoomsOverview | null | ((r: T.RoomsOverview | null) => T.RoomsOverview | null)) => {
@@ -313,6 +336,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return handoff;
   }, []);
 
+  const handToSend = useCallback((handoff: SendHandoff) => {
+    sendHandoff.current = handoff;
+    setSendHandoffPending(true);
+    navigate('send');
+  }, [navigate]);
+  const takeSendHandoff = useCallback(() => {
+    const handoff = sendHandoff.current;
+    sendHandoff.current = null;
+    if (handoff) setSendHandoffPending(false);
+    return handoff;
+  }, []);
+  const dismissRoomRequest = useCallback(() => setRoomRequest(null), []);
+
   const closeRoom = useCallback(async () => {
     try {
       await api.roomsClose();
@@ -362,10 +398,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (e.session) setRooms((r) => (r ? { ...r, session: e.session ?? null } : r));
       }
     });
+    // What the room window asks the wallet to show. It is shown as a question; nothing happens by itself.
+    const unsubRequest = on<T.RoomRequest>('room-request', (request) => setRoomRequest(request));
     return () => {
       stop = true;
       unsub.then((u) => u());
       unsubRoom.then((u) => u());
+      unsubRequest.then((u) => u());
     };
   }, [refreshWallet, reconnect, toast, setSettings, setRooms, refreshRooms]);
 
@@ -385,8 +424,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, bumpData: () => setDataVersion((v) => v + 1),
       requestMeet, meetTarget, closeMeet, launchMeet, rooms, refreshRooms, closeRoom,
       roomInvites, addRoomInvites, removeRoomInvite, handToInscribe, takeInscribeHandoff, inscribeHandoffPending,
+      handToSend, takeSendHandoff, sendHandoffPending, roomRequest, dismissRoomRequest,
     }),
-    [info, settings, saveSettings, setAppearance, node, refreshNode, reconnect, wallet, refreshWallet, tor, route, navigate, helpTopic, toasts, toast, dismissToast, requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, requestMeet, meetTarget, closeMeet, launchMeet, rooms, refreshRooms, closeRoom, roomInvites, addRoomInvites, removeRoomInvite, handToInscribe, takeInscribeHandoff, inscribeHandoffPending],
+    [info, settings, saveSettings, setAppearance, node, refreshNode, reconnect, wallet, refreshWallet, tor, route, navigate, helpTopic, toasts, toast, dismissToast, requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, requestMeet, meetTarget, closeMeet, launchMeet, rooms, refreshRooms, closeRoom, roomInvites, addRoomInvites, removeRoomInvite, handToInscribe, takeInscribeHandoff, inscribeHandoffPending, handToSend, takeSendHandoff, sendHandoffPending, roomRequest, dismissRoomRequest],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

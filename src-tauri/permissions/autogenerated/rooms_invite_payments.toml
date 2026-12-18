@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rooms-invite-payments"
+description = "Enables the rooms_invite_payments command without any pre-configured scope."
+commands.allow = ["rooms_invite_payments"]
+
+[[permission]]
+identifier = "deny-rooms-invite-payments"
+description = "Denies the rooms_invite_payments command without any pre-configured scope."
+commands.deny = ["rooms_invite_payments"]

@@ -21,7 +21,7 @@ function extractFunction(name) {
 
 const GIF_URL = 'https://static.klipy.com/ii/abc/funny.webp';
 
-function setup() {
+function setup(extra = {}) {
     const html = read('public/views/client.html');
     const tpl = html.match(/<template id="tpl-msger-chat-message">[\s\S]*?<\/template>/)[0];
     const dom = new JSDOM(`<!doctype html><html><body>${tpl}<div id="msgerChat"></div></body></html>`);
@@ -46,6 +46,7 @@ function setup() {
         copyTextToClipboard: async (text) => (copied.push(text), true),
         msgPopup() {},
         speechMessage: (newMsg, from, msg) => spoken.push(msg),
+        ...extra,
     });
     vm.runInContext(
         `const CHAT_GPT_NAME = 'ChatGPT';
@@ -101,6 +102,16 @@ describe('chat message actions', () => {
         speechElementText(false, 'Me', 'message-0');
         speechElementText(false, 'Me', 'message-1');
         assert.deepEqual(spoken, ['hello there']);
+    });
+
+    // [GlobalBoost] Inside the wallet, text messages get one more action. Everywhere else
+    // (the two tests around this one) the list is upstream's.
+    it('inside the GlobalBoost Wallet: adds "Keep as a private note" to text messages only', () => {
+        const { appendMessage, buttons } = setup({ GB_ROOM: { keepMessage() {} } });
+        appendMessage('Bruce', '', 'left', `<img src="${GIF_URL}">`, false, 'peer_1', '', 'peer');
+        appendMessage('Bruce', '', 'left', 'the invoice is 5 BSTY', false, 'peer_2', '', 'peer');
+        assert.deepEqual(buttons(0), ['delete', 'copy', 'reaction']);
+        assert.deepEqual(buttons(1), ['delete', 'copy', 'reaction', 'gbkeep', 'speech']);
     });
 
     it('hides Speech for image messages in the ChatGPT chat', () => {

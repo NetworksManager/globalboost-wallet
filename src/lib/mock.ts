@@ -62,6 +62,7 @@ export function resetMockBoostr() {
   roomsOpened.length = 0;
   mockInvites.clear();
   mockInviteNotes.clear();
+  mockInviteReceived.clear();
   mockRooms.session = null;
   mockRooms.blocked = null;
   mockRooms.bundled = true;
@@ -71,7 +72,13 @@ export const ROOM_INVITE_TYPE = 'application/x-globalboost-room-invite+json';
 /** Invitations the pretend wallet has opened, and the pretend chain's private notes that are invitations. */
 const mockInvites = new Map<string, T.RoomInvite & { password: string }>();
 const mockInviteNotes = new Map<string, string>();
-interface MockInviteBody { room: string; server: string; password: string; host_key: string; host_name: string; note: string; created: number; expires: number; for: string }
+interface MockInviteBody { room: string; server: string; password: string; host_key: string; host_name: string; note: string; created: number; expires: number; for: string; pay?: T.RoomPay | null }
+/** Test helper: what the pretend chain shows at the addresses of this room's invitations (boosts by address). */
+export const mockInviteReceived = new Map<string, { received: number; confirmed: number }>();
+/** Test helper: the room window asks the wallet to show something (see room_bridge_request). */
+export function mockRoomRequest(request: T.RoomRequest) {
+  emit('room-request', request);
+}
 /**
  * Test helper: an invitation as another wallet would send it. `to` is the messaging key it
  * is sealed for (this wallet's by default). The pretend seal is plain base64.
@@ -84,6 +91,12 @@ export function mockSealedInvite(patch: Partial<MockInviteBody> = {}): string {
   };
   return 'gbinvite:' + btoa(JSON.stringify(body));
 }
+// The pretend app (npm run build:mock) lets the accessibility audit and the screenshot
+// tour reach the room states that only another wallet or the room window can cause.
+if (typeof window !== 'undefined') {
+  Object.assign(window, { __gbwMock: { roomRequest: mockRoomRequest, sealedInvite: mockSealedInvite } });
+}
+
 /**
  * Test helper: make the private note this wallet holds (see privateNoteCard) a room
  * invitation, as if someone had sent one as a private note on the chain. Returns its id.
@@ -110,7 +123,7 @@ function mockOpenInvite(text: string, inscription: string | null): T.RoomInvite 
     id, room: body.room, server: body.server, server_is_yours: body.server === settings.boostr.server_url,
     host_key: body.host_key, host_name: body.host_name, note: body.note, created: body.created, expires: body.expires,
     expired: body.expires !== 0 && body.expires <= Math.floor(Date.now() / 1000), has_password: !!body.password,
-    link: `${body.server}/join/${body.room}`, inscription,
+    link: `${body.server}/join/${body.room}`, pay: body.pay ?? null, inscription,
   };
   mockInvites.set(id, { ...view, password: body.password });
   return view;
@@ -703,6 +716,7 @@ const handlers: Record<string, (a: any) => unknown> = {
       plan: mockRoomPlan(),
       invited_by: invited ? { key: invited.host_key, name: invited.host_name } : null,
       invitations: [],
+      pay: invited?.pay ?? null,
     };
     // The pretend room window joins a moment later, as its first participant.
     setTimeout(() => mockRooms.session && mockRoomEvent('joined', { joined: true, presenter: host, participants: 1 }), 30);
@@ -719,10 +733,13 @@ const handlers: Record<string, (a: any) => unknown> = {
     if (req.key === MOCK_MESSAGING_KEY) throw { code: 'recipient', message: 'That is your own messaging key. Enter the key of the person you invite.' };
     const now = Math.floor(Date.now() / 1000);
     const hours = Math.min(req.hours ?? 24, 24 * 30);
-    const body = { room: session.room, server: session.server, password: session.password ?? '', host_key: MOCK_MESSAGING_KEY, host_name: session.name, note: (req.note ?? '').trim(), created: now, expires: hours ? now + hours * 3600 : 0 };
     const id = bytesToHex(h('issued' + req.key + session.room)).slice(0, 16);
     const label = req.label?.trim() || `${req.key.slice(0, 10)}\u2026${req.key.slice(-6)}`;
-    mockRooms.session = { ...session, invitations: [...session.invitations, { id, label, key: req.key }] };
+    // One new address of this wallet per invitation, when a tip or a payment is wanted.
+    const ask = req.ask_boosts && req.ask_boosts > 0 ? req.ask_boosts : 0;
+    const pay: T.RoomPay | null = req.tip || ask ? { address: addr('bech32', 'room-invite-' + id), amount: ask } : null;
+    const body = { room: session.room, server: session.server, password: session.password ?? '', host_key: MOCK_MESSAGING_KEY, host_name: session.name, note: (req.note ?? '').trim(), created: now, expires: hours ? now + hours * 3600 : 0, pay };
+    mockRooms.session = { ...session, invitations: [...session.invitations, { id, label, key: req.key, pay }] };
     return { id, label, sealed_text: 'gbinvite:' + btoa(JSON.stringify({ ...body, for: req.key })), content_type: ROOM_INVITE_TYPE, body_base64: btoa(JSON.stringify(body)), recipient: req.key };
   },
   rooms_invite_open: (a): T.RoomInvite => mockOpenInvite(a.text, null),
@@ -740,6 +757,10 @@ const handlers: Record<string, (a: any) => unknown> = {
     }
     return found.sort((x, y) => y.created - x.created);
   },
+  rooms_invite_payments: (): T.RoomInvitePayment[] =>
+    (mockRooms.session?.host ? mockRooms.session.invitations : [])
+      .filter((i) => i.pay)
+      .map((i) => ({ id: i.id, ...(mockInviteReceived.get(i.pay!.address) ?? { received: 0, confirmed: 0 }) })),
   rooms_invite_browser: (a) => {
     const invite = mockInvites.get(a.id);
     if (!invite) throw { code: 'rooms_invite_unknown', message: 'Open the invitation again, then join.' };

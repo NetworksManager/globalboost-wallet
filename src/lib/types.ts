@@ -93,6 +93,28 @@ export interface RoomSession {
   invited_by: { key: string; name: string } | null;
   /** Hosting: the people invited to this room from this wallet. */
   invitations: RoomIssuedInvite[];
+  /** Joined with an invitation that has an address to pay the host. The room window never gets it. */
+  pay: RoomPay | null;
+}
+
+/** An address of the host's wallet made for one invitation, and what the host asks for joining. */
+export interface RoomPay {
+  address: string;
+  /** Boosts asked for joining; 0 means nothing is asked and the address is for tips. */
+  amount: number;
+}
+
+/** What the room window asked the wallet to show. It supplies no address and no amount. */
+export type RoomRequest =
+  | { kind: 'tip'; name: string; address: string; amount: number }
+  | { kind: 'pin'; text: string; from: string };
+
+/** What has arrived at the address of one invitation. */
+export interface RoomInvitePayment {
+  id: string;
+  /** Boosts at the address now, unconfirmed included. */
+  received: number;
+  confirmed: number;
 }
 
 /** An invitation this wallet sent for the room it hosts. */
@@ -102,6 +124,8 @@ export interface RoomIssuedInvite {
   label: string;
   /** Their messaging key. */
   key: string;
+  /** This wallet's address made for the invitation, and what was asked for joining. */
+  pay: RoomPay | null;
 }
 
 /** A room invitation opened by this wallet. It never carries the token or the password. */
@@ -123,6 +147,8 @@ export interface RoomInvite {
   has_password: boolean;
   /** The room's link, for joining from a web browser instead. */
   link: string;
+  /** Where to pay the host, and what the host asks for joining (0: tips only). */
+  pay: RoomPay | null;
   /** The inscription it came from, when it came as a private note on the chain. */
   inscription: string | null;
 }
@@ -134,6 +160,10 @@ export interface CreateRoomInviteRequest {
   note?: string;
   /** Hours until the wallet stops offering to join; 0 for no end. Default 24. */
   hours?: number | null;
+  /** Add a fresh receive address of this wallet, so the invited person can send a tip. */
+  tip?: boolean;
+  /** Ask for this many boosts for joining (adds the address too). */
+  ask_boosts?: number | null;
 }
 
 export interface RoomInviteCreated {

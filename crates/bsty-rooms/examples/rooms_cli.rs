@@ -2,7 +2,7 @@
 //! `tools/rooms-e2e` exercise the same policy, start-up script and file list as the app.
 //!
 //!   rooms_cli csp <server>
-//!   rooms_cli init <server> <room> <name> <host:0|1> <password|-> <all|relay> <dark|light>
+//!   rooms_cli init <server> <room> <name> <host:0|1> <password|-> <all|relay> <dark|light> [tips]
 //!   rooms_cli page-url <room> <name>
 //!   rooms_cli bundle <path to vendor/mirotalk/public>
 //!   rooms_cli page <path to vendor/mirotalk/public/views/client.html>
@@ -48,7 +48,8 @@ fn main() {
             let server = RoomServer::parse(arg(1)).expect("server");
             let password = Some(arg(5).to_string()).filter(|p| p != "-");
             let policy = if arg(6) == "relay" { IcePolicy::Relay } else { IcePolicy::All };
-            let context = launch::context(&server, arg(2), arg(3), arg(4) == "1", password, policy, arg(7));
+            let mut context = launch::context(&server, arg(2), arg(3), arg(4) == "1", password, policy, arg(7));
+            context.tips = args.get(8).map(String::as_str) == Some("tips");
             println!("{}", launch::init_script(&context));
         }
         "page-url" => println!("{}", launch::page_url(false, arg(1), arg(2), true, true).expect("clean room name")),
@@ -71,6 +72,7 @@ fn main() {
                 host_key: arg(4),
                 host_name: arg(5),
                 note: "",
+                pay: None,
             };
             let invite = Invite::new(details, 1_766_000_000, 0).expect("a valid invitation");
             println!("{}", serde_json::json!({ "id": invite.id(), "token": invite.token, "room": invite.room }));

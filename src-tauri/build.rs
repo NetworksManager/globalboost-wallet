@@ -21,6 +21,8 @@ const COMMANDS: &[&str] = &[
     "rooms_invite_open_note",
     "rooms_invites_scan",
     "rooms_invite_browser",
+    "rooms_invite_payments",
+    "room_bridge_request",
     "room_bridge_identity",
     "room_bridge_verify",
     "room_bridge_host_proof",

@@ -85,6 +85,50 @@ async def main():
             await page.wait_for_timeout(500)
             await audit("Private note dialog")
             await page.keyboard.press("Escape")
+            # Video rooms inside the wallet: an opened invitation that asks for a payment, the
+            # open room with its invitation form and the list of invited people, and the two
+            # questions the room window can raise (a tip, a chat message to keep).
+            async def unlock_if_asked():
+                try:
+                    await page.get_by_role("dialog", name="Unlock your wallet").wait_for(timeout=1500)
+                except Exception:
+                    return
+                await page.get_by_label("Wallet password").fill("demo password")
+                await page.get_by_role("button", name="Unlock for 5 minutes").click()
+            PAY = "gb1qw508d6qejxtdg4y5r3zarvary0c5xw7k2j3wsu"
+            await page.locator("nav.nav").get_by_role("button", name=re.compile("^Meet on Boostr")).click()
+            await page.wait_for_timeout(500)
+            sealed = await page.evaluate("(pay) => window.__gbwMock.sealedInvite({ note: 'About the invoice', pay: { address: pay, amount: 500000000 } })", PAY)
+            await page.locator("#invite-text").fill(sealed)
+            await page.get_by_role("button", name="Open invitation").click()
+            await unlock_if_asked()
+            await page.get_by_role("article", name="Invitation from Dana").wait_for()
+            await page.wait_for_timeout(300)
+            await audit("Room invitation")
+            await page.get_by_role("button", name="Start a private room").click()
+            await page.get_by_role("button", name="Open in the wallet").click()
+            await page.get_by_role("heading", name="Your room is open").wait_for()
+            await page.locator("#invite-key").fill("gbmsg1q" + "a" * 58)
+            await page.locator("#invite-label").fill("Alice")
+            await page.locator("#invite-ask").fill("5")
+            await page.get_by_role("button", name="Make invitation").click()
+            await unlock_if_asked()
+            await page.get_by_text("The invitation for Alice is ready").wait_for()
+            await page.get_by_role("button", name="Check payments").click()
+            await page.wait_for_timeout(500)
+            await audit("Room open with invitation")
+            await page.evaluate("(pay) => window.__gbwMock.roomRequest({ kind: 'tip', name: 'Dana', address: pay, amount: 0 })", PAY)
+            await page.get_by_role("dialog", name="Send a private tip to Dana?").wait_for()
+            await page.wait_for_timeout(300)
+            await audit("Tip question")
+            await page.keyboard.press("Escape")
+            await page.evaluate("window.__gbwMock.roomRequest({ kind: 'pin', text: 'The invoice is 5 BSTY. Pay by Friday.', from: 'Dana' })")
+            await page.get_by_role("dialog", name="Keep this chat message as a private note?").wait_for()
+            await page.wait_for_timeout(300)
+            await audit("Keep message question")
+            await page.keyboard.press("Escape")
+            await page.get_by_role("button", name="Leave the room").click()
+            await page.wait_for_timeout(300)
             # The first-launch welcome (the pretend app shows it for ?firstrun). The page
             # reloads in dark mode, so the light pass sets the theme directly.
             await page.goto(URL + "?firstrun"); await page.wait_for_timeout(1500)

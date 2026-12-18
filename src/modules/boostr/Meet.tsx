@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { DoorOpen, ExternalLink, KeyRound, LogIn, LogOut, MailPlus, MonitorPlay, RefreshCw, Search, Send, ShieldCheck, Trash2, UserCheck, Video } from 'lucide-react';
+import { Coins, DoorOpen, ExternalLink, KeyRound, LogIn, LogOut, MailPlus, MonitorPlay, RefreshCw, Search, Send, ShieldCheck, Trash2, UserCheck, Video } from 'lucide-react';
 import { api, toAppError } from '../../lib/api';
 import { canOpenInWallet, useApp, withUnlock } from '../../lib/appstate';
 import { cleanRoomName, randomRoomName, roomUrl } from '../../lib/boostr';
-import { dateTime, shortId } from '../../lib/format';
-import type { RoomInvite, RoomInviteCreated, RoomSession } from '../../lib/types';
+import { dateTime, formatAmount, parseAmount, shortId } from '../../lib/format';
+import type { RoomInvite, RoomInviteCreated, RoomInvitePayment, RoomSession } from '../../lib/types';
 import { Button, Callout, CopyButton, Field, PageHead, Pill } from '../../ui';
-import { MeetPoints, WalletRoomPoints, serverName } from './MeetParts';
+import { MeetPoints, WalletRoomPoints, payHandoff, serverName } from './MeetParts';
 
 const MESSAGING_KEY = /^gbmsg1[02-9ac-hj-np-z]{50,}$/;
 
@@ -16,24 +16,44 @@ const MESSAGING_KEY = /^gbmsg1[02-9ac-hj-np-z]{50,}$/;
  * sending it on the chain, the content that Ordinals > Inscribe seals itself.
  */
 function InvitePanel({ session }: { session: RoomSession }) {
-  const { requestUnlock, refreshRooms, handToInscribe } = useApp();
+  const { requestUnlock, refreshRooms, handToInscribe, unit } = useApp();
   const [key, setKey] = useState('');
   const [label, setLabel] = useState('');
   const [note, setNote] = useState('');
+  const [tip, setTip] = useState(false);
+  const [ask, setAsk] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [made, setMade] = useState<RoomInviteCreated | null>(null);
+  const [paid, setPaid] = useState<Record<string, RoomInvitePayment>>({});
+  const [checking, setChecking] = useState(false);
   const cleanKey = key.trim();
   const keyError = cleanKey && !MESSAGING_KEY.test(cleanKey) ? 'A messaging key starts with gbmsg1. Ask them for theirs: Ordinals > Created by me > My messaging key.' : null;
+  const asked = ask.trim() ? parseAmount(ask, unit) : null;
+  const askError = asked && 'error' in asked ? asked.error : asked && asked.boosts <= 0 ? 'Enter an amount above zero, or leave this empty.' : null;
+  const askBoosts = asked && 'boosts' in asked ? asked.boosts : 0;
+  const anyPay = session.invitations.some((i) => i.pay);
+  const checkPayments = async () => {
+    setChecking(true);
+    try {
+      const found = await api.roomsInvitePayments();
+      setPaid(Object.fromEntries(found.map((f) => [f.id, f])));
+    } catch (e) {
+      setErr(toAppError(e).message);
+    } finally {
+      setChecking(false);
+    }
+  };
   const create = async () => {
     setBusy(true);
     setErr(null);
     try {
-      const created = await withUnlock({ requestUnlock }, () => api.roomsInviteCreate({ key: cleanKey, label: label.trim(), note: note.trim() }));
+      const created = await withUnlock({ requestUnlock }, () => api.roomsInviteCreate({ key: cleanKey, label: label.trim(), note: note.trim(), tip: tip || askBoosts > 0, ask_boosts: askBoosts || null }));
       setMade(created);
       setKey('');
       setLabel('');
       setNote('');
+      setAsk('');
       void refreshRooms();
     } catch (e) {
       setErr(toAppError(e).message);
@@ -59,8 +79,18 @@ function InvitePanel({ session }: { session: RoomSession }) {
             <input id="invite-note" className="input" value={note} maxLength={200} autoComplete="off" onChange={(e) => setNote(e.target.value)} />
           </Field>
         </div>
+        <fieldset className="stack meet-pay">
+          <legend>Payments (optional)</legend>
+          <label className="check">
+            <input type="checkbox" checked={tip || askBoosts > 0} disabled={askBoosts > 0} onChange={(e) => setTip(e.target.checked)} />
+            <span>Let them send me a private tip<br /><span className="muted small">Adds a new receive address of this wallet to the invitation. It is made for this one invitation and is only ever written inside it.</span></span>
+          </label>
+          <Field label={`Ask for a payment to join (${unit})`} htmlFor="invite-ask" error={askError} hint="Leave empty to ask for nothing. You see here what arrived, and you decide whom to admit: no server enforces it.">
+            <input id="invite-ask" className="input" inputMode="decimal" value={ask} autoComplete="off" onChange={(e) => setAsk(e.target.value)} />
+          </Field>
+        </fieldset>
         <div>
-          <Button type="submit" icon={<MailPlus aria-hidden="true" />} busy={busy} disabled={!cleanKey || !!keyError}>Make invitation</Button>
+          <Button type="submit" icon={<MailPlus aria-hidden="true" />} busy={busy} disabled={!cleanKey || !!keyError || !!askError}>Make invitation</Button>
         </div>
       </form>
       {err && <Callout kind="danger" role="alert"><p>{err}</p></Callout>}
@@ -90,10 +120,30 @@ function InvitePanel({ session }: { session: RoomSession }) {
         <div>
           <span className="small muted">Invited to this room</span>
           <ul className="meet-invited">
-            {session.invitations.map((i) => (
-              <li key={i.id}><UserCheck size={16} aria-hidden="true" /> <span>{i.label}</span> <span className="mono small muted">{shortId(i.key, 10)}</span></li>
-            ))}
+            {session.invitations.map((i) => {
+              const got = paid[i.id];
+              return (
+                <li key={i.id}>
+                  <UserCheck size={16} aria-hidden="true" /> <span>{i.label}</span> <span className="mono small muted">{shortId(i.key, 10)}</span>
+                  {i.pay && (
+                    <span className="small">
+                      {i.pay.amount > 0 ? `Asked ${formatAmount(i.pay.amount, unit)}.` : 'Can tip.'}{' '}
+                      {got
+                        ? got.received > 0
+                          ? `Received ${formatAmount(got.received, unit)}${got.confirmed >= got.received ? ', confirmed' : got.confirmed > 0 ? ` (${formatAmount(got.confirmed, unit)} confirmed)` : ', not confirmed yet'}.`
+                          : 'Nothing received yet.'
+                        : ''}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
+          {anyPay && (
+            <div className="btn-row" style={{ marginTop: '0.5rem' }}>
+              <Button size="sm" icon={<Coins aria-hidden="true" />} busy={checking} tip="Looks at this wallet's coins for payments to the addresses of these invitations." onClick={checkPayments}>Check payments</Button>
+            </div>
+          )}
         </div>
       )}
     </section>
@@ -102,7 +152,7 @@ function InvitePanel({ session }: { session: RoomSession }) {
 
 /** One opened invitation: who it says it is from, where it leads, and the ways to join. */
 function InviteCard({ invite }: { invite: RoomInvite }) {
-  const { rooms, settings, launchMeet, removeRoomInvite, toast } = useApp();
+  const { rooms, settings, launchMeet, removeRoomInvite, toast, handToSend, unit } = useApp();
   const [browser, setBrowser] = useState<{ url: string; password: string | null } | null>(null);
   const [busy, setBusy] = useState<'wallet' | 'browser' | null>(null);
   const inWallet = canOpenInWallet(rooms);
@@ -150,6 +200,12 @@ function InviteCard({ invite }: { invite: RoomInvite }) {
           <p><span className="mono">{serverName(invite.server)}</span> is not the room server in your Settings. It will see the room name, the name you show and {torOn ? 'a Tor address, not yours' : 'your IP address'}. The wallet opens the room only if that server is a no-recording GlobalBoost room server.</p>
         </Callout>
       )}
+      {invite.pay && invite.pay.amount > 0 && (
+        <Callout kind="info" title={`Asks ${formatAmount(invite.pay.amount, unit)} to join`}>
+          <p>The host asks for this payment and lets you in after seeing it arrive. The address came inside this invitation. Paying opens the Send screen with it filled in; you review and confirm there.</p>
+          <Button icon={<Coins aria-hidden="true" />} onClick={() => handToSend(payHandoff(invite.pay!, invite.host_name))}>Pay in Send</Button>
+        </Callout>
+      )}
       {invite.expired && <Callout kind="danger" role="alert"><p>This invitation has ended. Ask for a new one.</p></Callout>}
       <div className="btn-row">
         {inWallet && (
@@ -158,6 +214,7 @@ function InviteCard({ invite }: { invite: RoomInvite }) {
           </Button>
         )}
         <Button variant={inWallet ? 'secondary' : 'primary'} icon={<ExternalLink aria-hidden="true" />} busy={busy === 'browser'} disabled={invite.expired} onClick={openBrowser}>Join in my web browser</Button>
+        {invite.pay && invite.pay.amount === 0 && <Button icon={<Coins aria-hidden="true" />} tip="Opens Send with the address from this invitation filled in. You choose the amount and confirm there." onClick={() => handToSend(payHandoff(invite.pay!, invite.host_name))}>Send a private tip</Button>}
         <Button variant="ghost" icon={<Trash2 aria-hidden="true" />} onClick={() => removeRoomInvite(invite.id)}>Remove</Button>
       </div>
       {!!session && !here && <p className="small muted" style={{ margin: 0 }}>Leave the room that is open before you join this one.</p>}
@@ -235,7 +292,7 @@ export function inviteText(session: Pick<RoomSession, 'link' | 'password'>): str
 
 /** The room that is open in the wallet's room window. */
 function OpenRoom({ session }: { session: RoomSession }) {
-  const { launchMeet, closeRoom, settings } = useApp();
+  const { launchMeet, closeRoom, settings, handToSend } = useApp();
   const others = Math.max(0, session.participants - 1);
   const status = !session.joined
     ? 'Opening. Allow the camera and microphone if your system asks.'
@@ -262,6 +319,11 @@ function OpenRoom({ session }: { session: RoomSession }) {
       <div className="btn-row">
         <Button variant="primary" icon={<MonitorPlay aria-hidden="true" />} onClick={() => launchMeet({ room: session.room, address: false, host: session.host, password: session.password }, 'wallet')}>Show the room window</Button>
         <CopyButton text={inviteText(session)} label={session.password ? 'Copy invitation (link and password)' : 'Copy invitation'} />
+        {session.pay && (
+          <Button icon={<Coins aria-hidden="true" />} tip="Opens Send with the address from your invitation filled in. Nothing is sent until you confirm there." onClick={() => handToSend(payHandoff(session.pay!, session.invited_by?.name ?? ''))}>
+            {session.pay.amount > 0 ? 'Pay what was asked' : 'Send a private tip'}
+          </Button>
+        )}
         <Button icon={<LogOut aria-hidden="true" />} onClick={closeRoom}>Leave the room</Button>
       </div>
       {session.invited_by && (

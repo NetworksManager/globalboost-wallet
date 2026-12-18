@@ -70,6 +70,32 @@ pub struct Invite {
     /// Unix seconds after which the wallet no longer offers to join. 0: no end.
     #[serde(default)]
     pub expires: u64,
+    /// Where the invited person can pay the host: a tip, or what the host asks for joining.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pay: Option<PayRequest>,
+}
+
+/// A receive address of the host's wallet, made for this one invitation, and the amount
+/// the host asks for joining (0: nothing asked, the address is for tips).
+///
+/// It travels only inside the sealed invitation: the room server never sees an address or
+/// an amount, and no two invitations share an address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PayRequest {
+    pub address: String,
+    /// In boosts (1 BSTY = 100,000,000 boosts).
+    #[serde(default)]
+    pub amount: u64,
+}
+
+impl PayRequest {
+    /// The shape of an address and an amount a wallet can hold. Whether the address is valid
+    /// on this network is checked by the wallet's Send screen, as for any address.
+    fn check(&self) -> bool {
+        (14..=100).contains(&self.address.len())
+            && self.address.bytes().all(|b| b.is_ascii_alphanumeric())
+            && self.amount <= i64::MAX as u64
+    }
 }
 
 fn plain_line(s: &str, max: usize) -> bool {
@@ -77,7 +103,7 @@ fn plain_line(s: &str, max: usize) -> bool {
 }
 
 /// What the host knows when inviting someone.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Details<'a> {
     pub server: &'a RoomServer,
     pub room: &'a str,
@@ -86,6 +112,7 @@ pub struct Details<'a> {
     pub host_key: &'a str,
     pub host_name: &'a str,
     pub note: &'a str,
+    pub pay: Option<PayRequest>,
 }
 
 impl Invite {
@@ -103,6 +130,7 @@ impl Invite {
             note: details.note.trim().to_string(),
             created: now,
             expires: if valid_secs == 0 { 0 } else { now.saturating_add(valid_secs) },
+            pay: details.pay,
         };
         invite.check()?;
         Ok(invite)
@@ -145,6 +173,9 @@ impl Invite {
         }
         if self.expires != 0 && self.expires < self.created {
             return Err(InviteError::Invalid("dates"));
+        }
+        if self.pay.as_ref().is_some_and(|pay| !pay.check()) {
+            return Err(InviteError::Invalid("payment address"));
         }
         Ok(())
     }
@@ -215,6 +246,7 @@ mod tests {
             host_key: HOST_KEY,
             host_name: "Bruce",
             note: "Call about the invoice",
+            pay: None,
         };
         Invite::new(details, 1_766_000_000, 86_400).unwrap()
     }
@@ -238,8 +270,15 @@ mod tests {
     #[test]
     fn a_room_without_a_password_and_without_an_end() {
         let server = RoomServer::parse("https://boostr.live").unwrap();
-        let details =
-            Details { server: &server, room: "open-room", password: None, host_key: HOST_KEY, host_name: "", note: "" };
+        let details = Details {
+            server: &server,
+            room: "open-room",
+            password: None,
+            host_key: HOST_KEY,
+            host_name: "",
+            note: "",
+            pay: None,
+        };
         let i = Invite::new(details, 10, 0).unwrap();
         assert_eq!(i.password(), None);
         assert_eq!(i.host_name, "Guest");
@@ -247,6 +286,49 @@ mod tests {
         let json = String::from_utf8(i.to_json()).unwrap();
         assert!(!json.contains("password") && !json.contains("note"));
         assert_eq!(Invite::from_note(CONTENT_TYPE, json.as_bytes()).unwrap(), i);
+    }
+
+    #[test]
+    fn can_carry_an_address_to_pay_the_host_and_an_amount_asked_for_joining() {
+        let server = RoomServer::parse("https://boostr.live").unwrap();
+        let address = "gb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
+        let details = |pay| Details {
+            server: &server,
+            room: "gb-k3v9q2m7xatpw4n8c2hs5d",
+            password: None,
+            host_key: HOST_KEY,
+            host_name: "Bruce",
+            note: "",
+            pay,
+        };
+        let asked =
+            Invite::new(details(Some(PayRequest { address: address.into(), amount: 500_000_000 })), 10, 0).unwrap();
+        let read = Invite::from_note(CONTENT_TYPE, &asked.to_json()).unwrap();
+        assert_eq!(read.pay, Some(PayRequest { address: address.into(), amount: 500_000_000 }));
+        // Tips only: an address and no amount. An older invitation has neither.
+        let tips = Invite::new(details(Some(PayRequest { address: address.into(), amount: 0 })), 10, 0).unwrap();
+        assert_eq!(Invite::from_note(CONTENT_TYPE, &tips.to_json()).unwrap().pay.unwrap().amount, 0);
+        let none = Invite::new(details(None), 10, 0).unwrap();
+        assert!(!String::from_utf8(none.to_json()).unwrap().contains("pay"));
+        // Anything that is not the shape of an address is refused, when made and when read.
+        for bad in [
+            "",
+            "short",
+            "gb1q with spaces in it",
+            "bitcoin:gb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?amount=1",
+            &"a".repeat(101),
+        ] {
+            let pay = Some(PayRequest { address: bad.to_string(), amount: 1 });
+            assert_eq!(Invite::new(details(pay.clone()), 10, 0), Err(InviteError::Invalid("payment address")), "{bad}");
+            let mut forged = none.clone();
+            forged.pay = pay;
+            assert_eq!(
+                Invite::from_note(CONTENT_TYPE, &forged.to_json()),
+                Err(InviteError::Invalid("payment address"))
+            );
+        }
+        let too_much = Some(PayRequest { address: address.into(), amount: u64::MAX });
+        assert_eq!(Invite::new(details(too_much), 10, 0), Err(InviteError::Invalid("payment address")));
     }
 
     #[test]

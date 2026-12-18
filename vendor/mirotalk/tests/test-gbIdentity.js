@@ -545,7 +545,11 @@ describe('[GlobalBoost] wallet identity', () => {
                 host: true,
                 wallet: {
                     room_bridge_verify: ({ claim }) =>
-                        claim.fp === FP_B ? { ok: true, label: '<b>Alice</b>' } : { ok: false, label: 'ignored' },
+                        claim.id === 'aaaaaaaaaaaaaaaa'
+                            ? { ok: true, label: 'Dave', asked: true }
+                            : claim.fp === FP_B
+                              ? { ok: true, label: '<b>Alice</b>' }
+                              : { ok: false, label: 'ignored', asked: true },
                 },
             });
             p.window.eval(lobbySource + '\nwindow.RoomLobby = RoomLobby;');
@@ -571,6 +575,7 @@ describe('[GlobalBoost] wallet identity', () => {
                 { peer_id: 'a', peer_name: 'Alice', gb_identity: claimFor(FP_B) },
                 { peer_id: 'b', peer_name: 'Bob', gb_identity: claimFor(FP_A) },
                 { peer_id: 'c', peer_name: 'Carol', gb_identity: null },
+                { peer_id: 'd', peer_name: 'Dave', gb_identity: claimFor(FP_B, 'aaaaaaaaaaaaaaaa') },
             ]);
             await p.settle();
             const lines = Array.from(elements.list.querySelectorAll('.lobby-peer-identity'));
@@ -580,12 +585,13 @@ describe('[GlobalBoost] wallet identity', () => {
                     ['Your invitation: <b>Alice</b>', 'yours', false],
                     ['Shows an invitation that is not yours', 'unknown', false],
                     ['No invitation shown', 'none', false],
+                    ['Your invitation: Dave. You asked for a payment: check it in the wallet', 'yours', false],
                 ]
             );
             assert.equal(elements.list.querySelector('b'), null, 'labels are text, never markup');
             assert.deepEqual(
                 Array.from(elements.list.querySelectorAll('.lobby-peer-name'), (n) => n.textContent),
-                ['Alice', 'Bob', 'Carol']
+                ['Alice', 'Bob', 'Carol', 'Dave']
             );
         });
 

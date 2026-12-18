@@ -34,6 +34,10 @@ pub struct LaunchContext {
     pub ice_policy: IcePolicy,
     /// "dark" or "light", as in the wallet.
     pub theme: String,
+    /// The invitation this visit uses has an address to pay the host: the room shows a
+    /// "Send a private tip" button. The address itself stays in the wallet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tips: bool,
 }
 
 /// A display name fit to show to others: no control characters, trimmed, at most 64 characters.
@@ -152,6 +156,7 @@ pub fn context(
         password: password.filter(|p| !p.is_empty()),
         ice_policy,
         theme: if theme == "light" { "light".into() } else { "dark".into() },
+        tips: false,
     }
 }
 

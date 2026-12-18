@@ -20,7 +20,7 @@ use crate::state::AppState;
 use bsty_ordinals::bitcoin::secp256k1::PublicKey;
 use bsty_ordinals::flow;
 use bsty_ordinals::sealed;
-use bsty_rooms::invite::{self, Invite};
+use bsty_rooms::invite::{self, Invite, PayRequest};
 use bsty_rooms::policy::{self, Plan, PolicyError};
 use bsty_rooms::probe::{self, ProbeError, ServerInfo};
 use bsty_rooms::proof;
@@ -254,8 +254,11 @@ pub async fn open_room<R: Runtime>(
         (None, true, false) => None,
         (None, false, _) => req.password.filter(|p| !p.is_empty()),
     };
-    let context =
+    let mut context =
         launch::context(&server, &room, &display_name, host, password.clone(), plan.ice_policy, &s.appearance.theme);
+    // The room shows "Send a private tip" when the invitation has an address for it. The
+    // address stays here: the room window can only ask for the tip screen to be shown.
+    context.tips = invited.as_ref().is_some_and(|i| i.pay.is_some());
     let script = launch::init_script(&context);
     #[cfg(feature = "rooms-smoke")]
     let script = format!("{script}\n{}", rooms::SMOKE_SCRIPT);
@@ -402,6 +405,8 @@ pub struct InviteView {
     pub has_password: bool,
     /// The room's link on that server, for joining from a web browser instead.
     pub link: String,
+    /// Where to pay the host, and what the host asks for joining (0: tips only).
+    pub pay: Option<PayRequest>,
     /// The inscription it came from, when it came as a private note on the chain.
     pub inscription: Option<String>,
 }
@@ -422,6 +427,7 @@ fn invite_view(state: &AppState, invite: &Invite, inscription: Option<String>) -
         expired: invite.expired(inscriptions::now()),
         has_password: !invite.password.is_empty(),
         link: invite.server().join_url(&invite.room).unwrap_or_default(),
+        pay: invite.pay.clone(),
         inscription,
     }
 }
@@ -487,6 +493,14 @@ pub struct CreateInviteRequest {
     /// Hours until the wallet stops offering to join. 0: no end. Default 24.
     #[serde(default)]
     pub hours: Option<u32>,
+    /// Put a fresh receive address of this wallet into the invitation, so the invited
+    /// person can send a tip.
+    #[serde(default)]
+    pub tip: bool,
+    /// Ask for this many boosts for joining (also adds the address). The host checks the
+    /// payment and admits the person; nothing is enforced by a server.
+    #[serde(default)]
+    pub ask_boosts: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -531,6 +545,19 @@ pub async fn rooms_invite_create(state: State<'_, AppState>, req: CreateInviteRe
         ));
     }
     let hours = req.hours.unwrap_or(24).min(24 * 30);
+    let label = match req.label.trim() {
+        "" => format!("{}\u{2026}{}", &recipient_key[..10], &recipient_key[recipient_key.len() - 6..]),
+        l => launch::clean_display_name(l),
+    };
+    // One new address per invitation: payments from different people never share an
+    // address, and the address is only ever written inside the sealed invitation.
+    let ask = req.ask_boosts.filter(|a| *a > 0);
+    let pay = if req.tip || ask.is_some() {
+        let address = state.wallet_rpc()?.get_new_address(&format!("Video room: {label}"), "bech32").await?;
+        Some(PayRequest { address, amount: ask.unwrap_or(0) })
+    } else {
+        None
+    };
     let details = invite::Details {
         server: &server,
         room: &room,
@@ -538,15 +565,12 @@ pub async fn rooms_invite_create(state: State<'_, AppState>, req: CreateInviteRe
         host_key: &host_key,
         host_name: &host_name,
         note: &req.note,
+        pay: pay.clone(),
     };
     let invite = Invite::new(details, inscriptions::now(), u64::from(hours) * 3600).map_err(invite_error)?;
     let body = invite.to_json();
     let sealed_bytes = seal_invite(&invite, recipient, own.public())?;
 
-    let label = match req.label.trim() {
-        "" => format!("{}\u{2026}{}", &recipient_key[..10], &recipient_key[recipient_key.len() - 6..]),
-        l => launch::clean_display_name(l),
-    };
     {
         let mut slot = state.room.lock().unwrap();
         let session = slot
@@ -561,6 +585,7 @@ pub async fn rooms_invite_create(state: State<'_, AppState>, req: CreateInviteRe
             token: invite.token.clone(),
             label: label.clone(),
             key: recipient_key.clone(),
+            pay,
         });
     }
     use base64::Engine;
@@ -683,6 +708,147 @@ pub async fn rooms_invites_scan(state: State<'_, AppState>) -> AppResult<Vec<Inv
     Ok(found)
 }
 
+/// What has arrived at the address of one invitation.
+#[derive(Serialize)]
+pub struct InvitePayment {
+    pub id: String,
+    /// Boosts at the address now, unconfirmed included.
+    pub received: i64,
+    /// Of those, in a block.
+    pub confirmed: i64,
+}
+
+/// Host: what has been paid to the addresses of this room's invitations. For the host to
+/// look at before admitting someone who was asked to pay; the room window never sees it.
+#[tauri::command]
+pub async fn rooms_invite_payments(state: State<'_, AppState>) -> AppResult<Vec<InvitePayment>> {
+    let wanted: Vec<(String, String)> = {
+        let slot = state.room.lock().unwrap();
+        let Some(session) = slot.as_ref().filter(|s| s.host) else { return Ok(Vec::new()) };
+        session.issued.iter().filter_map(|i| Some((i.id.clone(), i.pay.as_ref()?.address.clone()))).collect()
+    };
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let coins = state.wallet_rpc()?.list_unspent(0, true).await?;
+    Ok(payments(&wanted, coins.iter().map(|c| (c.address.as_deref(), c.amount.to_boost(), c.confirmations))))
+}
+
+/// Sum the wallet's coins per invitation address.
+fn payments<'a>(
+    wanted: &[(String, String)],
+    coins: impl Iterator<Item = (Option<&'a str>, i64, i64)> + Clone,
+) -> Vec<InvitePayment> {
+    wanted
+        .iter()
+        .map(|(id, address)| {
+            let at = coins.clone().filter(|(a, _, _)| *a == Some(address.as_str()));
+            InvitePayment {
+                id: id.clone(),
+                received: at.clone().map(|(_, amount, _)| amount).sum(),
+                confirmed: at.filter(|(_, _, confirmations)| *confirmations > 0).map(|(_, amount, _)| amount).sum(),
+            }
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------
+// Requests from the room window: it can ask, the main window shows, the user decides
+// ---------------------------------------------------------------------------------------
+
+/// What the room window may ask the wallet to show. Neither carries an address or an
+/// amount: a tip goes to the address inside the invitation, which the room never sees.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RoomRequest {
+    /// "Send a private tip" was pressed in the room.
+    Tip,
+    /// Keep a chat message as a private note.
+    Pin { text: String, from: String },
+}
+
+pub const MAX_PIN_CHARS: usize = 4000;
+const REQUEST_GAP: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// A chat message as the wallet will show and keep it: line breaks and tabs stay; other
+/// control characters go, and so do the characters that reorder text on screen, so what
+/// the user reads in the wallet is what gets kept. At most [`MAX_PIN_CHARS`] characters.
+pub fn clean_pin_text(text: &str) -> String {
+    let reorders = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}');
+    let cleaned: String = text
+        .chars()
+        .filter(|c| (!c.is_control() || matches!(c, '\n' | '\t')) && !reorders(*c))
+        .take(MAX_PIN_CHARS)
+        .collect();
+    cleaned.trim().to_string()
+}
+
+/// The request as the main window is told about it.
+fn request_event(session: &RoomSession, request: RoomRequest) -> AppResult<serde_json::Value> {
+    match request {
+        RoomRequest::Tip => {
+            let invite = session.invite.as_ref();
+            let pay = invite.and_then(|i| i.pay.as_ref()).ok_or_else(|| {
+                AppError::new(
+                    "rooms_no_tip",
+                    "This room has no address for tips. The host can add one to an invitation.",
+                )
+            })?;
+            Ok(serde_json::json!({
+                "kind": "tip",
+                "name": invite.map(|i| i.host_name.clone()).unwrap_or_default(),
+                "address": pay.address,
+                "amount": pay.amount,
+            }))
+        }
+        RoomRequest::Pin { text, from } => {
+            let text = clean_pin_text(&text);
+            if text.is_empty() {
+                return Err(AppError::new("rooms_empty_pin", "There is no text in this message to keep."));
+            }
+            Ok(serde_json::json!({ "kind": "pin", "text": text, "from": launch::clean_display_name(&from) }))
+        }
+    }
+}
+
+/// The room window asks the wallet to show something to the user: the tip screen, or a
+/// chat message to keep as a private note. This command sends nothing and inscribes
+/// nothing. It tells the main window, which shows the request and lets the user decide,
+/// with the wallet's usual Send or Inscribe screens after that.
+#[tauri::command]
+pub fn room_bridge_request<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    state: State<'_, AppState>,
+    request: RoomRequest,
+) -> AppResult<()> {
+    only_room_window(&webview)?;
+    let event = {
+        let slot = state.room.lock().unwrap();
+        let session = slot.as_ref().ok_or_else(|| AppError::new("rooms_closed", "The room is closed."))?;
+        request_event(session, request)?
+    };
+    // One request at a time, so a page cannot flood the wallet with dialogs.
+    {
+        let mut last = state.room_request_at.lock().unwrap();
+        if last.is_some_and(|at| at.elapsed() < REQUEST_GAP) {
+            return Err(AppError::new(
+                "rooms_request_busy",
+                "One moment: the wallet is still showing your last request.",
+            ));
+        }
+        *last = Some(std::time::Instant::now());
+    }
+    app.emit_to("main", "room-request", event)
+        .map_err(|e| AppError::new("rooms_request_failed", format!("The wallet window could not be reached: {e}")))?;
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------------------
 // Identity in the room: proofs for the room window, never tokens
 // ---------------------------------------------------------------------------------------
@@ -759,6 +925,7 @@ mod tests {
             host_key: &host_key,
             host_name: "Bruce",
             note: "About the invoice",
+            pay: None,
         };
         Invite::new(details, 1_766_000_000, 86_400).unwrap()
     }
@@ -787,6 +954,72 @@ mod tests {
         assert_eq!(open_sealed(&alice, &body).unwrap(), invite);
         assert_eq!(open_sealed(&host, &body).unwrap(), invite, "the host can read its own invitation");
         assert_eq!(open_sealed(&eve, &body).unwrap_err().code, "rooms_invite_not_for_you");
+    }
+
+    #[test]
+    fn payments_are_counted_per_invitation_address() {
+        let wanted = vec![("a".to_string(), "gb1qalice".to_string()), ("b".to_string(), "gb1qbob".to_string())];
+        let coins = [
+            (Some("gb1qalice"), 300_000_000, 0),
+            (Some("gb1qalice"), 200_000_000, 3),
+            (Some("gb1qother"), 900_000_000, 10),
+            (None, 50, 1),
+        ];
+        let found = payments(&wanted, coins.iter().copied());
+        assert_eq!((found[0].id.as_str(), found[0].received, found[0].confirmed), ("a", 500_000_000, 200_000_000));
+        assert_eq!((found[1].id.as_str(), found[1].received, found[1].confirmed), ("b", 0, 0));
+    }
+
+    /// The room window can only ask. What it asks is turned into something for the main
+    /// window to show; an address or an amount never comes from the room.
+    #[test]
+    fn room_requests_carry_no_address_from_the_room_and_only_clean_text() {
+        let server = RoomServer::parse("https://rooms.example.org").unwrap();
+        let plan = policy::plan(false, policy::TorMedia::Relay, PLATFORM, &server).unwrap();
+        let mut invite = an_invite(&key(1));
+        let mut session = RoomSession {
+            room: invite.room.clone(),
+            csp: csp::room_csp(&server),
+            server,
+            name: "Guest".into(),
+            host: false,
+            password: None,
+            plan,
+            joined: true,
+            presenter: false,
+            participants: 2,
+            invite: Some(invite.clone()),
+            issued: Vec::new(),
+            fingerprint: None,
+        };
+        // No address in the invitation: there is nothing to tip to, whatever the room says.
+        assert_eq!(request_event(&session, RoomRequest::Tip).unwrap_err().code, "rooms_no_tip");
+        invite.pay = Some(PayRequest { address: "gb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".into(), amount: 0 });
+        session.invite = Some(invite);
+        let tip = request_event(&session, RoomRequest::Tip).unwrap();
+        assert_eq!(tip["kind"], "tip");
+        assert_eq!(tip["address"], "gb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx");
+        assert_eq!(tip["name"], "Bruce");
+        // The request type has no field for an address or an amount.
+        let parsed: RoomRequest =
+            serde_json::from_str(r#"{"kind":"tip","address":"gb1qattacker","amount":1}"#).unwrap();
+        assert_eq!(request_event(&session, parsed).unwrap()["address"], "gb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx");
+        assert!(serde_json::from_str::<RoomRequest>(r#"{"kind":"send","address":"gb1q"}"#).is_err());
+
+        let pin = request_event(
+            &session,
+            RoomRequest::Pin {
+                text: "  line one\nline\u{0007} two\u{202e}\t!  ".into(),
+                from: " Al\u{0000}ice ".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(pin["text"], "line one\nline two\t!");
+        assert_eq!(pin["from"], "Alice");
+        let long = request_event(&session, RoomRequest::Pin { text: "x".repeat(10_000), from: String::new() }).unwrap();
+        assert_eq!(long["text"].as_str().unwrap().len(), MAX_PIN_CHARS);
+        let empty = RoomRequest::Pin { text: " \n ".into(), from: "A".into() };
+        assert_eq!(request_event(&session, empty).unwrap_err().code, "rooms_empty_pin");
     }
 
     #[test]

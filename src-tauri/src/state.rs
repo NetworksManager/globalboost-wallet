@@ -90,6 +90,8 @@ pub struct AppState {
     pub room_no_webrtc: AtomicBool,
     /// Room invitations opened on this computer, by their public name. Memory only.
     pub room_invites: Mutex<HashMap<String, bsty_rooms::Invite>>,
+    /// When the room window last asked the wallet to show something (one request at a time).
+    pub room_request_at: Mutex<Option<std::time::Instant>>,
 }
 
 impl AppState {

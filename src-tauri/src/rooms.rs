@@ -21,6 +21,7 @@
 
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
+use bsty_rooms::invite::PayRequest;
 use bsty_rooms::policy::{Plan, Platform};
 use bsty_rooms::proof::{self, ProofError, Role};
 use bsty_rooms::{assets, csp, launch, RoomServer};
@@ -77,6 +78,8 @@ pub struct IssuedInvite {
     pub label: String,
     /// The invited person's messaging key (`gbmsg1...`).
     pub key: String,
+    /// The address made for this invitation, and what was asked for joining.
+    pub pay: Option<PayRequest>,
 }
 
 /// What the main window is told about the open room.
@@ -99,6 +102,9 @@ pub struct SessionView {
     pub invited_by: Option<InvitedBy>,
     /// Hosting: who was invited to this room from this wallet (the label and the messaging key).
     pub invitations: Vec<IssuedView>,
+    /// Joined with an invitation that has an address to pay the host (a tip, or what was
+    /// asked for joining). The room window is never given it.
+    pub pay: Option<PayRequest>,
 }
 
 /// Who an invitation says it is from. A private note does not prove its sender: the key is
@@ -125,6 +131,9 @@ pub struct Verdict {
     /// Who it is, in this wallet's words: the label the host gave the invited person, or the
     /// name in the invitation. Empty when not verified.
     pub label: String,
+    /// Host: this invitation asked for a payment to join. Only the fact: amounts and what
+    /// has arrived are shown in the wallet's main window, never to the room window.
+    pub asked: bool,
 }
 
 /// An issued invitation as the main window sees it. No token.
@@ -133,6 +142,8 @@ pub struct IssuedView {
     pub id: String,
     pub label: String,
     pub key: String,
+    /// This wallet's address made for the invitation, and what was asked for joining.
+    pub pay: Option<PayRequest>,
 }
 
 impl RoomSession {
@@ -152,8 +163,14 @@ impl RoomSession {
             invitations: self
                 .issued
                 .iter()
-                .map(|i| IssuedView { id: i.id.clone(), label: i.label.clone(), key: i.key.clone() })
+                .map(|i| IssuedView {
+                    id: i.id.clone(),
+                    label: i.label.clone(),
+                    key: i.key.clone(),
+                    pay: i.pay.clone(),
+                })
                 .collect(),
+            pay: self.invite.as_ref().and_then(|i| i.pay.clone()),
         }
     }
 }
@@ -190,9 +207,11 @@ impl RoomSession {
             return Verdict::default();
         }
         match self.issued.iter().find(|i| i.id == claim.id) {
-            Some(issued) if proof::verify(Role::Guest, &issued.token, &self.room, &claim.fp, &claim.proof) => {
-                Verdict { ok: true, label: issued.label.clone() }
-            }
+            Some(issued) if proof::verify(Role::Guest, &issued.token, &self.room, &claim.fp, &claim.proof) => Verdict {
+                ok: true,
+                label: issued.label.clone(),
+                asked: issued.pay.as_ref().is_some_and(|pay| pay.amount > 0),
+            },
             _ => Verdict::default(),
         }
     }
@@ -215,7 +234,7 @@ impl RoomSession {
                 if claim.id == invite.id()
                     && proof::verify(Role::Host, &invite.token, &self.room, &claim.fp, &claim.proof) =>
             {
-                Verdict { ok: true, label: invite.host_name.clone() }
+                Verdict { ok: true, label: invite.host_name.clone(), asked: false }
             }
             _ => Verdict::default(),
         }
@@ -501,6 +520,7 @@ mod tests {
             host_key: HOST_KEY,
             host_name: &host.name,
             note: "",
+            pay: None,
         };
         let invite = bsty_rooms::Invite::new(details, 1_766_000_000, 3600).unwrap();
         host.issued.push(IssuedInvite {
@@ -508,6 +528,7 @@ mod tests {
             token: invite.token.clone(),
             label: label.into(),
             key: "gbmsg1guest".into(),
+            pay: None,
         });
         invite
     }
@@ -523,12 +544,20 @@ mod tests {
         // The guest's gets the claim to show.
         let claim = guest.guest_claim(&FP_GUEST.to_lowercase()).unwrap().expect("joined with an invitation");
         assert_eq!(claim.fp, FP_GUEST, "normalized");
-        assert_eq!(host.verify_guest(&claim), Verdict { ok: true, label: "Alice".into() });
+        assert_eq!(host.verify_guest(&claim), Verdict { ok: true, label: "Alice".into(), asked: false });
+        // An invitation that asked for a payment says so, and nothing about amounts.
+        host.issued[0].pay =
+            Some(PayRequest { address: "gb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".into(), amount: 5 });
+        assert!(host.verify_guest(&claim).asked);
+        assert!(!serde_json::to_string(&host.verify_guest(&claim)).unwrap().contains("gb1q"));
+        host.issued[0].pay =
+            Some(PayRequest { address: "gb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".into(), amount: 0 });
+        assert!(!host.verify_guest(&claim).asked, "a tip address asks for nothing");
 
         // The host answers for the same invitation, with its own certificate.
         let answer = host.host_claim(&claim.id).expect("an invitation of this room");
         assert_eq!((answer.id.as_str(), answer.fp.as_str()), (claim.id.as_str(), FP_HOST));
-        assert_eq!(guest.verify_host(&answer), Verdict { ok: true, label: "Bruce".into() });
+        assert_eq!(guest.verify_host(&answer), Verdict { ok: true, label: "Bruce".into(), asked: false });
 
         // A guest claim is not a host claim, and the other way round.
         assert!(!guest.verify_host(&claim).ok);

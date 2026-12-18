@@ -107,9 +107,18 @@ function RecipientRow({ row, index, onChange, onRemove, network, unit, canRemove
 }
 
 export function Send() {
-  const { wallet, unit, settings, navigate, openEditor, toast, dataVersion } = useApp();
+  const { wallet, unit, settings, navigate, openEditor, toast, dataVersion, takeSendHandoff, sendHandoffPending } = useApp();
   const network = (settings?.node.network ?? 'mainnet') as Network;
   const [rows, setRows] = useState<Row[]>([{ id: 1, address: '', amount: '', sendAll: false, label: '' }]);
+  const [handed, setHanded] = useState<string | null>(null);
+  // A recipient handed over by another screen (a tip from a video room) replaces the empty form, once.
+  useEffect(() => {
+    if (!sendHandoffPending) return;
+    const h = takeSendHandoff();
+    if (!h) return;
+    setRows([{ id: 1, address: h.address, amount: h.amount ? formatAmount(h.amount, unit, { withUnit: false }) : '', sendAll: false, label: h.label ?? '' }]);
+    setHanded(h.title);
+  }, [sendHandoffPending, takeSendHandoff, unit]);
   const [feeMode, setFeeMode] = useState<'slow' | 'normal' | 'fast' | 'custom'>('normal');
   const [customFee, setCustomFee] = useState('2');
   const [coinControl, setCoinControl] = useState(false);
@@ -192,6 +201,11 @@ export function Send() {
         helpTopic="coin-control"
         onHelp={(t) => navigate('help', { helpTopic: t })}
       />
+      {handed && (
+        <Callout kind="success" title={`Filled in for you: ${handed}`}>
+          <p>The address came inside your room invitation and was made for it alone, so the room server never saw it and it is not shared with anyone else's payment. Check the amount, then review and confirm as usual. Nothing has been sent. To decide which coins pay, turn on <em>Choose coins</em>.</p>
+        </Callout>
+      )}
       {wallet.watch_only && (
         <Callout kind="info" title="This is a watch-only wallet">
           <p>You can prepare the transaction here. Signing happens on your hardware wallet or with your multisig cosigners.</p>

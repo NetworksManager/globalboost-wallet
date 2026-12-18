@@ -16390,6 +16390,17 @@ function appendMessage(from, img, side, msg, privateMsg, msgId = null, to = '', 
                     style="color:#fff; border:none; background:transparent;"
                     onclick="toggleReactionPicker('${normalizedMsgId}', this)"
                 >😊</button>`;
+    // [GlobalBoost] Inside the wallet: ask the wallet to keep this message as a private note.
+    if (globalThis.GB_ROOM?.keepMessage && !isImageOnly) {
+        messageActionsHTML += `
+                <button
+                    id="msg-gbkeep-${chatMessagesId}"
+                    class="fas fa-thumbtack"
+                    style="color:#fff; border:none; background:transparent;"
+                    aria-label="Keep as a private note"
+                    onclick="gbKeepMessage('message-${chatMessagesId}', '${escapeJsString(getFrom)}')"
+                ></button>`;
+    }
     if (isSpeechSynthesisSupported && !isImageOnly) {
         messageActionsHTML += `
                 <button
@@ -16450,9 +16461,22 @@ function appendMessage(from, img, side, msg, privateMsg, msgId = null, to = '', 
         setTippy(getId('msg-copy-' + chatMessagesId), 'Copy', 'top');
         setTippy(getId('msg-reaction-' + chatMessagesId), 'React', 'top');
         setTippy(getId('msg-speech-' + chatMessagesId), 'Speech', 'top');
+        setTippy(getId('msg-gbkeep-' + chatMessagesId), 'Keep as a private note', 'top'); // [GlobalBoost]
     }
     chatMessagesId++;
     toggleMsgerEmptyNotice();
+}
+
+/**
+ * [GlobalBoost] Ask the wallet to keep a chat message as a private note. Nothing is written
+ * from here: the wallet's main window shows the text and the user decides there.
+ * @param {string} elementId id of the message text element
+ * @param {string} from sender name
+ */
+function gbKeepMessage(elementId, from) {
+    const element = getId(elementId);
+    if (!element || !window.GB_ROOM?.keepMessage) return;
+    window.GB_ROOM.keepMessage(element.innerText, from);
 }
 
 /**

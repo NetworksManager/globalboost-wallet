@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AppProvider } from '../../lib/appstate';
 import { App } from '../../App';
-import { MOCK_MESSAGING_KEY, boostrOpened, invoke, mockInviteNote, mockRoomEvent, mockSealedInvite, resetMockBoostr, resetMockInscribe, roomsOpened, setMockRoomsBlocked } from '../../lib/mock';
+import { MOCK_MESSAGING_KEY, boostrOpened, invoke, mockInviteNote, mockInviteReceived, mockRoomEvent, mockRoomRequest, mockSealedInvite, resetMockBoostr, resetMockInscribe, roomsOpened, setMockRoomsBlocked } from '../../lib/mock';
 import type { Settings, Tx } from '../../lib/types';
 
 const JOIN = 'https://boostr.live/join/';
@@ -272,7 +272,8 @@ describe('Video rooms inside the wallet', () => {
 
     await act(async () => fireEvent.click(within(panel).getByRole('button', { name: 'Leave the room' })));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Your room is open' })).toBeNull());
-    expect((screen.getByRole('button', { name: 'Start a private room' }) as HTMLButtonElement).disabled).toBe(false);
+    // The finished room's name is cleared a moment later: a fresh private room is offered again.
+    expect(((await screen.findByRole('button', { name: 'Start a private room' })) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('joining passes the room password from the invitation and never makes the guest a host', async () => {
@@ -595,5 +596,133 @@ describe('Invitations as private notes', () => {
     expect(within(card).getByText('k3v9q2m7xatpw4n8c2hs')).toBeTruthy();
     expect(within(card).getByText(/your browser does not use the wallet's Tor/)).toBeTruthy();
     expect(roomsOpened).toEqual([]);
+  });
+});
+
+describe('Tips, payments to join and kept messages', () => {
+  const ALICE_KEY = 'gbmsg1q' + 'a'.repeat(58);
+  const PAY_ADDRESS = 'gb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx';
+
+  async function unlock() {
+    const d = await screen.findByRole('dialog', { name: 'Unlock your wallet' });
+    fireEvent.change(within(d).getByLabelText('Wallet password'), { target: { value: 'secret password' } });
+    await act(async () => fireEvent.click(within(d).getByRole('button', { name: 'Unlock for 5 minutes' })));
+  }
+  const invitations = () => screen.getByRole('heading', { name: 'Invitations' }).closest('section') as HTMLElement;
+  async function openInvite(patch: Parameters<typeof mockSealedInvite>[0]) {
+    await startApp();
+    await go('Meet on Boostr');
+    fireEvent.change(within(invitations()).getByLabelText('Paste a sealed invitation'), { target: { value: mockSealedInvite(patch) } });
+    await act(async () => fireEvent.click(within(invitations()).getByRole('button', { name: 'Open invitation' })));
+    await unlock();
+    return screen.findByRole('article', { name: 'Invitation from Dana' }, { timeout: 3000 });
+  }
+  /** The Send screen as another screen filled it in. */
+  async function sendScreen() {
+    await screen.findByRole('heading', { name: 'Send' }, { timeout: 3000 });
+    return {
+      address: (screen.getByLabelText('Pay to address') as HTMLInputElement).value,
+      amount: (screen.getByLabelText('Amount (BSTY)') as HTMLInputElement).value,
+      label: (screen.getByLabelText('Label (only you see this)') as HTMLInputElement).value,
+    };
+  }
+
+  it('host: asks for a payment in the invitation and sees what arrived before admitting', async () => {
+    await startApp();
+    await go('Meet on Boostr');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start a private room' })));
+    await (await dialog()).openInWallet();
+    const panel = (await screen.findByRole('heading', { name: 'Your room is open' })).closest('section') as HTMLElement;
+    fireEvent.change(within(panel).getByLabelText('Their messaging key'), { target: { value: ALICE_KEY } });
+    fireEvent.change(within(panel).getByLabelText('What you call them'), { target: { value: 'Alice' } });
+    // Not an amount: said next to the field, and no invitation is made.
+    fireEvent.change(within(panel).getByLabelText('Ask for a payment to join (BSTY)'), { target: { value: 'five' } });
+    expect((within(panel).getByRole('button', { name: 'Make invitation' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(panel).getByLabelText('Ask for a payment to join (BSTY)'), { target: { value: '5' } });
+    // Asking for a payment needs an address in the invitation, so the tip box is on with it.
+    expect((within(panel).getByRole('checkbox', { name: /Let them send me a private tip/ }) as HTMLInputElement).checked).toBe(true);
+    await act(async () => fireEvent.click(within(panel).getByRole('button', { name: 'Make invitation' })));
+    await unlock();
+    await within(panel).findByText('The invitation for Alice is ready', {}, { timeout: 3000 });
+    const invited = (await within(panel).findByText('Invited to this room')).parentElement!;
+    await within(invited).findByText(/Asked 5\.00 BSTY\./);
+
+    const session = ((await invoke('rooms_overview')) as { session: { invitations: { pay: { address: string; amount: number } }[] } }).session;
+    const address = session.invitations[0].pay.address;
+    expect(session.invitations[0].pay.amount).toBe(500_000_000);
+    await act(async () => fireEvent.click(within(invited).getByRole('button', { name: 'Check payments' })));
+    await within(invited).findByText(/Nothing received yet\./);
+    mockInviteReceived.set(address, { received: 500_000_000, confirmed: 0 });
+    await act(async () => fireEvent.click(within(invited).getByRole('button', { name: 'Check payments' })));
+    await within(invited).findByText(/Received 5\.00 BSTY, not confirmed yet\./);
+    mockInviteReceived.set(address, { received: 500_000_000, confirmed: 500_000_000 });
+    await act(async () => fireEvent.click(within(invited).getByRole('button', { name: 'Check payments' })));
+    await within(invited).findByText(/Received 5\.00 BSTY, confirmed\./);
+  });
+
+  it('guest: an invitation that asks for a payment fills in Send, and sends nothing by itself', async () => {
+    const card = await openInvite({ pay: { address: PAY_ADDRESS, amount: 500_000_000 } });
+    expect(within(card).getByText('Asks 5.00 BSTY to join')).toBeTruthy();
+    await act(async () => fireEvent.click(within(card).getByRole('button', { name: 'Pay in Send' })));
+    expect(await sendScreen()).toEqual({ address: PAY_ADDRESS, amount: '5.00', label: 'Video room: Dana' });
+    expect(screen.getByText('Filled in for you: Payment to join the room of Dana')).toBeTruthy();
+    // The usual review step is still ahead, and no transaction exists yet.
+    expect(screen.getByRole('button', { name: /Review/ })).toBeTruthy();
+    expect(screen.queryByText(/Transaction sent/)).toBeNull();
+  });
+
+  it('guest: with a tip address in the invitation, the open room offers a tip and the amount is the guest\'s to choose', async () => {
+    const card = await openInvite({ pay: { address: PAY_ADDRESS, amount: 0 } });
+    expect(within(card).queryByText(/to join$/)).toBeNull();
+    await act(async () => fireEvent.click(within(card).getByRole('button', { name: 'Join in the wallet' })));
+    const panel = (await screen.findByRole('heading', { name: 'Your room is open' })).closest('section') as HTMLElement;
+    await act(async () => fireEvent.click(within(panel).getByRole('button', { name: 'Send a private tip' })));
+    expect(await sendScreen()).toEqual({ address: PAY_ADDRESS, amount: '', label: 'Video room tip: Dana' });
+    expect(screen.getByText('Filled in for you: Private tip to Dana')).toBeTruthy();
+  });
+
+  it('an invitation without an address offers no tip anywhere', async () => {
+    const card = await openInvite({});
+    expect(within(card).queryByRole('button', { name: 'Send a private tip' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Pay in Send' })).toBeNull();
+    await act(async () => fireEvent.click(within(card).getByRole('button', { name: 'Join in the wallet' })));
+    const panel = (await screen.findByRole('heading', { name: 'Your room is open' })).closest('section') as HTMLElement;
+    expect(within(panel).queryByRole('button', { name: 'Send a private tip' })).toBeNull();
+  });
+
+  it('the tip button in the room only asks: the wallet shows where it goes, and "Not now" does nothing', async () => {
+    await startApp();
+    await go('Meet on Boostr');
+    await act(async () => mockRoomRequest({ kind: 'tip', name: 'Dana', address: PAY_ADDRESS, amount: 0 }));
+    const d = await screen.findByRole('dialog', { name: 'Send a private tip to Dana?' });
+    expect(d.querySelector('.sr-only')?.textContent).toBe(PAY_ADDRESS); // the whole address, as the invitation has it
+    expect(within(d).getByText(/The room window cannot pay/)).toBeTruthy();
+    await act(async () => fireEvent.click(within(d).getByRole('button', { name: 'Not now' })));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Meet on Boostr' })).toBeTruthy(); // still where the user was
+
+    await act(async () => mockRoomRequest({ kind: 'tip', name: 'Dana', address: PAY_ADDRESS, amount: 0 }));
+    const again = await screen.findByRole('dialog', { name: 'Send a private tip to Dana?' });
+    await act(async () => fireEvent.click(within(again).getByRole('button', { name: 'Open Send' })));
+    expect(await sendScreen()).toEqual({ address: PAY_ADDRESS, amount: '', label: 'Video room tip: Dana' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeping a chat message shows the text first, then fills in a private note for this wallet only', async () => {
+    await startApp();
+    await act(async () => mockRoomRequest({ kind: 'pin', text: 'The invoice is 5 BSTY.\nPay by Friday.', from: 'Dana' }));
+    const d = await screen.findByRole('dialog', { name: 'Keep this chat message as a private note?' });
+    expect(within(d).getByText(/The invoice is 5 BSTY\./)).toBeTruthy();
+    expect(within(d).getByText(/Nothing is written until you do/)).toBeTruthy();
+    await act(async () => fireEvent.click(within(d).getByRole('button', { name: 'Open Inscribe' })));
+
+    await screen.findByText('Filled in for you: Chat message from a video room', {}, { timeout: 3000 });
+    expect((screen.getByLabelText('Text') as HTMLTextAreaElement).value).toBe('Dana: The invoice is 5 BSTY.\nPay by Friday.');
+    expect(screen.getByRole('radio', { name: 'Private note' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'This wallet' }).getAttribute('aria-checked')).toBe('true');
+    expect((screen.getByLabelText("Recipients' messaging keys") as HTMLTextAreaElement).value).toBe('');
+    // Review, fee and signing are still ahead.
+    expect(screen.getByRole('button', { name: 'Prepare and review' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Your inscription' })).toBeNull();
   });
 });

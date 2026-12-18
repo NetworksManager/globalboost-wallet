@@ -23,7 +23,7 @@ import { Help } from './modules/help/Help';
 import { Meet } from './modules/boostr/Meet';
 import { NodeView } from './modules/node/Node';
 import { Welcome } from './modules/node/Welcome';
-import { BoostrDialog } from './modules/boostr/MeetParts';
+import { BoostrDialog, RoomRequestDialog } from './modules/boostr/MeetParts';
 
 interface NavItem { id: Route; label: string; icon: ReactNode; tip: string; key?: string }
 
@@ -274,6 +274,7 @@ export function App() {
       </main>
       <UnlockDialog />
       <BoostrDialog />
+      <RoomRequestDialog />
       <Welcome />
       <Toasts />
     </div>

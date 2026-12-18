@@ -69,7 +69,7 @@ function itemFromHandoff(h: InscribeHandoff): ItemState {
   const content: Partial<ItemState> = h.file
     ? { kind: 'file', file: { name: h.file.name, size: h.file.size, b64: h.file.b64, url: null }, contentType: h.file.contentType }
     : { kind: 'text', text: h.text ?? '' };
-  return { ...base, ...content, privacy: 'private', recipients: h.recipients.join('\n'), includeSelf: true, destMode: 'other' };
+  return { ...base, ...content, privacy: 'private', recipients: h.recipients.join('\n'), includeSelf: true, destMode: h.keep ? 'mine' : 'other' };
 }
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
@@ -273,14 +273,14 @@ function Composer({ mine, onPrepared }: { mine: InscriptionCard[]; onPrepared: (
   const { settings, requestUnlock, takeInscribeHandoff, inscribeHandoffPending } = useApp();
   const network = (settings?.node.network ?? 'mainnet') as Network;
   const [items, setItems] = useState<ItemState[]>(() => [newItem()]);
-  const [handed, setHanded] = useState<string | null>(null);
+  const [handed, setHanded] = useState<{ title: string; keep: boolean } | null>(null);
   // Content handed over by another screen replaces the empty form, once.
   useEffect(() => {
     if (!inscribeHandoffPending) return;
     const h = takeInscribeHandoff();
     if (!h) return;
     setItems([itemFromHandoff(h)]);
-    setHanded(h.title);
+    setHanded({ title: h.title, keep: !!h.keep });
   }, [inscribeHandoffPending, takeInscribeHandoff]);
   const [parent, setParent] = useState('');
   const [reinscribe, setReinscribe] = useState('');
@@ -325,8 +325,10 @@ function Composer({ mine, onPrepared }: { mine: InscriptionCard[]; onPrepared: (
   return (
     <div className="stack">
       {handed && (
-        <Callout kind="success" title={`Filled in for you: ${handed}`}>
-          <p>It is set to be a private note that only the messaging keys below (and you) can open. Paste the Ordinals (Taproot, gb1p...) address of the person it is for under <em>Receiving address</em>, then review, sign and broadcast as usual. Nothing has been sent yet.</p>
+        <Callout kind="success" title={`Filled in for you: ${handed.title}`}>
+          {handed.keep
+            ? <p>It is set to be a private note that stays in this wallet and that only this wallet can open. Review, sign and broadcast as usual. Nothing has been sent yet.</p>
+            : <p>It is set to be a private note that only the messaging keys below (and you) can open. Paste the Ordinals (Taproot, gb1p...) address of the person it is for under <em>Receiving address</em>, then review, sign and broadcast as usual. Nothing has been sent yet.</p>}
         </Callout>
       )}
       <Callout kind="info" title="How inscribing works">
