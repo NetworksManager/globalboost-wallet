@@ -18,14 +18,18 @@
 | Video rooms: the room software | `cd vendor/mirotalk && npm ci && cp -n app/src/config.template.js app/src/config.js && npm test` | 1,110 | Upstream MiroTalk P2P's suite, plus: no recording or capture code, control, shortcut, voice command or endpoint (`test-gbNoRecording.js`); no remote script, style, font or image and no analytics (`test-gbNoThirdParty.js`); the wallet bridge in the page: only the room server is contacted, Tor relay filtering, leaving closes the window, the seven commands it may name (`test-gbBridge.js`); identity claims: fixed shape on the server, relayed only inside a room with the real sender, and in the page verified only for the connection's own certificate, a copied claim closed, the lobby line as text (`test-gbIdentity.js`) |
 | Video rooms: browser, real WebRTC | `cargo build -p bsty-rooms --example rooms_cli`, then `cd tools/rooms-e2e && npm ci && CHROME=/path/to/chrome npm test` | 19 steps | A real room server and the embedded room client with the app's own policy and start-up script, in Chrome pages with a test camera: host becomes presenter, the room is locked with the wallet's password and has its lobby, a stranger without the password is kept out, a guest waits in the lobby and is admitted, media flows directly both ways, no recording interface or control, only the room server and the app are contacted, the policy blocks other hosts and `eval`, chat, relay-only filtering with Tor on, leaving closes the window; identity: the lobby says whose invitation it is, both wallets verify each other, the claim names the certificate the connection uses, the tip and keep buttons ask with no address or amount, a copied claim is closed by the host. The wallet's commands are stood in for by the script; proofs are made by the wallet's own Rust code. Tauri's window and the WebKit web views are not exercised. |
 
-Every suite above except the screenshot tour runs automatically on each pull request in
-GitHub Actions (`.github/workflows/ci.yml`; the video room job was added with the rooms
-and has not run on GitHub yet), together with `cargo fmt --check`, Clippy with
-warnings as errors on Linux, Windows and macOS, and a build with the minimum Rust version.
-The regtest job builds GlobalBoost Core 25.1.0 from source once and caches it, then also
-runs the built-in node test and the miner self-test. The node and miner binaries workflow
-(`.github/workflows/sidecars.yml`) builds `globalboostd` and `bsty-miner` for Linux, Windows
-and both kinds of Mac and runs the smoke test on each. See [RELEASING.md](RELEASING.md).
+The suites that need no node run automatically on each pull request in GitHub Actions
+(`.github/workflows/ci.yml`; the video room job was added with the rooms and has not run
+on GitHub yet), together with `cargo fmt --check`, Clippy with warnings as errors on
+Linux, Windows and macOS, and a build with the minimum Rust version.
+
+**Nothing compiles or runs the node or the miner on GitHub's servers.** The regtest job
+(it builds GlobalBoost Core 25.1.0 and its miner, mines test-chain blocks and runs the
+miner's self-test), the node and miner binaries workflow (`.github/workflows/sidecars.yml`),
+the installers in `release.yml`, and the `bsty-miner` crate's tests are all skipped unless
+the repository variable `RUN_NODE_AND_MINER_ON_GITHUB_SERVERS` is `true`. Leave it unset,
+as on Bitbucket's cloud runners, and run those on your own computer or runner with the
+commands in this document. See [RELEASING.md](RELEASING.md).
 
 Start the regtest node for the integration test:
 

@@ -2,6 +2,15 @@ name: CI
 
 # Runs on every pull request and on every push to main. A pull request can be
 # merged when all jobs here are green.
+#
+# Nothing here compiles GlobalBoost Core or starts a node or a miner on GitHub's
+# servers, not even on a test chain, and the bsty-miner crate's tests (one starts a
+# pretend miner program) are left out. That is the same rule as on Bitbucket's cloud
+# runners. The "regtest" job below, which builds Core and its miner, mines test-chain
+# blocks and runs the miner's self-test, is skipped unless the repository variable
+# RUN_NODE_AND_MINER_ON_GITHUB_SERVERS is set to "true" (Settings > Secrets and
+# variables > Actions > Variables). Leave it unset. Run those tests on your own
+# computer or runner instead: docs/TESTING.md has the commands.
 
 on:
   pull_request:
@@ -142,7 +151,7 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
       - name: Tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked ${{ vars.RUN_NODE_AND_MINER_ON_GITHUB_SERVERS != 'true' && '--exclude bsty-miner' || '' }}
 
   msrv:
     name: Rust minimum version
@@ -162,8 +171,11 @@ jobs:
       - name: Build with Rust ${{ steps.msrv.outputs.version }}
         run: cargo check --workspace --all-targets --locked
 
+  # Builds GlobalBoost Core and its miner, runs a test-chain node, mines test blocks and
+  # runs the miner's self-test. Off on GitHub's servers: see the note at the top.
   regtest:
     name: Wallet flow against GlobalBoost Core (regtest)
+    if: vars.RUN_NODE_AND_MINER_ON_GITHUB_SERVERS == 'true'
     runs-on: ubuntu-24.04
     env:
       DATADIR: ${{ github.workspace }}/../gb-regtest

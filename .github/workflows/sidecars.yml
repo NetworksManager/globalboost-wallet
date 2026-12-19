@@ -6,6 +6,11 @@ name: Node and miner binaries
 # node starts, the miner's self-test passes, and a regtest node's built-in miner
 # finds blocks. The release workflow calls this and puts the results into the
 # installers. Builds are cached per Core tag, so this is quick after the first run.
+#
+# Both jobs are skipped unless the repository variable
+# RUN_NODE_AND_MINER_ON_GITHUB_SERVERS is "true": nothing here compiles the node or the
+# miner, or runs either, on GitHub's servers by default. Build them on your own computer
+# or runner with tools/sidecars/build-core.sh (src-tauri/binaries/README.md).
 
 on:
   workflow_call:
@@ -22,6 +27,7 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.target }})
+    if: vars.RUN_NODE_AND_MINER_ON_GITHUB_SERVERS == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +92,7 @@ jobs:
   check:
     name: Check (${{ matrix.target }})
     needs: build
+    if: vars.RUN_NODE_AND_MINER_ON_GITHUB_SERVERS == 'true'
     strategy:
       fail-fast: false
       matrix:
