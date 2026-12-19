@@ -2,6 +2,13 @@
 
 Two GitHub Actions workflows live in `.github/workflows/`.
 
+> **Off by default on GitHub's servers.** Both workflows compile GlobalBoost Core's node and
+> miner and run them (the miner's self-test, test-chain mining). They are skipped unless the
+> repository variable `RUN_NODE_AND_MINER_ON_GITHUB_SERVERS` is set to `true` under
+> *Settings > Secrets and variables > Actions > Variables*. With it unset, a version tag or
+> a pull request only checks the version numbers here, and builds nothing. Build the node
+> and miner on your own computer or runner (`src-tauri/binaries/README.md`).
+
 | Workflow | Runs when | What it does |
 |---|---|---|
 | `ci.yml` | every pull request, every push to `main` | formatting, Clippy and tests on Linux, Windows and macOS; a build with the minimum Rust version; TypeScript typecheck, tests and build; the axe-core accessibility audit; the full wallet flow against GlobalBoost Core in regtest |

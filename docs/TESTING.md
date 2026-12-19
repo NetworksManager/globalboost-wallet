@@ -15,13 +15,17 @@
 | Accessibility audit | `python3 tools/e2e/a11y_audit.py` | 50 page checks | axe-core WCAG 2.0/2.1/2.2 A+AA on all 16 screens, Miner in pool mode, the Boostr dialog, the first-launch welcome, and Ordinals > Inscribe (composer with private-note options, review, signed review, broadcast-later dialog, Created by me, a private note) in dark and light mode (mock backend); also fails on uncaught script errors |
 | Screenshot tour | `python3 tools/e2e/screenshots.py '<targets>'` | n/a | Visual review in dark, light, maximum contrast and 150% text |
 
-Every suite above except the screenshot tour runs automatically on each pull request in
-GitHub Actions (`.github/workflows/ci.yml`), together with `cargo fmt --check`, Clippy with
-warnings as errors on Linux, Windows and macOS, and a build with the minimum Rust version.
-The regtest job builds GlobalBoost Core 25.1.0 from source once and caches it, then also
-runs the built-in node test and the miner self-test. The node and miner binaries workflow
-(`.github/workflows/sidecars.yml`) builds `globalboostd` and `bsty-miner` for Linux, Windows
-and both kinds of Mac and runs the smoke test on each. See [RELEASING.md](RELEASING.md).
+The suites that need no node run automatically on each pull request in GitHub Actions
+(`.github/workflows/ci.yml`), together with `cargo fmt --check`, Clippy with warnings as
+errors on Linux, Windows and macOS, and a build with the minimum Rust version.
+
+**Nothing compiles or runs the node or the miner on GitHub's servers.** The regtest job
+(it builds GlobalBoost Core 25.1.0 and its miner, mines test-chain blocks and runs the
+miner's self-test), the node and miner binaries workflow (`.github/workflows/sidecars.yml`),
+the installers in `release.yml`, and the `bsty-miner` crate's tests are all skipped unless
+the repository variable `RUN_NODE_AND_MINER_ON_GITHUB_SERVERS` is `true`. Leave it unset,
+as on Bitbucket's cloud runners, and run those on your own computer or runner with the
+commands in this document. See [RELEASING.md](RELEASING.md).
 
 Start the regtest node for the integration test:
 

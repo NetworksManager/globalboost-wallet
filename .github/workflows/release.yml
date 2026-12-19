@@ -65,8 +65,14 @@ jobs:
 
   # globalboostd (the built-in node) and bsty-miner for every platform, built from
   # GlobalBoost Core and checked on each OS. They go inside the installers.
+  #
+  # Skipped, and the installers and the draft release with it, unless the repository
+  # variable RUN_NODE_AND_MINER_ON_GITHUB_SERVERS is "true": by default nothing compiles
+  # or runs the node or the miner on GitHub's servers. Installers are built on Bitbucket
+  # Pipelines from programs built elsewhere (docs/RELEASING.md).
   sidecars:
     name: Node and miner
+    if: vars.RUN_NODE_AND_MINER_ON_GITHUB_SERVERS == 'true'
     uses: ./.github/workflows/sidecars.yml
 
   build:
