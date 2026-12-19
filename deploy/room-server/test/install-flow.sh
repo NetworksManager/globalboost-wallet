@@ -122,7 +122,7 @@ run() { # run <script> [args...]  -> sets STATUS and OUT
     local script=$1
     shift
     set +e
-    OUT="$(PATH="$BIN:$PATH" GB_ROOMS_STATE="$M/rooms-state" ORDPOOL_DIR="$M/ordpool" "$KIT/$script" "$@" 2>&1)"
+    OUT="$(PATH="$BIN:$PATH" GB_SKIP_ROOT_CHECK=1 GB_ROOMS_STATE="$M/rooms-state" ORDPOOL_DIR="$M/ordpool" "$KIT/$script" "$@" 2>&1)"
     STATUS=$?
     set -e
 }
@@ -252,7 +252,7 @@ cp "$FAKE_OVERRIDE" "$M/good-override"
 # The second run mounts another folder, so the override file it writes differs.
 export FAKE_EXPLORER_AFTER=502 FAKE_RESTARTS_BASE=1
 set +e
-OUT="$(PATH="$BIN:$PATH" GB_ROOMS_STATE="$M/rooms-state-2" ORDPOOL_DIR="$M/ordpool" "$KIT/install.sh" "$DOMAIN" 2>&1)"
+OUT="$(PATH="$BIN:$PATH" GB_SKIP_ROOT_CHECK=1 GB_ROOMS_STATE="$M/rooms-state-2" ORDPOOL_DIR="$M/ordpool" "$KIT/install.sh" "$DOMAIN" 2>&1)"
 STATUS=$?
 set -e
 expect "it stops" test "$STATUS" != 0

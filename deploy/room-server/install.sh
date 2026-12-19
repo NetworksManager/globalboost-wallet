@@ -21,6 +21,7 @@
 #   ORDPOOL_DIR      the explorer's compose folder     (default /root/ordpool-globalboost)
 #   GB_SKIP_DNS=1    do not check that the name points at this machine
 #   GB_SKIP_FIREWALL=1  do not add ufw rules
+#   GB_SKIP_ROOT_CHECK=1  skip the root check (only for tests)
 
 set -euo pipefail
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,7 +34,9 @@ SETTINGS="$STATE_DIR/settings.env"
 OVERRIDE="$ORDPOOL_DIR/docker-compose.override.yml"
 DOMAIN_ARG="${1:-}"
 
-[ "$(id -u)" = 0 ] || die "Run this as root (sudo ./install.sh ...)."
+if [ "${GB_SKIP_ROOT_CHECK:-}" != 1 ]; then
+    [ "$(id -u)" = 0 ] || die "Run this as root (sudo ./install.sh ...)."
+fi
 
 # ---------------------------------------------------------------------------------------
 step "1. Checking this machine"
