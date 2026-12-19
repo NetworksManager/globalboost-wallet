@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-room-bridge-close"
+description = "Enables the room_bridge_close command without any pre-configured scope."
+commands.allow = ["room_bridge_close"]
+
+[[permission]]
+identifier = "deny-room-bridge-close"
+description = "Denies the room_bridge_close command without any pre-configured scope."
+commands.deny = ["room_bridge_close"]

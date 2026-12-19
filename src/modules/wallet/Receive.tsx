@@ -83,7 +83,7 @@ export function Receive() {
               <MeetAction
                 room={addr.address}
                 label="Meet on Boostr at this address"
-                explain="Opens a video room on Boostr.live named after this address. The payer can open the same room from the address you share, so you can talk before they pay."
+                explain="Opens a video room named after this address. The payer can open the same room from the address you share, so you can talk before they pay."
               />
               <Callout kind="info" title="Before you share it">
                 <p>Read the first and last four characters to the payer and ask them to check. Malware can change copied addresses.</p>

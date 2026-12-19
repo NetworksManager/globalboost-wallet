@@ -103,16 +103,7 @@ pub struct Costs {
     pub total_spent: u64,
 }
 
-#[derive(Serialize, Clone)]
-pub struct BroadcastPrivacy {
-    pub tor_on: bool,
-    /// The node only reaches peers through a proxy (Tor). `None` when it could not be checked.
-    pub node_relays_privately: Option<bool>,
-    /// Settings > Ordinals: "Only broadcast inscriptions over Tor".
-    pub tor_only: bool,
-    pub can_broadcast: bool,
-    pub message: String,
-}
+pub use crate::commands::privacy::BroadcastPrivacy;
 
 #[derive(Serialize)]
 pub struct DraftView {
@@ -205,23 +196,11 @@ fn owned_inscription(state: &AppState, id: &str) -> AppResult<(InscriptionId, bs
     Ok((parsed, outpoint, sp.offset))
 }
 
-/// The node relays privately when every clearnet network it can reach goes through a proxy.
+/// Inscriptions are blocked from clearnet broadcast by Settings > Ordinals or Settings > Privacy.
 pub async fn broadcast_privacy_check(state: &AppState) -> BroadcastPrivacy {
     let s = state.settings();
-    let tor_on = s.tor.mode != bsty_tor::TorMode::Off;
-    let node_private = match state.node() {
-        Ok(n) => n.get_network_info().await.ok().map(|i| i.peers_only_via_proxy()),
-        Err(_) => None,
-    };
-    let tor_only = s.ordinals.broadcast_tor_only;
-    let can = !tor_only || node_private == Some(true);
-    let message = match (node_private, tor_only) {
-        (Some(true), _) => "Your node reaches its peers only through Tor, so the network does not see your IP address when it announces these transactions.".into(),
-        (Some(false), true) => "Your node connects to peers directly. \"Only broadcast inscriptions over Tor\" is on, so broadcasting is blocked until the node uses Tor (turn on Tor and use the built-in node, or set -proxy for your own node).".into(),
-        (Some(false), false) => "Your node connects to peers directly, so peers can link these transactions to your IP address. Turn on Tor with the built-in node to hide it.".into(),
-        (None, _) => "Could not check how your node connects to peers.".into(),
-    };
-    BroadcastPrivacy { tor_on, node_relays_privately: node_private, tor_only, can_broadcast: can, message }
+    let tor_only = s.ordinals.broadcast_tor_only || s.privacy.broadcast_tor_only;
+    crate::commands::privacy::privacy_check(state, tor_only, "these inscription transactions").await
 }
 
 #[tauri::command]

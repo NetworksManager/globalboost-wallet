@@ -45,8 +45,184 @@ export interface Settings {
   };
   ordinals: { enabled: boolean; server_url: string; protect_inscriptions: boolean; broadcast_tor_only: boolean; default_postage: number };
   ai: { scope: 'this_computer' | 'local_network'; default_endpoint: string; default_model: string; web_search: boolean; searxng_url: string };
-  miner: { threads: number; pool_url: string; pool_user: string; pool_password: string; cpu_priority: number };
-  boostr: { enabled: boolean; confirm_before_open: boolean };
+  miner: {
+    threads: number; pool_url: string; pool_user: string; pool_password: string; cpu_priority: number;
+    placement: Placement; cpu_list: string; hugepages: boolean; sweep_step_secs: number; last_sweep: SweepResult | null;
+  };
+  boostr: {
+    enabled: boolean;
+    confirm_before_open: boolean;
+    /** Open rooms inside the wallet when this system and the room server allow it. */
+    in_app: boolean;
+    /** The room server (signaling), `https://host`. */
+    server_url: string;
+    /** Audio and video while Tor is on: relays only, or direct. */
+    tor_media: 'relay' | 'direct';
+    display_name: string;
+    camera_on: boolean;
+    microphone_on: boolean;
+  };
+  /** Privacy choices for every transaction. */
+  privacy: { broadcast_tor_only: boolean; payjoin: boolean; payjoin_fallback: boolean };
+}
+
+/** Facts about how a room connects (bsty_rooms::policy::Note). The wording is in modules/boostr. */
+export type RoomNote =
+  | 'server_sees_ip' | 'signaling_over_tor' | 'server_is_local'
+  | 'peers_see_ip' | 'peers_do_not_see_ip'
+  | 'relay_over_tor' | 'relay_may_see_ip' | 'needs_tcp_relay';
+
+export interface RoomPlan {
+  proxy_window: boolean;
+  ice_policy: 'all' | 'relay';
+  confine_webrtc: boolean;
+  notes: RoomNote[];
+}
+
+/** The room open in the wallet's room window. */
+export interface RoomSession {
+  room: string;
+  /** Origin of the room server. */
+  server: string;
+  /** Link for people who join from a web browser. */
+  link: string;
+  name: string;
+  host: boolean;
+  /** Only for a room this wallet hosts. */
+  password: string | null;
+  joined: boolean;
+  presenter: boolean;
+  participants: number;
+  plan: RoomPlan;
+  /** Joined with an invitation: who it says it is from (a private note does not prove its sender). */
+  invited_by: { key: string; name: string } | null;
+  /** Hosting: the people invited to this room from this wallet. */
+  invitations: RoomIssuedInvite[];
+  /** Joined with an invitation that has an address to pay the host. The room window never gets it. */
+  pay: RoomPay | null;
+}
+
+/** An address of the host's wallet made for one invitation, and what the host asks for joining. */
+export interface RoomPay {
+  address: string;
+  /** Boosts asked for joining; 0 means nothing is asked and the address is for tips. */
+  amount: number;
+}
+
+/** What the room window asked the wallet to show. It supplies no address and no amount. */
+export type RoomRequest =
+  | { kind: 'tip'; name: string; address: string; amount: number }
+  | { kind: 'pin'; text: string; from: string };
+
+/** What has arrived at the address of one invitation. */
+export interface RoomInvitePayment {
+  id: string;
+  /** Boosts at the address now, unconfirmed included. */
+  received: number;
+  confirmed: number;
+}
+
+/** An invitation this wallet sent for the room it hosts. */
+export interface RoomIssuedInvite {
+  id: string;
+  /** What the host calls the invited person. */
+  label: string;
+  /** Their messaging key. */
+  key: string;
+  /** This wallet's address made for the invitation, and what was asked for joining. */
+  pay: RoomPay | null;
+}
+
+/** A room invitation opened by this wallet. It never carries the token or the password. */
+export interface RoomInvite {
+  /** Pass it to rooms_open as `invite`. */
+  id: string;
+  room: string;
+  /** Origin of the room server the invitation names. */
+  server: string;
+  /** It is the room server from Settings. */
+  server_is_yours: boolean;
+  host_key: string;
+  host_name: string;
+  note: string;
+  created: number;
+  /** Unix time; 0 means no end. */
+  expires: number;
+  expired: boolean;
+  has_password: boolean;
+  /** The room's link, for joining from a web browser instead. */
+  link: string;
+  /** Where to pay the host, and what the host asks for joining (0: tips only). */
+  pay: RoomPay | null;
+  /** The inscription it came from, when it came as a private note on the chain. */
+  inscription: string | null;
+}
+
+export interface CreateRoomInviteRequest {
+  /** The invited person's messaging key (gbmsg1...). */
+  key: string;
+  label?: string;
+  note?: string;
+  /** Hours until the wallet stops offering to join; 0 for no end. Default 24. */
+  hours?: number | null;
+  /** Add a fresh receive address of this wallet, so the invited person can send a tip. */
+  tip?: boolean;
+  /** Ask for this many boosts for joining (adds the address too). */
+  ask_boosts?: number | null;
+}
+
+export interface RoomInviteCreated {
+  id: string;
+  label: string;
+  /** Sealed for the invited wallet (and this one): text to send over any channel. */
+  sealed_text: string;
+  /** For sending it as a private note on the chain: the inscribe flow seals it itself. */
+  content_type: string;
+  body_base64: string;
+  recipient: string;
+}
+
+export interface RoomsOverview {
+  /** The room client is part of this build. */
+  bundled: boolean;
+  enabled: boolean;
+  in_app: boolean;
+  server: string;
+  plan: RoomPlan | null;
+  /** Why a room cannot open inside the wallet right now (the browser still works). */
+  blocked: AppError | null;
+  session: RoomSession | null;
+}
+
+export interface RoomServerInfo {
+  fork: string;
+  fork_version: number;
+  upstream_version: string;
+  recording: boolean;
+  capture: boolean;
+  analytics: boolean;
+  lobby_default: boolean;
+}
+
+export interface RoomEvent {
+  kind: 'joined' | 'participants' | 'left' | 'no_relay' | 'closed' | 'unsupported';
+  session?: RoomSession;
+  message?: string;
+}
+
+export interface OpenRoomRequest {
+  /** Empty when hosting: the wallet makes a name that is hard to guess. */
+  room?: string | null;
+  host?: boolean;
+  /** From an invitation when joining. A hosted private room gets a generated one. */
+  password?: string | null;
+  /** Lock a hosted room with a password (default). */
+  private?: boolean;
+  name?: string | null;
+  audio?: boolean;
+  video?: boolean;
+  /** Join with an opened invitation: room, room server and password come from it. */
+  invite?: string | null;
 }
 
 export interface NodeStatus {
@@ -252,6 +428,15 @@ export interface PsbtView {
   new_inscriptions: NewInscription[];
   warnings: Warning[];
   sending_total: Boosts;
+  /** The receiver offered PayJoin for this payment. */
+  payjoin?: { host: string; onion: boolean; address: string } | null;
+}
+
+export interface PayjoinOutcome {
+  txid: string;
+  payjoined: boolean;
+  receiver_inputs: number;
+  fallback_reason: string | null;
 }
 
 export interface FeeEstimates {
@@ -268,6 +453,8 @@ export interface SendRequest {
   conf_target: number | null;
   allow_inscribed_inputs: boolean;
   replaceable: boolean;
+  /** The receiver's PayJoin endpoint from its payment link (pj=). */
+  payjoin?: { endpoint: string; recipient: number } | null;
 }
 
 export interface Cosigner {
@@ -322,6 +509,86 @@ export interface PoolStats {
   block_candidates: number;
   last_error: string | null;
   height: number | null;
+  /** bsty-miner's CPU line: cores, L3 domains, cache sizes. */
+  cpu_summary?: string | null;
+  /** Scratchpad memory against the L3 cache. */
+  memory?: string | null;
+  over_l3?: boolean;
+  l3_suggested_threads?: number | null;
+  hugepages?: HugePageStatus | null;
+  hugepages_text?: string | null;
+  hugepages_why?: string | null;
+  /** One-line fix, for example "sudo sysctl -w vm.nr_hugepages=8". */
+  hugepages_fix?: string | null;
+}
+
+export type HugePageStatus = 'all' | 'partial' | 'none' | 'off';
+/** How bsty-miner pins threads: physical cores first (default), SMT siblings first, or no pinning. */
+export type Placement = 'physical' | 'smt' | 'os';
+
+export interface SweepOptions {
+  step_secs: number;
+  placement: Placement;
+  cpu_list: string | null;
+  hugepages: boolean;
+}
+
+export interface SweepStep {
+  step: number | null;
+  steps: number | null;
+  check: boolean;
+  label: string;
+  hashrate: number;
+  per_thread: number;
+  cpus: string;
+}
+
+export interface SweepResult {
+  threads: number;
+  hashrate: number;
+  cpu_list: string | null;
+  not_pinned: boolean;
+  no_hugepages: boolean;
+  impl_name: string | null;
+  code_path: string | null;
+  placement_label: string | null;
+  pinning_gain_pct: number | null;
+  hugepages_gain_pct: number | null;
+  scratchpad_note: string | null;
+  fewer_threads_note: string | null;
+  notes: string[];
+  launch_command: string;
+  table: string[];
+  measured_at: number | null;
+}
+
+export interface SweepSnapshot {
+  running: boolean;
+  started_at: number | null;
+  finished_at: number | null;
+  options: SweepOptions | null;
+  steps: SweepStep[];
+  result: SweepResult | null;
+  error: string | null;
+  cancelled: boolean;
+  stats: PoolStats;
+  log_tail: string[];
+}
+
+export interface MinerTuning {
+  threads: number;
+  placement: Placement;
+  cpu_list: string;
+  hugepages: boolean;
+}
+
+export interface HugePageSetup {
+  output: string;
+  test_huge: number | null;
+  test_total: number | null;
+  /** bsty-miner changed a system setting (the wallet had root or administrator rights). */
+  changed: boolean;
+  exit_code: number | null;
 }
 
 export interface PoolSnapshot {
@@ -352,6 +619,8 @@ export interface MinerStatus {
   solo_log: string[];
   pool: PoolSnapshot;
   pool_binary_found: boolean;
+  /** A bench sweep is measuring; mining waits. */
+  sweep_running?: boolean;
 }
 
 export interface PoolConfig {
@@ -361,6 +630,9 @@ export interface PoolConfig {
   threads: number;
   cpu_priority: number;
   tls_verify: boolean;
+  placement?: Placement;
+  cpu_list?: string | null;
+  hugepages?: boolean;
 }
 
 export type InscriptionKind = 'image' | 'text' | 'html' | 'svg' | 'json' | 'audio' | 'video' | 'model' | 'pdf' | 'other';

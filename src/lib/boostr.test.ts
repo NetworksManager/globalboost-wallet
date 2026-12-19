@@ -46,9 +46,28 @@ describe('Boostr room names', () => {
     const names = new Set(Array.from({ length: 200 }, () => randomRoomName()));
     expect(names.size).toBe(200);
     for (const n of names) {
-      expect(n).toMatch(/^boost-[a-hj-km-np-z2-9]{12}$/);
+      expect(n).toMatch(/^boost-[a-hj-km-np-z2-9]{20}$/);
       expect(cleanRoomName(n)).toEqual({ ok: true, room: n, address: false });
     }
     expect(roomUrl('x').startsWith(BOOSTR_JOIN_BASE)).toBe(true);
+  });
+
+  it('links use the room server from Settings, and its links are understood when pasted', () => {
+    expect(roomUrl('Team-Sync', 'https://rooms.example.org')).toBe('https://rooms.example.org/join/Team-Sync');
+    expect(roomUrl('a', 'https://rooms.example.org:8443/')).toBe('https://rooms.example.org:8443/join/a');
+    const server = 'https://rooms.example.org:8443';
+    for (const pasted of [
+      'https://rooms.example.org:8443/join/Team-Sync',
+      'rooms.example.org:8443/join/Team-Sync',
+      'https://ROOMS.example.org:8443/Team-Sync',
+      'https://rooms.example.org:8443/join/Team-Sync?name=Bruce&audio=1',
+    ]) {
+      expect(cleanRoomName(pasted, server)).toEqual({ ok: true, room: 'Team-Sync', address: false });
+    }
+    // Boostr links are still understood with another server configured, and other sites are not rooms.
+    expect(cleanRoomName('https://boostr.live/join/TeamSync', server)).toEqual({ ok: true, room: 'TeamSync', address: false });
+    expect(cleanRoomName('https://evil.example/join/x', server)).toMatchObject({ ok: true, room: 'https-evil-example-join-x' });
+    // Without a configured server nothing changes for any shared vector.
+    for (const { input } of shared.vectors) expect(cleanRoomName(input, 'https://boostr.live')).toEqual(cleanRoomName(input));
   });
 });

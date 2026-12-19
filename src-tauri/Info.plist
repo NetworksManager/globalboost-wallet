@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the app's Info.plist by Tauri. macOS shows these sentences the first time a
+     video room asks for the camera or the microphone. Without them macOS refuses both. -->
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>GlobalBoost Wallet uses the camera only in video rooms you open, so the people in the room can see you. Nothing is recorded.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>GlobalBoost Wallet uses the microphone only in video rooms you open, so the people in the room can hear you. Nothing is recorded.</string>
+</dict>
+</plist>

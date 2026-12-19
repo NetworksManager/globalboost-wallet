@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-broadcast-privacy"
+description = "Enables the broadcast_privacy command without any pre-configured scope."
+commands.allow = ["broadcast_privacy"]
+
+[[permission]]
+identifier = "deny-broadcast-privacy"
+description = "Denies the broadcast_privacy command without any pre-configured scope."
+commands.deny = ["broadcast_privacy"]

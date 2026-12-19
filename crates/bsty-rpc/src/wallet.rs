@@ -134,6 +134,11 @@ impl RpcClient {
         self.call("finalizepsbt", json!([psbt, true])).await
     }
 
+    /// Finalize but keep it a PSBT (`psbt` is set, `hex` is not), as PayJoin sends it.
+    pub async fn finalize_psbt_keep(&self, psbt: &str) -> Result<FinalizedPsbt, RpcError> {
+        self.call("finalizepsbt", json!([psbt, false])).await
+    }
+
     pub async fn utxo_update_psbt(&self, psbt: &str) -> Result<String, RpcError> {
         self.call("utxoupdatepsbt", json!([psbt])).await
     }

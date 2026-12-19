@@ -70,12 +70,54 @@ export const ARTICLES: Article[] = [
           <li>The pill at the top shows <em>Tor on</em> when ready.</li>
         </ol>
         <p>When Tor is on, the wallet waits for Tor rather than connecting without it. Connections to a node on this computer stay local. Pool mining connects directly (pools usually block Tor), and the Mining screen says so.</p>
+        <h2>Sending privately</h2>
+        <ul>
+          <li><strong>Only broadcast over Tor</strong>: in <em>Settings &gt; Privacy and Tor</em> for every transaction, or in the send dialog for one sensitive payment. The wallet then refuses to send unless your node reaches its peers only through Tor, so nobody can link the payment to your IP address. The built-in node does this when Tor is on.</li>
+          <li><strong>PayJoin</strong>: when a payment link offers it (a <code>pj=</code> part), the receiver adds one of its own coins to your payment. Outsiders can then no longer assume every input belongs to you. Your wallet checks that you still pay exactly what you agreed, plus at most the small fee for the receiver's coin, before it signs. If anything is off, the payment is sent normally.</li>
+        </ul>
         <h2>What else protects your privacy</h2>
         <ul>
           <li>A new address for every payment (the Receive screen does this).</li>
           <li>Your own node, so nobody else learns your addresses.</li>
           <li>Coin control: avoid spending coins from different sources together.</li>
           <li>Your own Ordpool for Ordinals, or Tor when using the public one.</li>
+          <li>Private notes: inscriptions only the people you choose can read (<em>Ordinals &gt; Inscribe</em>).</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: 'privacy-features',
+    title: 'Ownership, liberty and privacy',
+    summary: 'What the wallet does to keep your coins yours and your payments private, and what is coming.',
+    body: (
+      <>
+        <p>Your keys stay in your own node's encrypted wallet or on your hardware wallet. Every transaction is shown in full before it is signed, and the wallet works without any company's server.</p>
+        <h2>Ownership</h2>
+        <ul>
+          <li><strong>Inscriptions</strong> (<em>Ordinals &gt; Inscribe</em>): text, images, files and HTML, with private notes, parents and children, and reinscription. Postage and fee rate are yours to choose.</li>
+          <li><strong>Protected coins</strong>: coins that hold inscriptions are frozen, never spent by accident, and not counted as spendable (the Overview says how much is held back).</li>
+          <li><strong>Recovery</strong>: if a reveal never confirms, <em>Recover funds</em> brings the commit back to your wallet.</li>
+        </ul>
+        <h2>Privacy</h2>
+        <ul>
+          <li>Built-in Tor, Tor-only broadcast, and PayJoin (see <em>Tor and privacy</em>).</li>
+          <li>Coin control and labels, so you decide which coins go together.</li>
+          <li>Sealed messages inside inscriptions, readable only with the right key or passphrase.</li>
+        </ul>
+        <h2>Liberty</h2>
+        <ul>
+          <li>The full PSBT workflow: create, sign, combine and broadcast, with files, animated QR codes or USB hardware wallets.</li>
+          <li>Multisig wallets (SegWit, wrapped SegWit and Taproot) with set-up files for common hardware wallets.</li>
+          <li>Air-gapped signing by SD card or QR code: the signing device never touches the internet.</li>
+          <li>Your own node, pruned to about 2 GB, so you check every block yourself.</li>
+        </ul>
+        <h2>Coming later</h2>
+        <ul>
+          <li><strong>Silent payment (stealth) addresses</strong>: one public address, a new unlinkable output for every payment. The wallet recognizes them already; paying and receiving need GlobalBoost Core support so your keys never leave the node.</li>
+          <li><strong>MuSig2</strong>: a multisig group that signs as one key, cheaper and indistinguishable from a single-key payment. It needs a GlobalBoost Core release with MuSig2 signing.</li>
+          <li><strong>Receiving with PayJoin</strong>: needs an address the payer can reach, for example an onion service run by the wallet.</li>
+          <li><strong>Scanning QR codes</strong> from air-gapped signers with the camera (today: show QR codes, and load files).</li>
         </ul>
       </>
     ),
@@ -278,11 +320,19 @@ export const ARTICLES: Article[] = [
         <h2>Start mining</h2>
         <ol>
           <li>Open <em>Miner</em> in the menu on the left.</li>
-          <li>Choose how many processor threads to use. All of them is fastest; half keeps the computer responsive and cooler.</li>
+          <li>Choose how many processor threads to use. <em>Run bench sweep</em> under <em>Performance tuning</em> finds the fastest number for your processor (see below); fewer threads keep the computer responsive and cooler.</li>
           <li>For solo mining, choose where rewards go: a new address in your wallet, an address already in it, or any other BSTY address (for example one on a hardware wallet). Then select <em>Start solo mining</em>.</li>
           <li>For pool mining, enter the pool address and your user name. <em>Use an address from this wallet</em> fills in an address so the pool pays into your wallet. Then select <em>Start pool mining</em>.</li>
         </ol>
         <p>Your wallet can stay locked while mining: making an address to mine to needs no password. Solo mining waits while the node is still downloading the blockchain, so the blocks you find count.</p>
+        <h2>Performance tuning</h2>
+        <p>Each mining thread needs a 2 MB scratchpad, and mining is fastest while all scratchpads fit in the processor's L3 cache. So the best number of threads depends on your processor, not only on how many threads it has.</p>
+        <ul>
+          <li><strong>Bench sweep</strong>: stop mining and select <em>Run bench sweep</em>. The miner tries thread counts and placements chosen from your processor's cores and caches for a few minutes, then recommends the fastest. <em>Use these settings</em> applies it.</li>
+          <li><strong>Thread placement</strong>: <em>Physical cores first</em> (the default) is fastest on most processors. <em>SMT siblings first</em> uses fewer cores for the same threads. <em>Let the system decide</em> turns pinning off.</li>
+          <li><strong>Huge pages</strong>: putting each scratchpad on one 2 MB memory page avoids slow address lookups. The status shows whether the miner got them; <em>Huge page setup</em> shows the steps for your computer (on Linux one command, on Windows the "Lock pages in memory" right).</li>
+        </ul>
+        <p>Placement, CPU list and huge pages apply to pool mining. Solo mining uses the node's built-in miner and only the thread count.</p>
         <h2>What the numbers mean</h2>
         <dl className="kv">
           <dt>Hashrate</dt><dd>How many tries per second your computer makes. More threads, more tries.</dd>
@@ -332,36 +382,89 @@ export const ARTICLES: Article[] = [
   },
   {
     id: 'boostr',
-    title: 'Video rooms on Boostr',
-    summary: 'Call or meet people in a Boostr.live room, by name or at a BSTY address.',
+    title: 'Video rooms',
+    summary: 'Call or meet people in a private room inside the wallet, by name or at a BSTY address.',
     body: (
       <>
-        <p>Boostr.live is GlobalBoost's video calling service. The wallet can open a Boostr room for you in your web browser. Nothing is installed, no account is needed, and your wallet can stay locked.</p>
-        <h2>Start or join a room</h2>
+        <p>The wallet has video rooms for calls with other GlobalBoost users. A room opens in its own wallet window, or in your web browser on Boostr.live. No account is needed, and your wallet can stay locked.</p>
+        <h2>Start a private room</h2>
         <ol>
-          <li>Open <em>Meet on Boostr</em> in the menu on the left.</li>
-          <li>To meet privately, select <em>Start a private room</em>. The wallet makes a name that is hard to guess. Select <em>Copy room link</em> and send the link to the people you want to meet.</li>
-          <li>To join someone else's room, type its name under <em>Join a room</em>, or paste the Boostr link they sent you, and select <em>Join room</em>.</li>
-          <li>Check the room link in the window that appears, then select <em>Open in my browser</em>.</li>
+          <li>Open <em>Meet on Boostr</em> in the menu on the left and select <em>Start a private room</em>.</li>
+          <li>Read what the window says about the room, then select <em>Open in the wallet</em>.</li>
+          <li>The room opens in its own window. You are its host: the room has a password and a lobby.</li>
+          <li>Back in the wallet, invite people (see the next section).</li>
+          <li>When someone arrives they wait in the lobby. Admit them from the room window.</li>
         </ol>
-        <p>Room names use letters, numbers, dashes and underscores. Spaces and other symbols become dashes, so <code>Team sync!</code> becomes <code>Team-sync</code>. Capital letters count: <code>Team-Sync</code> and <code>team-sync</code> are different rooms. Type the name exactly as the others did, or simply share the link. Private room names use only small letters and numbers, so they are easy to type.</p>
+        <h2>Invite someone with a private note</h2>
+        <p>This is the private way to invite someone who also has the wallet. The invitation is sealed for their wallet alone, and no server reads it.</p>
+        <ol>
+          <li>Ask them for their messaging key. It starts with <code>gbmsg1</code>. They find it under <em>Meet on Boostr &gt; Invitations &gt; Show my messaging key</em>. It is safe to share.</li>
+          <li>With your room open, paste the key under <em>Invite someone with a private note</em>, type what you call them, and select <em>Make invitation</em>. The wallet asks for your password if it is locked.</li>
+          <li>Send it one of two ways. <em>Copy sealed invitation</em> gives you text to send over any channel. <em>Send as a private note on the chain</em> fills in <em>Ordinals &gt; Inscribe</em>: add their Ordinals address, review the fee and sign there.</li>
+        </ol>
+        <p>For people without the wallet, <em>Copy invitation (link and password)</em> gives plain text. Anyone who has that text can ask to join, so send it over a channel you trust.</p>
+        <h2>Join with an invitation</h2>
+        <ol>
+          <li>Open <em>Meet on Boostr</em> and go to <em>Invitations</em>.</li>
+          <li>Paste the sealed invitation (it starts with <code>gbinvite:</code>) and select <em>Open invitation</em>. If it was sent on the chain, select <em>Look in my private notes</em> instead.</li>
+          <li>Check who it says it is from. A private note does not prove its sender, so compare the key with the one you know for that person.</li>
+          <li>Select <em>Join in the wallet</em>. The room and its password come from the invitation. Wait in the lobby until the host lets you in.</li>
+        </ol>
+        <h2>Knowing who is in the room</h2>
+        <ul>
+          <li>The host sees in the lobby whose invitation a waiting person shows, under the name the host gave them, whatever name they typed.</li>
+          <li>Once connected, a green mark appears on the picture: <em>Invited: Alice</em> for the host, <em>Sent your invitation</em> for the guest. Your two wallets checked each other for this very connection. The room server cannot fake the mark, and nobody can sit between you unnoticed.</li>
+          <li>People who joined with a plain link, or from a web browser, have no mark. Guests do not check each other.</li>
+          <li>If the host's wallet finds that a connection shows a guest's invitation but is not theirs, it closes that connection and tells the host.</li>
+        </ul>
+        <h2>Tips and payments to join</h2>
+        <ul>
+          <li>When you make an invitation, <em>Let them send me a private tip</em> adds a new receive address of your wallet to it. <em>Ask for a payment to join</em> adds an amount too.</li>
+          <li>The address is made for that one invitation and travels only inside it. The room server never sees it.</li>
+          <li>The invited person sees what you ask and pays from the normal <em>Send</em> screen. In the room, the coins button asks their wallet to show the tip question. The room itself cannot pay.</li>
+          <li><em>Check payments</em> shows what has arrived for each invitation. You decide whom to admit: nothing enforces the payment.</li>
+          <li>A payment is an ordinary transaction and is visible on the chain like any other.</li>
+        </ul>
+        <h2>Keeping a chat message</h2>
+        <p>Point at a message in the room chat and select the pin, <em>Keep as a private note</em>. The wallet shows the text and asks. <em>Open Inscribe</em> then fills in a private note that only your wallet can open. Inscribing costs a network fee and cannot be undone, so you review and sign it yourself.</p>
+        <h2>Join a room</h2>
+        <ol>
+          <li>Under <em>Join a room</em>, type the room name or paste the link you were sent.</li>
+          <li>If the invitation has a room password, paste it into <em>Room password</em>.</li>
+          <li>Select <em>Join room</em>, then <em>Open in the wallet</em>. If the room has a lobby, wait until the host lets you in.</li>
+        </ol>
+        <p>Room names use letters, numbers, dashes and underscores. Spaces and other symbols become dashes, so <code>Team sync!</code> becomes <code>Team-sync</code>. Capital letters count: <code>Team-Sync</code> and <code>team-sync</code> are different rooms.</p>
         <h2>Rooms at an address</h2>
-        <p>Every BSTY address can be a meeting place. The address itself is the room name, so its room is <code>boostr.live/join/</code> followed by the address. You will find <em>Meet on Boostr</em> buttons on <em>Receive</em> (your new address), on <em>Send</em> (the address you are paying) and next to each transaction in <em>History</em>.</p>
+        <p>Every BSTY address can be a meeting place. The address itself is the room name. You will find <em>Meet on Boostr</em> buttons on <em>Receive</em> (your new address), on <em>Send</em> (the address you are paying) and in <em>History</em> (the address of a transaction).</p>
         <p>A good use: before a large payment, call the address you are paying and read it back to each other. Malware that swaps copied addresses cannot fake the person on the call.</p>
         <p>Addresses that start with gb1 always use small letters in the room name, however they were pasted, so everyone reaches the same room. Addresses that start with Y, X or y keep their capital letters exactly.</p>
-        <p>Addresses are public, so anyone who knows the address can join its room. Boostr also sees the address and your IP address, which could link the two. For private conversations, use a private room.</p>
-        <h2>Microphone, audio and other people</h2>
+        <p>Addresses are public, so anyone who knows the address can ask to join its room, and the room server sees the address. For private conversations, use a private room.</p>
+        <h2>No recording</h2>
         <ul>
-          <li>When the room opens, Boostr asks you to turn on your microphone and audio before it lets you in. Nothing turns on until you allow it.</li>
-          <li>Several people can join the same room. Everyone with the link can come in.</li>
+          <li>The room inside the wallet cannot record. There is no record button, no snapshot, no keyboard shortcut for it, and the recording function of the system is switched off in that window.</li>
+          <li>If someone joins with different room software that can record, and starts recording, the room tells you so.</li>
+          <li>Nothing can stop a person from filming their own screen with a phone or other software. That is true of every video call.</li>
+        </ul>
+        <h2>What the others and the room server can see</h2>
+        <ul>
+          <li>Sound and picture go straight between the computers of the people in the room. They do not pass through a server.</li>
+          <li>The room server introduces you to each other and keeps the lobby and the password. It sees the room name, the name you show and the address you connect from. It also carries the whiteboard, polls and the names of shared files. Chat and the files themselves go straight between the people in the room.</li>
+          <li>Invitations sent as private notes, and the payment addresses inside them, are never seen by the room server.</li>
+          <li>In a direct call, the people in the room can see your IP address. That is how direct calls work.</li>
+          <li>With Tor on, the connection to the room server goes through Tor, and calls go through relays only, so the others do not see your IP address. This is slower, and the room server has to offer a relay. You can choose direct calls instead in <em>Settings &gt; Video rooms</em>.</li>
+          <li>Your keys, balance and wallet are never shared. The room window cannot sign or send anything. It can only ask the wallet to show you a question.</li>
+        </ul>
+        <h2>In your web browser instead</h2>
+        <p>Every room can also open in your web browser. Choose <em>In my web browser</em> before the room opens. The wallet does this by itself on computers where calls cannot run inside it, which is common on Linux, and it tells you why.</p>
+        <ul>
+          <li>The browser asks you to turn on your microphone and audio before it lets you in.</li>
+          <li>The browser connects directly. It does not use the wallet's Tor setting.</li>
+          <li>A room started in the browser has no password and no lobby: anyone with the link can come in.</li>
           <li>Close the browser tab to leave the room.</li>
         </ul>
-        <h2>Privacy</h2>
-        <ul>
-          <li>Only the room name goes to Boostr. Your keys, balance and wallet are never shared.</li>
-          <li>The room opens in your web browser, which connects to Boostr directly. It does not use the wallet's Tor setting.</li>
-          <li>To hide the Meet screen and buttons, or to skip the explanation before each room, open <em>Settings &gt; Boostr</em>.</li>
-        </ul>
+        <h2>Your own room server</h2>
+        <p>The room server is ordinary software that anyone can run. Its address is in <em>Settings &gt; Video rooms</em>, where <em>Save and check this server</em> asks a server whether it is the private-rooms build without recording. Rooms on other servers open in your web browser. The file <code>docs/VIDEO_ROOMS.md</code> in the wallet's source code explains how to run one.</p>
+        <p>To hide the Meet screen and buttons, or to skip the explanation before each room, open <em>Settings &gt; Video rooms</em>.</p>
       </>
     ),
   },

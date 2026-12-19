@@ -5,10 +5,12 @@ Every installer includes two programs next to the wallet:
 | File | What it does |
 |---|---|
 | `globalboostd` | The built-in node. The wallet starts it with its own data folder and RPC port (mainnet 28225), outgoing connections only, pruned to about 2 GB by default, through Tor when Tor is on. Its built-in miner does solo mining with the optimized proof-of-work code. |
-| `bsty-miner` | The stratum client for pool mining. |
+| `bsty-miner` | The stratum client for pool mining, with CPU tuning: `--bench-sweep` placement recommendations, thread pinning options and huge page diagnostics (`--setup-hugepages`). |
 
-Both come from GlobalBoost Core (github.com/GlobalBoost/GlobalBoost-Y), whose build produces
-them together. `CORE_REF` in this folder holds the Core tag that is bundled and tested.
+`globalboostd` comes from GlobalBoost Core (github.com/GlobalBoost/GlobalBoost-Y) at the tag in
+`CORE_REF`. `bsty-miner` comes from its own repository (github.com/GlobalBoost/bsty-miner) at the
+commit in `MINER_REF`. Both files in this folder say what is bundled and tested; change them in a
+pull request to ship a newer version.
 
 ## Release builds
 
@@ -20,16 +22,22 @@ workflow bundles them. See [docs/RELEASING.md](../../docs/RELEASING.md).
 
 To build an installer with the programs on your own machine:
 
-1. Build them for your platform from a GlobalBoost-Y checkout at the tag in `CORE_REF`:
+1. Build them for your platform, the node from GlobalBoost-Y at the tag in `CORE_REF` and the
+   miner from bsty-miner at the commit in `MINER_REF`:
 
    ```sh
+   host=$(rustc -vV | sed -n 's/^host: //p')
    git clone --branch "$(cat src-tauri/binaries/CORE_REF)" --depth 1 https://github.com/GlobalBoost/GlobalBoost-Y core-src
-   bash tools/sidecars/build-core.sh core-src "$(rustc -vV | sed -n 's/^host: //p')" src-tauri/binaries
-   bash tools/sidecars/smoke-test.sh src-tauri/binaries "$(rustc -vV | sed -n 's/^host: //p')"
+   bash tools/sidecars/build-core.sh core-src "$host" src-tauri/binaries
+   git clone https://github.com/GlobalBoost/bsty-miner miner-src
+   git -C miner-src checkout "$(cat src-tauri/binaries/MINER_REF)"
+   bash tools/sidecars/build-miner.sh miner-src "$host" src-tauri/binaries
+   bash tools/sidecars/smoke-test.sh src-tauri/binaries "$host"
    ```
 
-   This needs the usual GlobalBoost Core build tools (see `tools/sidecars/build-core.sh` for the
-   list per platform). On Windows, run it from Linux: it cross-compiles a static `.exe`.
+   The node needs the usual GlobalBoost Core build tools (see `tools/sidecars/build-core.sh` for
+   the list per platform); the miner only needs a C compiler and make. For Windows, run both
+   from Linux: they cross-compile static `.exe` files.
 
 2. Build the wallet with them:
 

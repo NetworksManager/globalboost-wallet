@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-room-bridge-identity"
+description = "Enables the room_bridge_identity command without any pre-configured scope."
+commands.allow = ["room_bridge_identity"]
+
+[[permission]]
+identifier = "deny-room-bridge-identity"
+description = "Denies the room_bridge_identity command without any pre-configured scope."
+commands.deny = ["room_bridge_identity"]

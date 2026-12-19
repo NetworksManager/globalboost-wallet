@@ -82,6 +82,47 @@ jobs:
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
           python tools/e2e/a11y_audit.py
 
+  rooms:
+    name: Video rooms (room software, browser tests with real WebRTC)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            vendor/mirotalk/package-lock.json
+            tools/rooms-e2e/package-lock.json
+      - name: Room software dependencies
+        working-directory: vendor/mirotalk
+        run: |
+          npm ci
+          cp app/src/config.template.js app/src/config.js
+      - name: Room software formatting and bundled libraries
+        working-directory: vendor/mirotalk
+        run: |
+          npx prettier --check .
+          npm run gb:vendor:check
+      - name: Room software tests (upstream suite, no recording, no third parties, wallet bridge, identity)
+        working-directory: vendor/mirotalk
+        run: npm test
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the tool that prints the app's policy and start-up script
+        run: cargo build -p bsty-rooms --example rooms_cli --locked
+      - name: Browser tests (lobby, password, peer to peer, no recording, identity, requests)
+        working-directory: tools/rooms-e2e
+        run: |
+          npm ci
+          CHROME="$(command -v google-chrome)" npm test
+      - name: Room server deployment scripts (lint, and what install.sh does when something is wrong)
+        run: |
+          shellcheck -x deploy/room-server/*.sh deploy/room-server/test/*.sh
+          deploy/room-server/test/install-flow.sh
+
   rust:
     name: Rust (${{ matrix.name }})
     strategy:
@@ -181,9 +222,9 @@ jobs:
           ./configure --disable-tests --disable-bench --without-gui --disable-zmq --without-miniupnpc \
             --without-natpmp --disable-fuzz-binary --with-sqlite --without-bdb --disable-man --without-libs \
             CXXFLAGS="-O1 -g0"
-          make -j"$(nproc)" -C src globalboostd globalboost-cli bsty-miner
+          make -j"$(nproc)" -C src globalboostd globalboost-cli
           mkdir -p ../core-bin
-          cp src/globalboostd src/globalboost-cli src/bsty-miner ../core-bin/
+          cp src/globalboostd src/globalboost-cli ../core-bin/
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Start a regtest node
@@ -206,12 +247,30 @@ jobs:
         env:
           GBW_REGTEST_DATADIR: ${{ env.DATADIR }}
         run: cargo test -p globalboost-wallet --no-default-features --locked inscribe_regtest -- --nocapture
-      - name: Built-in node manager (start, take over, mine, stop, notice exits)
+      - name: PayJoin (BIP78 sender against a receiver wallet, greedy receiver, no fallback)
+        env:
+          GBW_REGTEST_DATADIR: ${{ env.DATADIR }}
+        run: cargo test -p globalboost-wallet --no-default-features --locked payjoin_on_regtest -- --nocapture
+      - name: Built-in node manager (start, take over, mine, stop, Tor proxy, notice exits)
         env:
           GBW_GLOBALBOOSTD: ${{ github.workspace }}/core-bin/globalboostd
         run: cargo test -p bsty-node --test managed --locked -- --nocapture
-      - name: bsty-miner self-test
-        run: core-bin/bsty-miner --selftest
+      # The pool miner the installers bundle: GlobalBoost/bsty-miner at MINER_REF.
+      - name: bsty-miner version
+        run: echo "MINER_REF=$(tr -d ' \r\n' < src-tauri/binaries/MINER_REF)" >> "$GITHUB_ENV"
+      - name: Check out bsty-miner ${{ env.MINER_REF }}
+        uses: actions/checkout@v6
+        with:
+          repository: GlobalBoost/bsty-miner
+          ref: ${{ env.MINER_REF }}
+          path: miner-src
+          persist-credentials: false
+      - name: bsty-miner make check (self-test, every code path against the wallet's yescrypt)
+        run: make -C miner-src -j"$(nproc)" bsty-miner && make -C miner-src check
+      - name: Miner supervisor with the real bsty-miner (startup lines, bench sweep, huge page advice)
+        env:
+          GBW_BSTY_MINER: ${{ github.workspace }}/miner-src/bsty-miner
+        run: cargo test -p bsty-miner --locked live_ -- --nocapture
       - name: Node log
         if: failure()
         run: tail -n 200 "$DATADIR/regtest/debug.log"

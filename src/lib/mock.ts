@@ -32,6 +32,10 @@ export async function listen(event: string, cb: (p: unknown) => void) {
   return () => listeners.get(event)?.delete(cb);
 }
 
+const BOOSTR_DEFAULTS: T.Settings['boostr'] = {
+  enabled: true, confirm_before_open: true, in_app: true, server_url: 'https://boostr.live', tor_media: 'relay', display_name: '', camera_on: true, microphone_on: true,
+};
+
 let settings: T.Settings = {
   version: 1,
   // Open the pretend app with ?firstrun to see the first-launch welcome.
@@ -41,17 +45,110 @@ let settings: T.Settings = {
   appearance: { theme: 'dark', font_scale: 1, ui_scale: 1, high_contrast: false, reduce_motion: false, advanced_mode: false, unit: 'BSTY' },
   ordinals: { enabled: true, server_url: 'https://ordpool.globalboost.ai', protect_inscriptions: true, broadcast_tor_only: false, default_postage: 10_000 },
   ai: { scope: 'this_computer', default_endpoint: 'http://localhost:11434/v1', default_model: 'globalboost-1', web_search: false, searxng_url: '' },
-  miner: { threads: 4, pool_url: '', pool_user: '', pool_password: 'x', cpu_priority: 0 },
-  boostr: { enabled: true, confirm_before_open: true },
+  miner: { threads: 4, pool_url: '', pool_user: '', pool_password: 'x', cpu_priority: 0, placement: 'physical', cpu_list: '', hugepages: true, sweep_step_secs: 15, last_sweep: null },
+  boostr: { ...BOOSTR_DEFAULTS },
+  privacy: { broadcast_tor_only: false, payjoin: true, payjoin_fallback: true },
 };
 
 /** Boostr links the pretend backend was asked to open (the mock never opens a browser). */
 export const boostrOpened: string[] = [];
+/** Rooms the pretend backend was asked to open inside the wallet (it opens no window). */
+export const roomsOpened: T.OpenRoomRequest[] = [];
+/** The pretend room window: which room is open, and why rooms cannot open in the wallet (if so). */
+const mockRooms: { session: T.RoomSession | null; blocked: T.AppError | null; bundled: boolean } = { session: null, blocked: null, bundled: true };
 /** Test helper: Boostr settings back to their defaults and no rooms opened. */
 export function resetMockBoostr() {
-  settings.boostr = { enabled: true, confirm_before_open: true };
+  settings.boostr = { ...BOOSTR_DEFAULTS };
   boostrOpened.length = 0;
+  roomsOpened.length = 0;
+  mockInvites.clear();
+  mockInviteNotes.clear();
+  mockInviteReceived.clear();
+  mockRooms.session = null;
+  mockRooms.blocked = null;
+  mockRooms.bundled = true;
 }
+/** The room invitation type (bsty_rooms::invite::CONTENT_TYPE). */
+export const ROOM_INVITE_TYPE = 'application/x-globalboost-room-invite+json';
+/** Invitations the pretend wallet has opened, and the pretend chain's private notes that are invitations. */
+const mockInvites = new Map<string, T.RoomInvite & { password: string }>();
+const mockInviteNotes = new Map<string, string>();
+interface MockInviteBody { room: string; server: string; password: string; host_key: string; host_name: string; note: string; created: number; expires: number; for: string; pay?: T.RoomPay | null }
+/** Test helper: what the pretend chain shows at the addresses of this room's invitations (boosts by address). */
+export const mockInviteReceived = new Map<string, { received: number; confirmed: number }>();
+/** Test helper: the room window asks the wallet to show something (see room_bridge_request). */
+export function mockRoomRequest(request: T.RoomRequest) {
+  emit('room-request', request);
+}
+/**
+ * Test helper: an invitation as another wallet would send it. `to` is the messaging key it
+ * is sealed for (this wallet's by default). The pretend seal is plain base64.
+ */
+export function mockSealedInvite(patch: Partial<MockInviteBody> = {}): string {
+  const now = Math.floor(Date.now() / 1000);
+  const body: MockInviteBody = {
+    room: 'gb-k3v9q2m7xatpw4n8c2hs5d', server: settings.boostr.server_url, password: 'k3v9q2m7xatpw4n8c2hs',
+    host_key: 'gbmsg1q' + 'h'.repeat(58), host_name: 'Dana', note: '', created: now, expires: now + 86_400, for: MOCK_MESSAGING_KEY, ...patch,
+  };
+  return 'gbinvite:' + btoa(JSON.stringify(body));
+}
+// The pretend app (npm run build:mock) lets the accessibility audit and the screenshot
+// tour reach the room states that only another wallet or the room window can cause.
+if (typeof window !== 'undefined') {
+  Object.assign(window, { __gbwMock: { roomRequest: mockRoomRequest, sealedInvite: mockSealedInvite } });
+}
+
+/**
+ * Test helper: make the private note this wallet holds (see privateNoteCard) a room
+ * invitation, as if someone had sent one as a private note on the chain. Returns its id.
+ */
+export function mockInviteNote(patch: Partial<MockInviteBody> = {}): string {
+  const id = txid('private-note') + 'i0';
+  mockInviteNotes.set(id, mockSealedInvite(patch));
+  return id;
+}
+function mockOpenInvite(text: string, inscription: string | null): T.RoomInvite {
+  // As in the wallet: text that is not an invitation is refused before the wallet is asked for its key.
+  const clean = text.trim();
+  let body: MockInviteBody;
+  try {
+    if (!clean.startsWith('gbinvite:')) throw new Error('prefix');
+    body = JSON.parse(atob(clean.slice('gbinvite:'.length)));
+  } catch {
+    throw { code: 'rooms_not_invite', message: 'This is not a sealed invitation.' };
+  }
+  if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
+  if (body.for !== MOCK_MESSAGING_KEY) throw { code: 'rooms_invite_not_for_you', message: 'This invitation was sealed for another wallet. Open the wallet it was sent to.' };
+  const id = bytesToHex(h('invite' + body.room + body.created)).slice(0, 16);
+  const view: T.RoomInvite = {
+    id, room: body.room, server: body.server, server_is_yours: body.server === settings.boostr.server_url,
+    host_key: body.host_key, host_name: body.host_name, note: body.note, created: body.created, expires: body.expires,
+    expired: body.expires !== 0 && body.expires <= Math.floor(Date.now() / 1000), has_password: !!body.password,
+    link: `${body.server}/join/${body.room}`, pay: body.pay ?? null, inscription,
+  };
+  mockInvites.set(id, { ...view, password: body.password });
+  return view;
+}
+
+/** Test helper: make rooms unavailable inside the wallet (as on a system without WebRTC), or available again. */
+export function setMockRoomsBlocked(blocked: T.AppError | null) {
+  mockRooms.blocked = blocked;
+}
+/** Test helper: what the room window would report. */
+export function mockRoomEvent(kind: T.RoomEvent['kind'], patch: Partial<T.RoomSession> = {}) {
+  if (kind === 'closed') mockRooms.session = null;
+  else if (mockRooms.session) mockRooms.session = { ...mockRooms.session, ...patch };
+  emit('room-event', { kind, session: mockRooms.session ?? undefined });
+}
+
+// Same decision as bsty_rooms::policy::plan for a system whose web view takes a proxy.
+function mockRoomPlan(): T.RoomPlan {
+  if (settings.tor.mode === 'off') return { proxy_window: false, ice_policy: 'all', confine_webrtc: false, notes: ['server_sees_ip', 'peers_see_ip'] };
+  if (settings.boostr.tor_media === 'direct') return { proxy_window: true, ice_policy: 'all', confine_webrtc: false, notes: ['signaling_over_tor', 'peers_see_ip'] };
+  return { proxy_window: true, ice_policy: 'relay', confine_webrtc: false, notes: ['signaling_over_tor', 'peers_do_not_see_ip', 'relay_may_see_ip', 'needs_tcp_relay'] };
+}
+const ROOM_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+const mockRandom = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => ROOM_ALPHABET[b % ROOM_ALPHABET.length]).join('');
 
 
 let utxos: T.Utxo[] = [
@@ -112,6 +209,14 @@ let pool: T.PoolSnapshot = {
   stats: { connected: false, pool_url: null, user: null, code_path: null, sha256: null, hashrate: 0, hashrate_15m: null, accepted: 0, submitted: 0, stale: 0, efficiency: null, block_candidates: 0, last_error: null, height: null },
   log_tail: [],
 };
+const noSweep = (): T.SweepSnapshot => ({ running: false, started_at: null, finished_at: null, options: null, steps: [], result: null, error: null, cancelled: false, stats: structuredClone(pool.stats), log_tail: [] });
+let sweep: T.SweepSnapshot = noSweep();
+let sweepTimer: ReturnType<typeof setTimeout> | null = null;
+/** A bench sweep on the mock's 8-thread CPU (4 cores with SMT, 8 MB L3): 4 threads win. */
+const SWEEP_PLAN: [string, number, string, number][] = [
+  ['1 core', 1, '0', 1080], ['2 cores', 2, '0-1', 2150], ['4 cores (one thread per core)', 4, '0-3', 4260],
+  ['4 cores + 2 SMT', 6, '0-5', 4180], ['4 cores + 4 SMT (all logical CPUs)', 8, '0-7', 3790],
+];
 let solo: T.InternalMiner = {
   generate: false, genproclimit: 0, hashespersec: 0, state: 'stopped', address: '', blocksfound: 1, blocksstale: 0,
   lastblockheight: 469_140, lastblocktime: now - 6 * 86400, totalhashes: 0, codepath: 'avx2', sha256: 'SHA-NI', uptime: 0,
@@ -199,6 +304,9 @@ function demoPsbt(req: T.SendRequest | null, signed: boolean): T.PsbtView {
     txid: txid(JSON.stringify(req)), inputs, outputs, fee, vsize, fee_rate: rate, complete: signed,
     next: signed ? 'extractor' : 'signer', signed_inputs: signed ? inputs.length : 0, replaceable: true, locktime: 0,
     inscription_flows: [], new_inscriptions: [], warnings, sending_total: totalOut,
+    payjoin: req?.payjoin && settings.privacy.payjoin && /^(https:|http:\/\/[^/]+\.onion)/i.test(req.payjoin.endpoint)
+      ? { host: new URL(req.payjoin.endpoint).host, onion: new URL(req.payjoin.endpoint).host.endsWith('.onion'), address: recipients[req.payjoin.recipient]?.address ?? '' }
+      : null,
   };
 }
 
@@ -218,18 +326,19 @@ export function resetMockInscribe() {
   unsealed.clear();
   locked = true;
   settings.ordinals.broadcast_tor_only = false;
+  settings.privacy = { broadcast_tor_only: false, payjoin: true, payjoin_fallback: true };
 }
 const b64len = (b: string) => Math.floor((b.length * 3) / 4) - (b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0);
 const decodeB64 = (b: string) => { try { return atob(b); } catch { return ''; } };
-const mockPrivacy = (): T.BroadcastPrivacy => {
+const mockPrivacy = (forTx = false, txChoice = false): T.BroadcastPrivacy => {
   const priv = settings.tor.mode !== 'off';
-  const tor_only = settings.ordinals.broadcast_tor_only;
+  const tor_only = settings.privacy.broadcast_tor_only || (forTx ? txChoice : settings.ordinals.broadcast_tor_only);
   return {
     tor_on: priv, node_relays_privately: priv, tor_only, can_broadcast: !tor_only || priv,
     message: priv
       ? 'Your node reaches its peers only through Tor, so the network does not see your IP address when it announces these transactions.'
       : tor_only
-        ? 'Your node connects to peers directly. "Only broadcast inscriptions over Tor" is on, so broadcasting is blocked until the node uses Tor (turn on Tor and use the built-in node, or set -proxy for your own node).'
+        ? 'Your node connects to peers directly. "Only broadcast over Tor" is on, so broadcasting is blocked until the node uses Tor (turn on Tor and use the built-in node, or set -proxy for your own node).'
         : 'Your node connects to peers directly, so peers can link these transactions to your IP address. Turn on Tor with the built-in node to hide it.',
   };
 };
@@ -365,6 +474,8 @@ const inscribeHandlers: Record<string, (a: any) => unknown> = {
     if (!a.passphrase && locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
     if (a.passphrase && a.passphrase !== 'correct horse battery staple') throw { code: 'unseal', message: 'wrong passphrase' };
     const token = bytesToHex(h('u' + a.id)).slice(0, 16);
+    // A private note that is a room invitation (see mockInviteNote).
+    if (mockInviteNotes.has(a.id)) return { content_type: ROOM_INVITE_TYPE, kind: 'other', path: `/unsealed/${token}`, size: 400, text: null, metadata: null };
     const body = 'Meet at the usual place at noon. Bring the paper wallet.';
     unsealed.set(token, { type: 'text/plain;charset=utf-8', body });
     return { content_type: 'text/plain;charset=utf-8', kind: 'text', path: `/unsealed/${token}`, size: body.length, text: body, metadata: null };
@@ -464,7 +575,18 @@ const handlers: Record<string, (a: any) => unknown> = {
     return view;
   },
   combine_psbts: () => demoPsbt(null, true),
+  broadcast_privacy: (a) => mockPrivacy(true, !!a.torOnly),
+  payjoin_send: (a) => {
+    const p = mockPrivacy(true, !!a.torOnly);
+    if (!p.can_broadcast) throw { code: 'tor_only', message: p.message };
+    const v = lastPsbt?.view;
+    if (!v?.payjoin) throw { code: 'no_payjoin', message: 'This payment has no PayJoin offer. Broadcast it normally.' };
+    const r = handlers.broadcast_psbt({ psbt: a.psbt, label: a.label }) as { txid: string };
+    return { txid: r.txid, payjoined: true, receiver_inputs: 1, fallback_reason: null };
+  },
   broadcast_psbt: (a) => {
+    const p = mockPrivacy(true, !!a.torOnly);
+    if (!p.can_broadcast) throw { code: 'tor_only', message: p.message };
     const v = lastPsbt?.view;
     const id = v?.txid ?? txid('b' + Date.now());
     txs = [{ txid: id, amount: -(v?.sending_total ?? 0) - (v?.fee ?? 0), fee: -(v?.fee ?? 0), confirmations: 0, time: Math.floor(Date.now() / 1000), height: null, category: 'send', address: v?.outputs[0]?.address ?? null, label: a.label ?? null, replaceable: true, abandoned: false }, ...txs];
@@ -492,7 +614,7 @@ const handlers: Record<string, (a: any) => unknown> = {
   },
   miner_status: () => ({
     cpus: 8, solo_supported: true, solo: structuredClone(solo), network_hashrate: 184_000, difficulty: 0.0421, height: 470_312,
-    expected_block_secs: solo.hashespersec > 0 ? (600 * 184_000) / solo.hashespersec : null, pool: structuredClone(pool), pool_binary_found: true,
+    expected_block_secs: solo.hashespersec > 0 ? (600 * 184_000) / solo.hashespersec : null, pool: structuredClone(pool), pool_binary_found: true, sweep_running: sweep.running,
     solo_state_text: solo.generate ? 'Mining' : 'Stopped', block_reward: 25,
     solo_bsty_per_day: solo.generate && solo.hashespersec > 0 ? (solo.hashespersec / 184_000) * 144 * 25 : null,
     pool_bsty_per_day: pool.running ? (pool.stats.hashrate / 184_000) * 144 * 25 : null,
@@ -507,11 +629,65 @@ const handlers: Record<string, (a: any) => unknown> = {
   },
   solo_stop: () => { if (soloTimer) clearInterval(soloTimer); solo = { ...solo, generate: false, genproclimit: 0, hashespersec: 0, state: 'stopped' }; },
   pool_start: (a) => {
-    pool = { ...pool, running: true, started_at: now, threads: a.config.threads, stats: { ...pool.stats, connected: true, pool_url: a.config.url, user: a.config.user, code_path: 'avx2', sha256: 'SHA-NI', hashrate: 1040 * a.config.threads, accepted: 0, submitted: 0 } };
+    if (sweep.running) throw { code: 'sweep_running', message: 'A bench sweep is measuring. Wait for it to finish, or stop it, then start mining.' };
+    settings.miner = { ...settings.miner, threads: a.config.threads, placement: a.config.placement ?? 'physical', cpu_list: a.config.cpu_list ?? '', hugepages: a.config.hugepages ?? true };
+    const huge = a.config.hugepages !== false;
+    pool = { ...pool, running: true, started_at: now, threads: a.config.threads, stats: { ...pool.stats, connected: true, pool_url: a.config.url, user: a.config.user, code_path: 'avx2', sha256: 'SHA-NI', hashrate: 1040 * a.config.threads, accepted: 0, submitted: 0,
+      cpu_summary: '8 logical, 4 physical cores, 1 L3 domain, 8 MB L3, 512 KB L2 per core',
+      memory: `${a.config.threads} x 2 MB = ${a.config.threads * 2} MB (${a.config.threads > 4 ? `${a.config.threads * 2} MB, L3 is only 8 MB` : `${a.config.threads * 2} MB of 8 MB L3`})`,
+      over_l3: a.config.threads > 4, l3_suggested_threads: a.config.threads > 4 ? 4 : null,
+      hugepages: huge ? 'all' : 'off', hugepages_text: huge ? `all ${a.config.threads} scratchpads on 2 MB pages (${a.config.threads} THP)` : `off (--no-hugepages), ${a.config.threads} scratchpads on 4 KB pages`, hugepages_why: null, hugepages_fix: null } };
     pool.log_tail = [`[${new Date().toLocaleTimeString()}] Hash code path: avx2, SHA-256: SHA-NI, self-test passed`, `[${new Date().toLocaleTimeString()}] Connected to ${a.config.url}`, `[${new Date().toLocaleTimeString()}] Authorized as ${a.config.user}`];
     return pool;
   },
   pool_stop: () => { pool = { ...pool, running: false, stats: { ...pool.stats, connected: false } }; return pool; },
+  miner_sweep_start: (a) => {
+    if (pool.running || solo.generate) throw { code: 'mining', message: 'Stop mining first: the bench sweep needs every CPU to measure fairly.' };
+    const t = () => `[${new Date().toLocaleTimeString()}]`;
+    sweep = { ...noSweep(), running: true, started_at: Math.floor(Date.now() / 1000), options: a.options,
+      stats: { ...pool.stats, code_path: 'avx2', sha256: 'SHA-NI', cpu_summary: '8 logical, 4 physical cores, 1 L3 domain, 8 MB L3, 512 KB L2 per core', memory: '8 x 2 MB = 16 MB (16 MB, L3 is only 8 MB)', over_l3: true, l3_suggested_threads: 4, hugepages: 'all', hugepages_text: 'all 8 scratchpads on 2 MB pages (8 THP)' } };
+    settings.miner.sweep_step_secs = a.options.step_secs;
+    let i = 0;
+    const tick = () => {
+      if (!sweep.running) return;
+      if (i < SWEEP_PLAN.length) {
+        const [label, n, cpus, rate] = SWEEP_PLAN[i];
+        sweep = { ...sweep, steps: [...sweep.steps, { step: i + 1, steps: SWEEP_PLAN.length, check: false, label, hashrate: rate, per_thread: rate / n, cpus }], log_tail: [...sweep.log_tail, `${t()}   [${i + 1}/${SWEEP_PLAN.length}] ${label}`] };
+        i += 1;
+        emit('miner-sweep', sweep);
+        sweepTimer = setTimeout(tick, 120);
+        return;
+      }
+      const result: T.SweepResult = {
+        threads: 4, hashrate: 4260, cpu_list: '0-3', not_pinned: false, no_hugepages: false, impl_name: null, code_path: 'avx2',
+        placement_label: '4 cores (one thread per core)', pinning_gain_pct: 3.1, hugepages_gain_pct: 6.4,
+        scratchpad_note: '4 x 2 MB = 8 MB, 8 MB of 8 MB L3', fewer_threads_note: null, notes: [],
+        launch_command: 'bsty-miner -o stratum+tcp://POOL_HOST:PORT -u YOUR_BSTY_ADDRESS.WORKER -p x -t 4 --cpu-list 0-3',
+        table: ['Thread sweep results (avx2, 2 MB pages, 15 s per step):'], measured_at: Math.floor(Date.now() / 1000),
+      };
+      sweep = { ...sweep, running: false, finished_at: Math.floor(Date.now() / 1000), result };
+      emit('miner-sweep', sweep);
+    };
+    sweepTimer = setTimeout(tick, 120);
+    return sweep;
+  },
+  miner_sweep_status: () => sweep,
+  miner_sweep_cancel: () => { if (sweepTimer) clearTimeout(sweepTimer); if (sweep.running) sweep = { ...sweep, running: false, cancelled: true, finished_at: Math.floor(Date.now() / 1000) }; emit('miner-sweep', sweep); return sweep; },
+  miner_use_sweep: () => {
+    const r = sweep.result;
+    if (!r) throw { code: 'no_sweep', message: 'Run a bench sweep first.' };
+    settings.miner = { ...settings.miner, threads: r.threads, cpu_list: r.cpu_list ?? '', placement: r.not_pinned ? 'os' : settings.miner.placement, hugepages: !r.no_hugepages, last_sweep: r };
+    return { threads: r.threads, placement: settings.miner.placement, cpu_list: settings.miner.cpu_list, hugepages: settings.miner.hugepages };
+  },
+  miner_tuning_save: (a) => {
+    if (a.tuning.cpu_list.trim() && !/^[0-9]+(-[0-9]+)?(,\s*[0-9]+(-[0-9]+)?)*$/.test(a.tuning.cpu_list.trim())) throw { code: 'miner', message: 'The CPU list should look like 0-7 or 0,2,4,6 (CPU numbers from 0 to 1023).' };
+    settings.miner = { ...settings.miner, ...a.tuning, cpu_list: a.tuning.cpu_list.trim() };
+    return a.tuning;
+  },
+  miner_hugepage_setup: (a) => ({
+    output: `Huge pages for ${a.threads} mining threads: ${a.threads} x 2 MB = ${a.threads * 2} MB\n\nExplicit 2 MB huge pages (vm.nr_hugepages): 0 reserved, 0 free\nTransparent huge pages: madvise\n\nReserve ${a.threads} pages (needs root; lasts until reboot):\n  sudo sysctl -w vm.nr_hugepages=${a.threads}\n\nTest allocation: ${a.threads} of ${a.threads} scratchpads on 2 MB pages (${a.threads} THP)`,
+    test_huge: a.threads, test_total: a.threads, changed: false, exit_code: 0,
+  }),
   ord_inscriptions: (a) => ({ total: 5, page: a.page, limit: 48, inscriptions: inscriptionCards() }),
   ord_inscription: (a) => {
     const c = inscriptionCards().find((x) => x.id === a.id) ?? inscriptionCards()[0];
@@ -568,11 +744,110 @@ const handlers: Record<string, (a: any) => unknown> = {
   open_studio_window: () => undefined,
   // Same rules as src-tauri/src/commands/boostr.rs.
   open_boostr_room: (a) => {
-    if (!settings.boostr.enabled) throw { code: 'boostr_off', message: 'Boostr rooms are turned off. Turn them on in Settings > Boostr.' };
+    if (!settings.boostr.enabled) throw { code: 'boostr_off', message: 'Video rooms are turned off. Turn them on in Settings > Video rooms.' };
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(a.room)) throw { code: 'bad_room', message: 'Room names can use letters A to Z, numbers, dashes and underscores, up to 80 characters.' };
-    const url = `https://boostr.live/join/${a.room}`;
+    const url = `${settings.boostr.server_url}/join/${a.room}`;
     boostrOpened.push(url);
     return url;
+  },
+  // Same rules as src-tauri/src/commands/rooms.rs.
+  rooms_overview: (): T.RoomsOverview => ({
+    bundled: mockRooms.bundled,
+    enabled: settings.boostr.enabled,
+    in_app: settings.boostr.in_app,
+    server: settings.boostr.server_url,
+    plan: mockRooms.blocked ? null : mockRoomPlan(),
+    blocked: mockRooms.blocked,
+    session: mockRooms.session,
+  }),
+  rooms_check_server: (): T.RoomServerInfo => {
+    if (settings.boostr.server_url.includes('stock')) throw { code: 'rooms_server_not_private', message: 'This is not a GlobalBoost private-rooms server (it may be a standard MiroTalk server, which can record). Rooms on it open in your web browser, not inside the wallet.' };
+    return { fork: 'globalboost-private-rooms', fork_version: 1, upstream_version: '2.4.31', recording: false, capture: false, analytics: false, lobby_default: true };
+  },
+  rooms_open: (a): T.RoomSession => {
+    const req = a.req as T.OpenRoomRequest;
+    if (!settings.boostr.enabled) throw { code: 'boostr_off', message: 'Video rooms are turned off. Turn them on in Settings > Video rooms.' };
+    if (!settings.boostr.in_app) throw { code: 'rooms_in_app_off', message: 'Opening rooms inside the wallet is turned off in Settings > Video rooms.' };
+    if (mockRooms.blocked) throw mockRooms.blocked;
+    if (settings.boostr.server_url.includes('stock')) throw { code: 'rooms_server_not_private', message: 'This is not a GlobalBoost private-rooms server (it may be a standard MiroTalk server, which can record). Rooms on it open in your web browser, not inside the wallet.' };
+    const invited = req.invite ? mockInvites.get(req.invite) : null;
+    if (req.invite && !invited) throw { code: 'rooms_invite_unknown', message: 'Open the invitation again, then join.' };
+    if (invited?.expired) throw { code: 'rooms_invite_expired', message: 'This invitation has ended. Ask for a new one.' };
+    const host = !!req.host && !invited;
+    const room = invited?.room ?? (req.room?.trim() || (host ? `gb-${mockRandom(22)}` : ''));
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(room)) throw { code: 'bad_room', message: 'Room names can use letters A to Z, numbers, dashes and underscores, up to 80 characters.' };
+    if (mockRooms.session && mockRooms.session.room !== room) throw { code: 'rooms_busy', message: 'You are in another room. Leave it first, then open this one.' };
+    if (mockRooms.session) return mockRooms.session;
+    roomsOpened.push({ ...req, room });
+    const hostPassword = host && req.private !== false ? req.password || mockRandom(20) : null;
+    const server = invited?.server ?? settings.boostr.server_url;
+    mockRooms.session = {
+      room,
+      server,
+      link: `${server}/join/${room}`,
+      name: (req.name ?? settings.boostr.display_name).trim() || 'Guest',
+      host,
+      password: hostPassword,
+      joined: false,
+      presenter: false,
+      participants: 0,
+      plan: mockRoomPlan(),
+      invited_by: invited ? { key: invited.host_key, name: invited.host_name } : null,
+      invitations: [],
+      pay: invited?.pay ?? null,
+    };
+    // The pretend room window joins a moment later, as its first participant.
+    setTimeout(() => mockRooms.session && mockRoomEvent('joined', { joined: true, presenter: host, participants: 1 }), 30);
+    return mockRooms.session;
+  },
+  // Same rules as the rooms_invite_* commands in src-tauri/src/commands/rooms.rs. The pretend
+  // seal is base64; the real one is the wallet's private-note encryption.
+  rooms_invite_create: (a): T.RoomInviteCreated => {
+    const req = a.req as T.CreateRoomInviteRequest;
+    const session = mockRooms.session;
+    if (!session?.host) throw { code: 'rooms_not_hosting', message: 'Start a private room first. Invitations are for a room that is open in this wallet.' };
+    if (!/^gbmsg1[02-9ac-hj-np-z]{50,}$/.test(req.key)) throw { code: 'recipient', message: 'Not a messaging key.' };
+    if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
+    if (req.key === MOCK_MESSAGING_KEY) throw { code: 'recipient', message: 'That is your own messaging key. Enter the key of the person you invite.' };
+    const now = Math.floor(Date.now() / 1000);
+    const hours = Math.min(req.hours ?? 24, 24 * 30);
+    const id = bytesToHex(h('issued' + req.key + session.room)).slice(0, 16);
+    const label = req.label?.trim() || `${req.key.slice(0, 10)}\u2026${req.key.slice(-6)}`;
+    // One new address of this wallet per invitation, when a tip or a payment is wanted.
+    const ask = req.ask_boosts && req.ask_boosts > 0 ? req.ask_boosts : 0;
+    const pay: T.RoomPay | null = req.tip || ask ? { address: addr('bech32', 'room-invite-' + id), amount: ask } : null;
+    const body = { room: session.room, server: session.server, password: session.password ?? '', host_key: MOCK_MESSAGING_KEY, host_name: session.name, note: (req.note ?? '').trim(), created: now, expires: hours ? now + hours * 3600 : 0, pay };
+    mockRooms.session = { ...session, invitations: [...session.invitations, { id, label, key: req.key, pay }] };
+    return { id, label, sealed_text: 'gbinvite:' + btoa(JSON.stringify({ ...body, for: req.key })), content_type: ROOM_INVITE_TYPE, body_base64: btoa(JSON.stringify(body)), recipient: req.key };
+  },
+  rooms_invite_open: (a): T.RoomInvite => mockOpenInvite(a.text, null),
+  rooms_invite_open_note: (a): T.RoomInvite => {
+    const note = mockInviteNotes.get(a.id);
+    if (!note) throw { code: 'rooms_not_invite', message: 'This is not a sealed invitation.' };
+    return mockOpenInvite(note, a.id);
+  },
+  rooms_invites_scan: (): T.RoomInvite[] => {
+    if (mockInviteNotes.size === 0) return [];
+    if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
+    const found: T.RoomInvite[] = [];
+    for (const [id, note] of mockInviteNotes) {
+      try { found.push(mockOpenInvite(note, id)); } catch { /* another wallet's note, or not an invitation */ }
+    }
+    return found.sort((x, y) => y.created - x.created);
+  },
+  rooms_invite_payments: (): T.RoomInvitePayment[] =>
+    (mockRooms.session?.host ? mockRooms.session.invitations : [])
+      .filter((i) => i.pay)
+      .map((i) => ({ id: i.id, ...(mockInviteReceived.get(i.pay!.address) ?? { received: 0, confirmed: 0 }) })),
+  rooms_invite_browser: (a) => {
+    const invite = mockInvites.get(a.id);
+    if (!invite) throw { code: 'rooms_invite_unknown', message: 'Open the invitation again, then join.' };
+    if (invite.expired) throw { code: 'rooms_invite_expired', message: 'This invitation has ended. Ask for a new one.' };
+    boostrOpened.push(invite.link);
+    return { url: invite.link, password: invite.password || null };
+  },
+  rooms_close: () => {
+    if (mockRooms.session) mockRoomEvent('closed');
   },
   read_text_file: () => '',
   write_text_file: () => undefined,

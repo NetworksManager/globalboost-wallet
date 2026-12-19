@@ -10,11 +10,16 @@ import type { Network, Utxo } from '../../lib/types';
 import { Amount, Button, Callout, Chunked, Empty, Field, PageHead, Segmented } from '../../ui';
 import { MeetAction } from '../boostr/MeetParts';
 
-interface Row { id: number; address: string; amount: string; sendAll: boolean; label: string }
+/** `payjoin`: the PayJoin endpoint from a pasted payment link, kept while the address is unchanged. */
+interface Row { id: number; address: string; amount: string; sendAll: boolean; label: string; payjoin?: { endpoint: string; address: string } }
 
 function useAddressCheck(address: string, network: Network) {
   return useMemo(() => {
     if (!address.trim()) return { error: null as string | null, kind: null as string | null };
+    // BIP-352 silent payment ("stealth") addresses: recognized, not yet payable.
+    if (/^t?sp1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{100,}$/i.test(address.trim())) {
+      return { error: 'This is a silent payment (stealth) address. GlobalBoost Wallet cannot pay those yet: it needs GlobalBoost Core support so your keys never have to leave the node. Ask the receiver for a regular address.', kind: null };
+    }
     try {
       const raw = address.trim().replace(/^globalboost:/i, '').split('?')[0];
       const d = decodeAddress(raw, PARAMS[network]);
@@ -56,8 +61,9 @@ function RecipientRow({ row, index, onChange, onRemove, network, unit, canRemove
             const m = /^globalboost:([^?]+)\??(.*)$/i.exec(v.trim());
             if (m) {
               const q = new URLSearchParams(m[2]);
-              onChange({ ...row, address: m[1], amount: q.get('amount') ?? row.amount, label: q.get('label') ?? row.label });
-            } else onChange({ ...row, address: v });
+              const pj = q.get('pj');
+              onChange({ ...row, address: m[1], amount: q.get('amount') ?? row.amount, label: q.get('label') ?? row.label, payjoin: pj ? { endpoint: pj, address: m[1] } : undefined });
+            } else onChange({ ...row, address: v, payjoin: row.payjoin && row.payjoin.address === v.trim() ? row.payjoin : undefined });
           }}
         />
       </Field>
@@ -66,11 +72,16 @@ function RecipientRow({ row, index, onChange, onRemove, network, unit, canRemove
           <div className="addr-box" aria-label="Address you entered, in groups of four">
             <Chunked value={row.address.trim()} />
           </div>
+          {row.payjoin && (
+            <p className="small" style={{ margin: 0 }}>
+              <strong>PayJoin offered</strong> by the receiver ({(() => { try { return new URL(row.payjoin!.endpoint).host; } catch { return 'unknown server'; } })()}): their coin joins your payment, so outsiders cannot tell which inputs are yours. You can turn this off in Settings &gt; Privacy and Tor.
+            </p>
+          )}
           <MeetAction
             room={row.address.trim()}
             size="sm"
             label="Call this address on Boostr"
-            explain="Talk to the person on video before you pay, for example to read the address back to each other. Opens Boostr.live in your web browser."
+            explain="Talk to the person on video before you pay, for example to read the address back to each other. You see what is shared before the room opens."
           />
         </>
       )}
@@ -107,9 +118,18 @@ function RecipientRow({ row, index, onChange, onRemove, network, unit, canRemove
 }
 
 export function Send() {
-  const { wallet, unit, settings, navigate, openEditor, toast, dataVersion } = useApp();
+  const { wallet, unit, settings, navigate, openEditor, toast, dataVersion, takeSendHandoff, sendHandoffPending } = useApp();
   const network = (settings?.node.network ?? 'mainnet') as Network;
   const [rows, setRows] = useState<Row[]>([{ id: 1, address: '', amount: '', sendAll: false, label: '' }]);
+  const [handed, setHanded] = useState<string | null>(null);
+  // A recipient handed over by another screen (a tip from a video room) replaces the empty form, once.
+  useEffect(() => {
+    if (!sendHandoffPending) return;
+    const h = takeSendHandoff();
+    if (!h) return;
+    setRows([{ id: 1, address: h.address, amount: h.amount ? formatAmount(h.amount, unit, { withUnit: false }) : '', sendAll: false, label: h.label ?? '' }]);
+    setHanded(h.title);
+  }, [sendHandoffPending, takeSendHandoff, unit]);
   const [feeMode, setFeeMode] = useState<'slow' | 'normal' | 'fast' | 'custom'>('normal');
   const [customFee, setCustomFee] = useState('2');
   const [coinControl, setCoinControl] = useState(false);
@@ -174,6 +194,10 @@ export function Send() {
         conf_target: null,
         allow_inscribed_inputs: false,
         replaceable: true,
+        payjoin: (() => {
+          const i = rows.findIndex((r) => r.payjoin && r.payjoin.address === r.address.trim());
+          return i >= 0 && settings?.privacy.payjoin ? { endpoint: rows[i].payjoin!.endpoint, recipient: i } : null;
+        })(),
       });
       toast('info', 'Transaction prepared. Review it before signing.');
       openEditor(view);
@@ -192,6 +216,11 @@ export function Send() {
         helpTopic="coin-control"
         onHelp={(t) => navigate('help', { helpTopic: t })}
       />
+      {handed && (
+        <Callout kind="success" title={`Filled in for you: ${handed}`}>
+          <p>The address came inside your room invitation and was made for it alone, so the room server never saw it and it is not shared with anyone else's payment. Check the amount, then review and confirm as usual. Nothing has been sent. To decide which coins pay, turn on <em>Choose coins</em>.</p>
+        </Callout>
+      )}
       {wallet.watch_only && (
         <Callout kind="info" title="This is a watch-only wallet">
           <p>You can prepare the transaction here. Signing happens on your hardware wallet or with your multisig cosigners.</p>

@@ -63,8 +63,9 @@ jobs:
           fi
           echo "version=$app" >> "$GITHUB_OUTPUT"
 
-  # globalboostd (the built-in node) and bsty-miner for every platform, built from
-  # GlobalBoost Core and checked on each OS. They go inside the installers.
+  # globalboostd (the built-in node, from GlobalBoost Core) and bsty-miner (from
+  # GlobalBoost/bsty-miner) for every platform, checked on each OS. They go inside
+  # the installers.
   #
   # Skipped, and the installers and the draft release with it, unless the repository
   # variable RUN_NODE_AND_MINER_ON_GITHUB_SERVERS is "true": by default nothing compiles

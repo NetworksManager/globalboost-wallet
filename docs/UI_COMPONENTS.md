@@ -81,7 +81,7 @@ Spacing uses a 4 px base (`--space-1` to `--space-7`), radius 12 px for cards an
 Spendable balance in large type (frozen and inscription-holding coins left out, with a note stating their value in boosts and BSTY), pending and maturing amounts, Send/Receive buttons, connection card with sync progress, recent activity list, and a **safety checklist** (password, Tor, own node, inscription protection, recent backup) with one-click fixes.
 
 ### Send
-Recipient cards (address with live validation and grouped echo, amount with unit, label, send-everything), "Add another recipient", fee speed (slow/normal/fast with boost/vB, custom), coin control table (inscribed and frozen coins disabled with reasons, running total and shortfall warning), Review button. Pasting a `globalboost:` link fills amount and label.
+Recipient cards (address with live validation and grouped echo, amount with unit, label, send-everything), "Add another recipient", fee speed (slow/normal/fast with boost/vB, custom), coin control table (inscribed and frozen coins disabled with reasons, running total and shortfall warning), Review button. Pasting a `globalboost:` link fills amount and label; a link with `pj=` shows "PayJoin offered" with the receiver's server, kept while the address is unchanged. A silent payment (`sp1…`) address gets a plain "not supported yet" message.
 
 ### Receive
 Address type as large choice cards with plain explanations, label and requested amount, QR of the payment link, grouped address, copy buttons, reminder to read the address aloud, hardware wallet note.
@@ -93,10 +93,10 @@ Filter (all, spendable, frozen, with inscriptions), selection toolbar (Freeze, U
 Search box, label import/export (BIP-329), table with date, type icon and words, label and short txid, status, signed amount, edit label, "Speed up" for unconfirmed replaceable sends.
 
 ### Transaction editor
-Loader (paste or open `.psbt`), Summary (sending, fee and rate, recipients, RBF), warnings as callouts, "Inscriptions this creates" (any PSBT with an envelope, signed or not), "Where inscriptions go", inputs and outputs columns (recipient outputs outlined in accent), actions (Sign, Broadcast, Save PSBT file, Show as QR, Copy, Combine signatures, Add wallet details), raw PSBT in advanced mode, confirmation dialog listing every recipient before broadcast.
+Loader (paste or open `.psbt`), Summary (sending, fee and rate, recipients, RBF), warnings as callouts, "Inscriptions this creates" (any PSBT with an envelope, signed or not), "Where inscriptions go", inputs and outputs columns (recipient outputs outlined in accent), actions (Sign, Broadcast, Save PSBT file, Show as QR, Copy, Combine signatures, Add wallet details), raw PSBT in advanced mode, confirmation dialog listing every recipient before broadcast, with "Only broadcast over Tor" for this transaction (locked on when the setting is on), the node's relay status (broadcast disabled when Tor-only applies and the node connects directly) and, for a PayJoin payment, what the receiver may change and what happens if PayJoin fails.
 
 ### Multisig
-Four-step wizard with a visible step list: Policy (name, N, M, address type, warnings for 1-of-N and N-of-N), Cosigners (name, fingerprint, path, xpub per key), Check (first five addresses, save set-up file and descriptors), Create (optional rescan).
+Four-step wizard with a visible step list: Policy (name, N, M, address type with a note under Taproot that MuSig2 is planned, warnings for 1-of-N and N-of-N), Cosigners (name, fingerprint, path, xpub per key), Check (first five addresses, save set-up file and descriptors), Create (optional rescan).
 
 ### Wallets
 Wallet list with Open; protect section (back up, encrypt); create wallet with type cards (standard, hardware, watch-only); import a paper wallet key.
@@ -115,13 +115,15 @@ Tabs: My inscriptions (gallery, re-check, auto-freeze notice, notice when the Or
 "Local and private" and "Web search off" pills, model discovery, Chat (server and model pickers, system instructions, streaming conversation log, Stop) and Compare (blind A/B, reveal). "Open full Studio" opens GlobalBoost Studio in its own isolated window.
 
 ### Mining
-Solo/Pool switch, thread slider, payout address or pool details, Start/Stop, status (state and code path, own and network hashrate, blocks found, expected time to a block, or pool shares, efficiency and log).
+Solo/Pool switch, thread slider, payout address or pool details, Start/Stop (disabled while a bench sweep measures), status (state and code path, own and network hashrate, blocks found, expected time to a block, or pool shares, efficiency, a "2 MB pages" or "Huge pages missing" pill and log).
+
+**Performance tuning** (`Tuning.tsx`): two columns. *Bench sweep*: seconds per step (8, 15, 30), Run/Stop, progress bar and a list of measured placements as they arrive, then a success callout with the recommendation (threads, CPU list, hashrate, placement, scratchpad use against L3, what pinning and huge pages are worth, a near-tie with fewer threads, notes), *Use these settings*, and "Run bsty-miner yourself" with the launch command and Copy. *Placement and memory*: placement (physical cores first, SMT siblings first, let the system decide), optional CPU list with validation, huge pages checkbox (all saved as they change), huge page status pill, the miner's CPU and scratchpad lines, an L3 callout with "Use N threads", a huge page callout with the reason and the fix command with Copy, and *Huge page setup* showing bsty-miner's steps and test allocation.
 
 ### Settings
-Tabs: Connection (node location cards, network, data folder detection, credentials, encryption warning), Privacy and Tor (mode cards, proxy, status, node Tor advice), Appearance and reading (theme, text size, interface zoom, maximum contrast, reduced motion, advanced details, unit, live preview), Ordinals (server, privacy note, protection, only broadcast inscriptions over Tor, default postage), AI Studio (scope, preferred model, web search opt-in), Diagnostics (versions, bundled tools, log tail).
+Tabs: Connection (node location cards, network, data folder detection, credentials, encryption warning), Privacy and Tor (mode cards, proxy, status, node Tor advice; Sending privately: only broadcast over Tor, use PayJoin when offered, send normally if PayJoin fails), Appearance and reading (theme, text size, interface zoom, maximum contrast, reduced motion, advanced details, unit, live preview), Ordinals (server, privacy note, protection, only broadcast inscriptions over Tor, default postage), AI Studio (scope, preferred model, web search opt-in), Diagnostics (versions, bundled tools, log tail).
 
 ### Help
-Searchable list of guides with a reading pane: getting started, connecting a node, Tor, coin control, receiving, reviewing and broadcasting, multisig, hardware wallets, Ordinals, paper wallets, AI Studio, mining, reading comfort and keyboard, backups and security.
+Searchable list of guides with a reading pane: getting started, connecting a node, Tor (with sending privately), ownership, liberty and privacy (what is available and what is planned), coin control, receiving, reviewing and broadcasting, multisig, hardware wallets, Ordinals, paper wallets, AI Studio, mining, reading comfort and keyboard, backups and security.
 
 ## Keyboard map
 

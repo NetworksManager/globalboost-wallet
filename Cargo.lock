@@ -628,6 +628,7 @@ version = "0.1.0"
 dependencies = [
  "bsty-chain",
  "bsty-rpc",
+ "bsty-tor",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -659,6 +660,23 @@ dependencies = [
  "tracing",
  "url",
  "zeroize",
+]
+
+[[package]]
+name = "bsty-rooms"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.2.17",
+ "hex",
+ "hmac 0.12.1",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
 ]
 
 [[package]]
@@ -2412,11 +2430,13 @@ dependencies = [
  "bsty-miner",
  "bsty-node",
  "bsty-ordinals",
+ "bsty-rooms",
  "bsty-rpc",
  "bsty-tor",
  "ciborium",
  "hex",
  "open",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tauri",
@@ -2427,6 +2447,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "webkit2gtk",
 ]
 
 [[package]]

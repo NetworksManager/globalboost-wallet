@@ -11,6 +11,43 @@ use tokio::process::{Child, Command};
 
 const LOG_LINES: usize = 300;
 
+/// How bsty-miner pins its threads to CPUs.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Placement {
+    /// One thread per physical core first (P-cores first on hybrid CPUs, spread over
+    /// L3 domains), then SMT siblings. bsty-miner's default.
+    #[default]
+    Physical,
+    /// Both SMT siblings of a core before the next core: same threads, fewer cores busy.
+    Smt,
+    /// No pinning: the operating system places the threads.
+    Os,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// "0-7,16-23" -> number of CPUs, or None if it is not a CPU list.
+pub(crate) fn cpu_list_len(list: &str) -> Option<usize> {
+    let mut n = 0usize;
+    for part in list.split(',').map(str::trim) {
+        let (a, b) = match part.split_once('-') {
+            Some((a, b)) => (a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?),
+            None => {
+                let v = part.parse::<u32>().ok()?;
+                (v, v)
+            }
+        };
+        if a > b || b >= 1024 {
+            return None;
+        }
+        n += (b - a + 1) as usize;
+    }
+    (n > 0).then_some(n)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PoolConfig {
     /// `stratum+tcp://host:port` or `stratum+ssl://host:port`.
@@ -24,6 +61,15 @@ pub struct PoolConfig {
     pub cpu_priority: u8,
     /// Verify the pool's TLS certificate for stratum+ssl.
     pub tls_verify: bool,
+    /// Thread placement (ignored when `cpu_list` is set).
+    #[serde(default)]
+    pub placement: Placement,
+    /// Pin thread i to the i-th CPU of this list, for example "0-7" from a bench sweep.
+    #[serde(default)]
+    pub cpu_list: Option<String>,
+    /// Put the 2 MB scratchpads on 2 MB pages when the system allows it (default on).
+    #[serde(default = "yes")]
+    pub hugepages: bool,
 }
 
 impl PoolConfig {
@@ -42,7 +88,34 @@ impl PoolConfig {
         if self.cpu_priority > 5 {
             return Err(MinerError::Config("CPU priority must be between 0 and 5.".into()));
         }
+        if let Some(list) = self.cpu_list.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+            if cpu_list_len(list).is_none() {
+                return Err(MinerError::Config(
+                    "The CPU list should look like 0-7 or 0,2,4,6 (CPU numbers from 0 to 1023).".into(),
+                ));
+            }
+        }
         Ok(())
+    }
+
+    /// Placement flags shared by mining and the bench sweep.
+    pub(crate) fn placement_args(placement: Placement, cpu_list: Option<&str>, hugepages: bool) -> Vec<String> {
+        let mut a = Vec::new();
+        match cpu_list.map(str::trim).filter(|l| !l.is_empty()) {
+            Some(list) => {
+                a.push("--cpu-list".into());
+                a.push(list.replace(' ', ""));
+            }
+            None => match placement {
+                Placement::Physical => {}
+                Placement::Smt => a.push("--prefer-smt".into()),
+                Placement::Os => a.push("--no-affinity".into()),
+            },
+        }
+        if !hugepages {
+            a.push("--no-hugepages".into());
+        }
+        a
     }
 
     pub fn args(&self) -> Vec<String> {
@@ -64,8 +137,22 @@ impl PoolConfig {
         if self.tls_verify && self.url.starts_with("stratum+ssl://") {
             a.push("--tls-verify".into());
         }
+        a.extend(Self::placement_args(self.placement, self.cpu_list.as_deref(), self.hugepages));
         a
     }
+}
+
+/// A command for a bundled program that opens no console window on Windows.
+pub(crate) fn quiet_command(binary: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut cmd = Command::new(binary);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        // CREATE_NO_WINDOW: no console window pops up behind the wallet.
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd
 }
 
 #[derive(Debug, Error)]
@@ -78,6 +165,8 @@ pub enum MinerError {
     Spawn(String),
     #[error("the miner is already running")]
     AlreadyRunning,
+    #[error("{0}")]
+    Busy(String),
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -140,13 +229,8 @@ impl PoolMiner {
         if !self.binary.exists() {
             return Err(MinerError::NotFound(self.binary.display().to_string()));
         }
-        let mut cmd = Command::new(&self.binary);
-        cmd.args(cfg.args()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-        #[cfg(windows)]
-        {
-            // CREATE_NO_WINDOW: no console window pops up behind the wallet.
-            cmd.creation_flags(0x0800_0000);
-        }
+        let mut cmd = quiet_command(&self.binary);
+        cmd.args(cfg.args());
         let mut child = cmd.spawn().map_err(|e| MinerError::Spawn(e.to_string()))?;
         {
             let mut s = self.shared.lock().unwrap();
@@ -245,6 +329,9 @@ mod tests {
             threads: 1,
             cpu_priority: 0,
             tls_verify: true,
+            placement: Placement::Physical,
+            cpu_list: None,
+            hugepages: true,
         }
     }
 
@@ -256,6 +343,35 @@ mod tests {
         let bad = PoolConfig { threads: 0, ..cfg() };
         assert!(bad.validate().is_err());
         assert!(!cfg().args().contains(&"--tls-verify".to_string()), "tls flag only for stratum+ssl");
+    }
+
+    #[test]
+    fn tuning_flags() {
+        let has = |c: &PoolConfig, f: &str| c.args().iter().any(|a| a == f);
+        // defaults add nothing, so older settings files mean the same as before
+        let c = cfg();
+        assert!(!has(&c, "--prefer-smt") && !has(&c, "--no-affinity") && !has(&c, "--no-hugepages"));
+        assert!(has(&PoolConfig { placement: Placement::Smt, ..cfg() }, "--prefer-smt"));
+        assert!(has(&PoolConfig { placement: Placement::Os, ..cfg() }, "--no-affinity"));
+        assert!(has(&PoolConfig { hugepages: false, ..cfg() }, "--no-hugepages"));
+        // a CPU list wins over the placement order
+        let c = PoolConfig { cpu_list: Some("0-3, 8".into()), placement: Placement::Smt, ..cfg() };
+        let a = c.args();
+        let i = a.iter().position(|x| x == "--cpu-list").unwrap();
+        assert_eq!(a[i + 1], "0-3,8");
+        assert!(!has(&c, "--prefer-smt"));
+        assert!(c.validate().is_ok());
+        assert!(PoolConfig { cpu_list: Some("0-x".into()), ..cfg() }.validate().is_err());
+        assert!(PoolConfig { cpu_list: Some("7-3".into()), ..cfg() }.validate().is_err());
+        assert!(PoolConfig { cpu_list: Some("".into()), ..cfg() }.validate().is_ok(), "empty means none");
+        assert_eq!(cpu_list_len("0-7,16-23"), Some(16));
+        assert_eq!(cpu_list_len("2048"), None);
+        // older settings without the new fields still load
+        let old: PoolConfig = serde_json::from_str(
+            r#"{"url":"stratum+tcp://p.example:3333","user":"u","password":"x","threads":2,"cpu_priority":0,"tls_verify":true}"#,
+        )
+        .unwrap();
+        assert!(old.hugepages && old.cpu_list.is_none() && old.placement == Placement::Physical);
     }
 
     #[cfg(unix)]

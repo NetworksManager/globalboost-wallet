@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rooms-overview"
+description = "Enables the rooms_overview command without any pre-configured scope."
+commands.allow = ["rooms_overview"]
+
+[[permission]]
+identifier = "deny-rooms-overview"
+description = "Denies the rooms_overview command without any pre-configured scope."
+commands.deny = ["rooms_overview"]

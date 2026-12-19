@@ -2,7 +2,7 @@ use crate::error::{AppError, AppResult};
 use crate::labels::LabelStore;
 use crate::settings::Settings;
 use bsty_chain::Network;
-use bsty_miner::PoolMiner;
+use bsty_miner::{BenchSweep, PoolMiner};
 use bsty_ordinals::InscriptionCard;
 use bsty_rpc::RpcClient;
 use bsty_tor::{TorMode, TorState, TorStatus};
@@ -66,6 +66,10 @@ pub struct AppState {
     pub tor: tokio::sync::Mutex<TorRuntime>,
     pub tor_status: RwLock<TorStatus>,
     pub pool_miner: Arc<PoolMiner>,
+    /// `bsty-miner --bench-sweep` runs (CPU tuning).
+    pub bench_sweep: Arc<BenchSweep>,
+    /// PayJoin endpoints of prepared payments, by transaction id. Memory only.
+    pub payjoin: Mutex<HashMap<String, crate::payjoin::Target>>,
     /// The GlobalBoost Core node bundled with the wallet (globalboostd).
     pub node_manager: bsty_node::ManagedNode,
     /// Rebuild the built-in node's database on its next start (back to keeping all blocks, or repair).
@@ -83,6 +87,15 @@ pub struct AppState {
     pub unsealed: Mutex<HashMap<String, (String, Vec<u8>)>>,
     /// New inscriptions found in the transactions that created wallet coins, by txid.
     pub genesis_cache: Mutex<crate::inscriptions::GenesisCache>,
+    /// The video room open in the room window, if any. Memory only.
+    pub room: Mutex<Option<crate::rooms::RoomSession>>,
+    /// The room window found that this system's web view has no WebRTC: rooms open in the
+    /// browser from then on (until the app restarts).
+    pub room_no_webrtc: AtomicBool,
+    /// Room invitations opened on this computer, by their public name. Memory only.
+    pub room_invites: Mutex<HashMap<String, bsty_rooms::Invite>>,
+    /// When the room window last asked the wallet to show something (one request at a time).
+    pub room_request_at: Mutex<Option<std::time::Instant>>,
 }
 
 impl AppState {

@@ -6,13 +6,17 @@ mod error;
 mod inscribe_regtest;
 mod inscriptions;
 mod labels;
+mod payjoin;
+#[cfg(test)]
+mod payjoin_regtest;
 mod protocol;
+mod rooms;
 mod settings;
 mod state;
 
 use crate::settings::Settings;
 use crate::state::{AppState, Paths, TorRuntime};
-use bsty_miner::PoolMiner;
+use bsty_miner::{BenchSweep, PoolMiner};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::{Emitter, Manager};
 
@@ -36,12 +40,41 @@ fn init_logging(log_dir: &std::path::Path) {
     }
 }
 
+/// Developer check of this system's web view (cargo feature `rooms-smoke`, never in releases):
+/// with `GBW_ROOMS_SMOKE=<room>` and `GBW_ROOMS_SERVER=<room server>` set, open that room in
+/// the room window right after start-up. `commands::rooms::room_bridge_event` prints what
+/// the room reports.
+#[cfg(feature = "rooms-smoke")]
+fn rooms_smoke(app: tauri::AppHandle) {
+    let Ok(room) = std::env::var("GBW_ROOMS_SMOKE") else { return };
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        if let Ok(server) = std::env::var("GBW_ROOMS_SERVER") {
+            let mut s = state.settings.write().unwrap();
+            s.boostr.server_url = server;
+            s.boostr.enabled = true;
+            s.boostr.in_app = true;
+        }
+        let req: commands::rooms::OpenRoomRequest = serde_json::from_value(serde_json::json!({
+            "room": room,
+            "host": std::env::var("GBW_ROOMS_HOST").is_ok(),
+            "name": std::env::var("GBW_ROOMS_NAME").unwrap_or_else(|_| "Smoke".into()),
+        }))
+        .expect("request");
+        match commands::rooms::open_room(&app, &state, req).await {
+            Ok(view) => eprintln!("ROOM-OPENED {}", serde_json::to_string(&view).unwrap_or_default()),
+            Err(e) => eprintln!("ROOM-ERROR {} {}", e.code, e.message),
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol("ordcontent", protocol::ordcontent)
         .register_uri_scheme_protocol("studio", protocol::studio)
+        .register_uri_scheme_protocol(bsty_rooms::SCHEME, rooms::protocol)
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             let data_dir = app.path().app_data_dir()?;
@@ -60,8 +93,12 @@ pub fn run() {
             let settings = Settings::load(&paths.settings_file).clamp();
             let handle = app.handle().clone();
             let miner_bin = paths.bin_dir.join(if cfg!(windows) { "bsty-miner.exe" } else { "bsty-miner" });
-            let pool_miner = PoolMiner::new(miner_bin).with_listener(move |snap| {
+            let pool_miner = PoolMiner::new(&miner_bin).with_listener(move |snap| {
                 let _ = handle.emit("pool-miner", snap);
+            });
+            let handle = app.handle().clone();
+            let bench_sweep = BenchSweep::new(&miner_bin).with_listener(move |snap| {
+                let _ = handle.emit("miner-sweep", snap);
             });
             let state = AppState {
                 network: RwLock::new(settings.node.network),
@@ -73,6 +110,8 @@ pub fn run() {
                 tor: tokio::sync::Mutex::new(TorRuntime::Off),
                 tor_status: RwLock::new(Default::default()),
                 pool_miner: Arc::new(pool_miner),
+                bench_sweep: Arc::new(bench_sweep),
+                payjoin: Mutex::new(Default::default()),
                 node_manager: bsty_node::ManagedNode::new(),
                 node_reindex_next: std::sync::atomic::AtomicBool::new(false),
                 ai_jobs: Mutex::new(Default::default()),
@@ -82,8 +121,14 @@ pub fn run() {
                 records_lock: Mutex::new(()),
                 unsealed: Mutex::new(Default::default()),
                 genesis_cache: Mutex::new(Default::default()),
+                room: Mutex::new(None),
+                room_no_webrtc: std::sync::atomic::AtomicBool::new(false),
+                room_invites: Mutex::new(Default::default()),
+                room_request_at: Mutex::new(None),
             };
             app.manage(state);
+            #[cfg(feature = "rooms-smoke")]
+            rooms_smoke(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -91,11 +136,20 @@ pub fn run() {
             // keep running hidden. The node shuts down cleanly (it may take a few seconds);
             // if it does not finish in time, the next start takes it over.
             if let tauri::WindowEvent::Destroyed = event {
+                // The room window is gone: forget the room. Closing the wallet also leaves the room.
+                if window.label() == rooms::WINDOW {
+                    rooms::closed(window.app_handle());
+                }
                 if window.label() == "main" {
+                    if let Some(room) = window.app_handle().get_webview_window(rooms::WINDOW) {
+                        let _ = room.close();
+                    }
                     let state = window.state::<AppState>();
                     let miner = state.pool_miner.clone();
+                    let sweep = state.bench_sweep.clone();
                     let node = state.node_manager.clone();
                     tauri::async_runtime::block_on(async move {
+                        sweep.cancel().await;
                         miner.stop().await;
                         node.stop(std::time::Duration::from_secs(30)).await;
                     });
@@ -111,6 +165,23 @@ pub fn run() {
             commands::app::open_studio_window,
             commands::app::log_tail,
             commands::boostr::open_boostr_room,
+            commands::rooms::rooms_overview,
+            commands::rooms::rooms_check_server,
+            commands::rooms::rooms_open,
+            commands::rooms::rooms_close,
+            commands::rooms::room_bridge_event,
+            commands::rooms::room_bridge_close,
+            commands::rooms::rooms_invite_create,
+            commands::rooms::rooms_invite_open,
+            commands::rooms::rooms_invite_open_note,
+            commands::rooms::rooms_invites_scan,
+            commands::rooms::rooms_invite_browser,
+            commands::rooms::rooms_invite_payments,
+            commands::rooms::room_bridge_request,
+            commands::rooms::room_bridge_identity,
+            commands::rooms::room_bridge_verify,
+            commands::rooms::room_bridge_host_proof,
+            commands::rooms::room_bridge_verify_host,
             commands::node::connect_node,
             commands::node::node_status,
             commands::node::detect_local_node,
@@ -141,6 +212,8 @@ pub fn run() {
             commands::psbt::sign_psbt,
             commands::psbt::update_psbt,
             commands::psbt::combine_psbts,
+            commands::privacy::broadcast_privacy,
+            commands::payjoin::payjoin_send,
             commands::psbt::broadcast_psbt,
             commands::psbt::bump_fee,
             commands::multisig::multisig_preview,
@@ -154,6 +227,12 @@ pub fn run() {
             commands::miner::solo_start,
             commands::miner::solo_stop,
             commands::miner::pool_start,
+            commands::miner::miner_sweep_start,
+            commands::miner::miner_sweep_status,
+            commands::miner::miner_sweep_cancel,
+            commands::miner::miner_use_sweep,
+            commands::miner::miner_tuning_save,
+            commands::miner::miner_hugepage_setup,
             commands::miner::pool_stop,
             commands::ordinals::ord_inscriptions,
             commands::ordinals::ord_inscription,

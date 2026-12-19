@@ -68,8 +68,28 @@ export const api = {
   writeTextFile: (path: string, contents: string, binaryBase64 = false) => call<void>('write_text_file', { path, contents, binaryBase64 }),
   openStudioWindow: () => call<void>('open_studio_window'),
   logTail: (lines = 200) => call<string>('log_tail', { lines }),
-  /** Opens https://boostr.live/join/<room> in the system browser; returns that link. */
+  /** Opens <room server>/join/<room> in the system browser; returns that link. */
   openBoostrRoom: (room: string) => call<string>('open_boostr_room', { room }),
+  // video rooms inside the wallet
+  /** What is possible right now: is the room client included, how would a room connect, which room is open. */
+  roomsOverview: () => call<T.RoomsOverview>('rooms_overview'),
+  /** Ask the room server from Settings whether it is the no-recording build. */
+  roomsCheckServer: () => call<T.RoomServerInfo>('rooms_check_server'),
+  /** Open a room in the wallet's room window. Errors whose code starts with rooms_ mean: use the browser. */
+  roomsOpen: (req: T.OpenRoomRequest) => call<T.RoomSession>('rooms_open', { req }),
+  roomsClose: () => call<void>('rooms_close'),
+  /** Host: an invitation to the open room, sealed for one messaging key. Needs the wallet unlocked. */
+  roomsInviteCreate: (req: T.CreateRoomInviteRequest) => call<T.RoomInviteCreated>('rooms_invite_create', { req }),
+  /** Open a sealed invitation that arrived as text (gbinvite:...). Needs the wallet unlocked. */
+  roomsInviteOpen: (text: string) => call<T.RoomInvite>('rooms_invite_open', { text }),
+  /** Open an invitation that arrived as a private note on the chain. */
+  roomsInviteOpenNote: (id: string) => call<T.RoomInvite>('rooms_invite_open_note', { id }),
+  /** Look through the private notes on this wallet's coins for invitations. */
+  roomsInvitesScan: () => call<T.RoomInvite[]>('rooms_invites_scan'),
+  /** Host: what has been paid to the addresses of this room's invitations. */
+  roomsInvitePayments: () => call<T.RoomInvitePayment[]>('rooms_invite_payments'),
+  /** Join an invitation's room in the system browser instead; returns the link and the password to type there. */
+  roomsInviteBrowser: (id: string) => call<{ url: string; password: string | null }>('rooms_invite_browser', { id }),
   // node
   connectNode: () => call<T.NodeStatus>('connect_node'),
   nodeStatus: () => call<T.NodeStatus>('node_status'),
@@ -107,7 +127,9 @@ export const api = {
   signPsbt: (psbt: string) => call<T.PsbtView>('sign_psbt', { psbt }),
   updatePsbt: (psbt: string) => call<T.PsbtView>('update_psbt', { psbt }),
   combinePsbts: (psbts: string[]) => call<T.PsbtView>('combine_psbts', { psbts }),
-  broadcastPsbt: (psbt: string, label?: string) => call<{ txid: string }>('broadcast_psbt', { psbt, label: label ?? null }),
+  broadcastPsbt: (psbt: string, label?: string, torOnly?: boolean) => call<{ txid: string }>('broadcast_psbt', { psbt, label: label ?? null, torOnly: torOnly ?? null }),
+  broadcastPrivacy: (torOnly?: boolean) => call<T.BroadcastPrivacy>('broadcast_privacy', { torOnly: torOnly ?? null }),
+  payjoinSend: (psbt: string, label?: string, torOnly?: boolean) => call<T.PayjoinOutcome>('payjoin_send', { psbt, label: label ?? null, torOnly: torOnly ?? null }),
   bumpFee: (txid: string, feeRate: number) => call<T.PsbtView>('bump_fee', { txid, feeRate }),
   // multisig
   multisigPreview: (spec: T.MultisigSpec) => call<T.MultisigPreview>('multisig_preview', { spec }),
@@ -126,6 +148,12 @@ export const api = {
   soloStop: () => call<void>('solo_stop'),
   poolStart: (config: T.PoolConfig) => call<T.PoolSnapshot>('pool_start', { config }),
   poolStop: () => call<T.PoolSnapshot>('pool_stop'),
+  minerSweepStart: (options: T.SweepOptions) => call<T.SweepSnapshot>('miner_sweep_start', { options }),
+  minerSweepStatus: () => call<T.SweepSnapshot>('miner_sweep_status'),
+  minerSweepCancel: () => call<T.SweepSnapshot>('miner_sweep_cancel'),
+  minerUseSweep: () => call<T.MinerTuning>('miner_use_sweep'),
+  minerTuningSave: (tuning: T.MinerTuning) => call<T.MinerTuning>('miner_tuning_save', { tuning }),
+  minerHugepageSetup: (threads: number) => call<T.HugePageSetup>('miner_hugepage_setup', { threads }),
   // ordinals
   ordInscriptions: (page: number, kind?: string) => call<T.InscriptionsPage>('ord_inscriptions', { page, kind: kind ?? null }),
   ordInscription: (id: string) => call<T.InscriptionDetail>('ord_inscription', { id }),

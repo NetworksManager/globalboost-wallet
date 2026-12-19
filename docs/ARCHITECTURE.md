@@ -77,6 +77,13 @@ renderer/main split is easier to get wrong for a wallet.
 * **The Studio window is untrusted with the wallet.** It loads the bundled GlobalBoost
   Studio from `studio://`, whose CSP allows only `localhost` model servers, and its
   capability file grants no commands, so it cannot call wallet functions.
+* **The video room window is untrusted with the wallet.** It loads the room client
+  (a modified MiroTalk P2P, `vendor/mirotalk/`) from the app's own `gbroom://` scheme.
+  Its Content-Security-Policy allows one outside host, the room server. Its capability
+  file grants only the seven `room_bridge_*` commands: it can report what happens in
+  the room, ask for an identity proof, and ask the main window to show a question. It
+  is given no key, invitation token, address, amount or balance. See
+  [VIDEO_ROOMS.md](VIDEO_ROOMS.md).
 * **GlobalBoost Core holds the keys.** The app never writes private keys to disk. Standard
   wallets live encrypted in the node (`wallet.dat`, descriptor wallets); multisig and
   hardware wallets are watch-only there and sign on devices.
@@ -91,6 +98,7 @@ renderer/main split is easier to get wrong for a wallet.
 | `bsty-ordinals` | Ordpool GlobalBoost client, content proxy allow-list, ord FIFO boost flow, inscription transfer planner, ord envelope codec, commit/reveal planner and Core-driven inscribe flow, private notes (`sealed`), scan of the wallet's own transactions | Transfers use explicit input/output order and are re-checked before signing. Inscribing keeps keys in Core (see `docs/INSCRIBING.md`). Uses rust-bitcoin only for transactions, PSBTs and Taproot; addresses stay in `bsty-chain`. |
 | `bsty-miner` | Starts/stops `bsty-miner`, parses its status lines into stats | Solo mining uses the node's own `setgenerate` RPC. |
 | `bsty-ai` | Loopback/LAN guard, model discovery on the usual ports, streaming chat (SSE), opt-in SearxNG search | Never uses a proxy for local traffic. |
+| `bsty-rooms` | Video rooms: what a room does when Tor is on (`policy`), the room window's Content-Security-Policy, start-up script and file list, room server address rules and the no-recording probe, invitations (`invite`) and identity proofs (`proof`) | No keys and no encryption of its own: invitations are sealed by `bsty-ordinals::sealed`. The only I/O is the probe. HMAC-SHA256 and SHA-256 only. |
 | `src-tauri` | Commands, settings, BIP-329 labels, custom schemes, window capabilities | Every command validates its input. |
 
 ## 5. GlobalBoost chain parameters
@@ -155,7 +163,27 @@ Modes: Off, Built-in (Arti + SOCKS bridge on a random loopback port), External (
 SOCKS port, probed first). While Tor is on but not ready, `AppState::proxy()` returns an
 error, so no request falls back to a direct connection. Loopback destinations (a local
 node, local AI servers) are never proxied. The bundled node is started with `-proxy` and
-`-listen=0` when Tor is on.
+`-listen=0` when Tor is on (`crates/bsty-node/tests/managed.rs` checks that a peer by name
+reaches the proxy unresolved and that `getnetworkinfo` shows every network proxied).
+
+Broadcast privacy (`commands/privacy.rs`): the node relays privately when every clearnet
+network it can reach goes through a proxy. *Only broadcast over Tor* (global, per
+transaction, or for inscriptions) refuses a broadcast otherwise.
+
+### PayJoin (BIP78 sender)
+
+```
+Send (pj= in link) -> create_psbt registers {endpoint, payee} by txid (memory only)
+Editor -> sign (Core) -> payjoin_send:
+  finalizepsbt(extract=false) -> original PSBT
+  POST original to endpoint (?v=1&disableoutputsubstitution=true&minfeerate&
+       additionalfeeoutputindex&maxadditionalfeecontribution), via Tor when on
+  check_proposal: BIP78 sender checklist (inputs, sequences, types, outputs, fees)
+  walletprocesspsbt (Core signs only the payer's inputs; receiver inputs arrive final)
+  finalizepsbt -> same skeleton as the checked proposal, fee rate >= minfeerate
+  testmempoolaccept -> sendrawtransaction
+  any failure -> broadcast the original (unless the fallback is off)
+```
 
 ### Ordinals
 
@@ -207,8 +235,42 @@ when Tor is on.
 Solo: `setgenerate true <threads> <address>` on GlobalBoost Core 25.1+, status from
 `getmininginfo.internalminer`, expected time to a block = 600 s × network hashrate ÷ own
 hashrate. Pool: the bundled `bsty-miner` with `-a yescrypt -o … -u … -p … -t …
---no-console`, supervised, its output parsed for hashrate, shares, efficiency and block
-candidates, and stopped when the main window closes.
+--no-console` plus the tuning flags (`--prefer-smt`, `--no-affinity`, `--cpu-list`,
+`--no-hugepages`; none by default), supervised, its output parsed for hashrate, shares,
+efficiency, block candidates, the CPU line, scratchpad memory against L3 and the huge page
+summary with its fix, and stopped when the main window closes.
+
+Tuning (`crates/bsty-miner/src/sweep.rs`): `BenchSweep` runs `bsty-miner --bench-sweep
+--bench-time N`, streams its steps as `miner-sweep` events and parses the final report
+(threads, CPU list, pinning and huge page gains, launch command). It refuses to run while
+either miner runs, and mining refuses to start while it runs. `hugepage_setup` runs
+`--setup-hugepages -t N` on request. bsty-miner itself comes from GlobalBoost/bsty-miner
+at the commit in `src-tauri/binaries/MINER_REF`; GlobalBoost Core's in-tree copy is not
+used.
+
+### Video rooms
+
+*Meet on Boostr* opens a room in a second window of the app. `rooms_open` asks the room
+server whether it is the no-recording build (`GET /gb/info`), decides how the room
+connects from the Tor setting (`bsty_rooms::policy`), and creates the room window with a
+start-up script that removes `MediaRecorder` and hands over the launch context. The room
+client is compiled into the app and served by the `gbroom://` scheme. Audio, video, chat
+and files then travel by WebRTC between the participants; the room server only
+introduces them and keeps the lobby and the room password.
+
+Invitations are JSON objects sealed as private notes for the invited wallet's `gbmsg1`
+key, delivered as text or through the normal inscribe flow. Each carries a random token.
+In the room, a wallet proves it holds the invitation with an HMAC over the room name and
+the fingerprint of the WebRTC certificate of that visit; the other wallet checks the
+proof and the room page checks that the connection uses that certificate. Tips and
+payments to join use a fresh receive address carried inside the invitation and the
+normal Send screen. Everything, including what remains central and how to self-host it,
+is in [VIDEO_ROOMS.md](VIDEO_ROOMS.md).
+
+Where a room cannot open inside the wallet (a web view without WebRTC, Tor on without a
+proxy for the window, a room server that is not the no-recording build), the room is
+offered in the system browser as before (`open_boostr_room`), never opened there
+silently.
 
 ## 7. Data stored by the app
 
@@ -220,6 +282,7 @@ candidates, and stopped when the main window closes.
 | Log | app data dir `logs/wallet.log` | No secrets are logged. |
 | Inscription records | app data dir `inscriptions/<network>-<wallet>.json` | Signed commit/reveal transactions and recovery data; no keys. Owner-only on Unix. |
 | Bundled node data | app data dir `node/` | Contains `wallet.dat` (encrypted by Core) |
+| Video rooms | Nothing on disk except the settings (room server, name to show, camera and microphone defaults). The room window is private and keeps no history. | Rooms, passwords, invitations and their tokens live in memory and end with the room or the app. |
 
 ## 8. Electrum servers and public back ends
 

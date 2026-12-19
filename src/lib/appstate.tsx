@@ -8,11 +8,52 @@ export type Route =
   | 'dashboard' | 'send' | 'receive' | 'coins' | 'history' | 'editor' | 'multisig' | 'wallets'
   | 'ordinals' | 'paper' | 'studio' | 'miner' | 'meet' | 'node' | 'settings' | 'help';
 
-/** A Boostr room waiting for the user to confirm (see modules/boostr). */
+/** A video room waiting for the user to confirm (see modules/boostr). */
 export interface MeetTarget {
   room: string;
   /** The room name is a BSTY address. */
   address: boolean;
+  /** This wallet starts the room as a private room: password and lobby (inside the wallet only). */
+  host: boolean;
+  /** Room password from an invitation. */
+  password?: string | null;
+  /** Join with an invitation this wallet opened (its id): room, room server and password come from it. */
+  invite?: string | null;
+}
+
+/**
+ * Content another screen hands to Ordinals > Inscribe, where the user reviews, pays for and
+ * signs it like any inscription. Nothing is inscribed by the screen that hands it over.
+ */
+export interface InscribeHandoff {
+  /** Why the form is filled in, in a few words ("Room invitation for Alice"). */
+  title: string;
+  /** Text content, or a small file given as base64. */
+  text?: string;
+  file?: { name: string; contentType: string; b64: string; size: number };
+  /** Seal it as a private note for these messaging keys (none: only this wallet can open it). */
+  recipients: string[];
+  /** Keep the inscription in this wallet instead of sending it to someone. */
+  keep?: boolean;
+}
+
+/** A payment another screen hands to Send, where the user fills in the rest, reviews and signs. */
+export interface SendHandoff {
+  /** Why the form is filled in ("Private tip to Bruce"). */
+  title: string;
+  address: string;
+  /** Boosts; left for the user to type when absent or 0. */
+  amount?: number;
+  /** Label kept in this wallet for the payment. */
+  label?: string;
+}
+
+/** Where a room opens: in the wallet's own room window, or in the system web browser. */
+export type MeetWhere = 'wallet' | 'browser';
+
+/** Whether a room can open inside the wallet right now (otherwise: the browser). */
+export function canOpenInWallet(rooms: T.RoomsOverview | null): boolean {
+  return !!rooms && rooms.bundled && rooms.in_app && !rooms.blocked;
 }
 
 export interface Toast {
@@ -54,14 +95,36 @@ interface Ctx {
   dataVersion: number;
   bumpData: () => void;
   /**
-   * Open a Boostr room for a name, an address or a link. Shows the explanation dialog
+   * Open a video room for a name, an address or a link. Shows the explanation dialog
    * first unless the user turned that off. Never needs the wallet to be unlocked.
    */
-  requestMeet: (input: string) => void;
+  requestMeet: (input: string, opts?: { host?: boolean; password?: string | null }) => void;
   meetTarget: MeetTarget | null;
   closeMeet: () => void;
-  /** Open the (clean) room in the browser now, without asking. */
-  launchMeet: (room: string) => Promise<void>;
+  /** Open the (clean) room now, without asking: in the wallet's room window or in the browser. */
+  launchMeet: (target: MeetTarget, where: MeetWhere) => Promise<void>;
+  /** What is possible for rooms inside the wallet right now, and which room is open. */
+  rooms: T.RoomsOverview | null;
+  refreshRooms: () => Promise<void>;
+  /** Leave the room that is open in the wallet (closes the room window). */
+  closeRoom: () => Promise<void>;
+  /** Room invitations this wallet opened since it started (memory only). */
+  roomInvites: T.RoomInvite[];
+  /** Add opened invitations (newest first, one entry per invitation). */
+  addRoomInvites: (found: T.RoomInvite[]) => void;
+  removeRoomInvite: (id: string) => void;
+  /** Go to Ordinals > Inscribe with the form filled in; the user takes it from there. */
+  handToInscribe: (handoff: InscribeHandoff) => void;
+  /** The pending handoff, handed out once. */
+  takeInscribeHandoff: () => InscribeHandoff | null;
+  inscribeHandoffPending: boolean;
+  /** Go to Send with the recipient filled in; nothing is sent until the user reviews and confirms there. */
+  handToSend: (handoff: SendHandoff) => void;
+  takeSendHandoff: () => SendHandoff | null;
+  sendHandoffPending: boolean;
+  /** What the room window asked the wallet to show (a tip, a chat message to keep), until the user answers. */
+  roomRequest: T.RoomRequest | null;
+  dismissRoomRequest: () => void;
 }
 
 const AppContext = createContext<Ctx | null>(null);
@@ -101,14 +164,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [editorPsbt, setEditorPsbt] = useState<T.PsbtView | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
   const [meetTarget, setMeetTarget] = useState<MeetTarget | null>(null);
+  const [roomInvites, setRoomInvites] = useState<T.RoomInvite[]>([]);
+  const inscribeHandoff = useRef<InscribeHandoff | null>(null);
+  const [inscribeHandoffPending, setInscribeHandoffPending] = useState(false);
+  const sendHandoff = useRef<SendHandoff | null>(null);
+  const [sendHandoffPending, setSendHandoffPending] = useState(false);
+  const [roomRequest, setRoomRequest] = useState<T.RoomRequest | null>(null);
+  const [rooms, setRoomsState] = useState<T.RoomsOverview | null>(null);
+  const roomsRef = useRef<T.RoomsOverview | null>(null);
+  // Answers about rooms, and the timers that take toasts away, can come due after the app
+  // is gone (closing the window while one is on its way): they are dropped then.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  const setRooms = useCallback((next: T.RoomsOverview | null | ((r: T.RoomsOverview | null) => T.RoomsOverview | null)) => {
+    if (!alive.current) return;
+    roomsRef.current = typeof next === 'function' ? next(roomsRef.current) : next;
+    setRoomsState(roomsRef.current);
+  }, []);
   const toastId = useRef(1);
   const connectGen = useRef(0);
 
   const toast = useCallback((kind: Toast['kind'], message: string) => {
+    if (!alive.current) return;
     const id = toastId.current++;
     setToasts((t) => [...t.slice(-3), { id, kind, message }]);
     // Errors stay until dismissed; others go away after a while (long enough to read).
-    if (kind !== 'error') setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 9000);
+    if (kind !== 'error') setTimeout(() => alive.current && setToasts((t) => t.filter((x) => x.id !== id)), 9000);
   }, []);
   const dismissToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
 
@@ -158,11 +242,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return st;
   }, [keepConnecting, refreshWallet]);
 
+  const refreshRooms = useCallback(async () => {
+    setRooms(await api.roomsOverview().catch(() => null));
+  }, [setRooms]);
+
   const saveSettings = useCallback(async (s: T.Settings) => {
     const saved = await api.saveSettings(s);
     setSettings(saved);
     applyAppearance(saved.appearance);
-  }, [setSettings]);
+    // The room server, Tor and "inside the wallet" are settings: what is possible may have changed.
+    void refreshRooms();
+  }, [setSettings, refreshRooms]);
 
   const setAppearance = useCallback(
     async (patch: Partial<T.Settings['appearance']>) => {
@@ -185,26 +275,97 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const requestUnlock = useCallback(() => new Promise<boolean>((resolve) => setUnlockPrompt({ resolve: (ok) => { setUnlockPrompt(null); resolve(ok); } })), []);
 
-  const launchMeet = useCallback(async (room: string) => {
+  const launchMeet = useCallback(async (target: MeetTarget, where: MeetWhere) => {
+    if (where === 'wallet') {
+      const s = settingsRef.current?.boostr;
+      try {
+        const session = await api.roomsOpen({
+          room: target.room,
+          host: target.host,
+          // A room named after an address is a public meeting place: no password.
+          private: target.host && !target.address,
+          password: target.password ?? null,
+          invite: target.invite ?? null,
+          name: s?.display_name || null,
+          audio: s?.microphone_on ?? true,
+          video: s?.camera_on ?? true,
+        });
+        setRooms((r) => (r ? { ...r, session } : r));
+        toast('success', 'The room is open in its own wallet window.');
+      } catch (e) {
+        // Never fall back to the browser by itself: the browser does not use the wallet's
+        // Tor. Say why, and let the user choose the browser knowingly.
+        const err = toAppError(e);
+        toast('error', err.code.startsWith('rooms_') || err.code === 'tor_not_ready'
+          ? `${err.message} Nothing was opened. You can open the room in your web browser instead.`
+          : err.message);
+        void refreshRooms();
+      }
+      return;
+    }
     try {
-      const url = await api.openBoostrRoom(room);
-      toast('success', `Boostr room opened in your browser: ${url.replace(/^https:\/\//, '')}`);
+      const url = await api.openBoostrRoom(target.room);
+      toast('success', `Boostr room opened in your browser: ${url.replace(/^https?:\/\//, '')}`);
     } catch (e) {
       toast('error', toAppError(e).message);
     }
-  }, [toast]);
+  }, [toast, setRooms, refreshRooms]);
 
-  const requestMeet = useCallback((input: string) => {
-    const r = cleanRoomName(input);
+  const requestMeet = useCallback((input: string, opts?: { host?: boolean; password?: string | null }) => {
+    const r = cleanRoomName(input, settingsRef.current?.boostr.server_url);
     if (!r.ok) {
       toast('error', r.error);
       return;
     }
-    if (settingsRef.current?.boostr.confirm_before_open === false) void launchMeet(r.room);
-    else setMeetTarget({ room: r.room, address: r.address });
+    const target: MeetTarget = { room: r.room, address: r.address, host: !!opts?.host, password: opts?.password ?? null };
+    if (settingsRef.current?.boostr.confirm_before_open === false) void launchMeet(target, canOpenInWallet(roomsRef.current) ? 'wallet' : 'browser');
+    else setMeetTarget(target);
   }, [toast, launchMeet]);
 
   const closeMeet = useCallback(() => setMeetTarget(null), []);
+
+  const addRoomInvites = useCallback((found: T.RoomInvite[]) => {
+    if (!found.length) return;
+    setRoomInvites((known) => {
+      const ids = new Set(found.map((i) => i.id));
+      return [...found, ...known.filter((i) => !ids.has(i.id))].sort((a, b) => b.created - a.created).slice(0, 64);
+    });
+  }, []);
+  const removeRoomInvite = useCallback((id: string) => setRoomInvites((known) => known.filter((i) => i.id !== id)), []);
+
+  const handToInscribe = useCallback((handoff: InscribeHandoff) => {
+    inscribeHandoff.current = handoff;
+    setInscribeHandoffPending(true);
+    navigate('ordinals');
+  }, [navigate]);
+  const takeInscribeHandoff = useCallback(() => {
+    const handoff = inscribeHandoff.current;
+    inscribeHandoff.current = null;
+    if (handoff) setInscribeHandoffPending(false);
+    return handoff;
+  }, []);
+
+  const handToSend = useCallback((handoff: SendHandoff) => {
+    sendHandoff.current = handoff;
+    setSendHandoffPending(true);
+    navigate('send');
+  }, [navigate]);
+  const takeSendHandoff = useCallback(() => {
+    const handoff = sendHandoff.current;
+    sendHandoff.current = null;
+    if (handoff) setSendHandoffPending(false);
+    return handoff;
+  }, []);
+  const dismissRoomRequest = useCallback(() => setRoomRequest(null), []);
+
+  const closeRoom = useCallback(async () => {
+    try {
+      await api.roomsClose();
+    } catch (e) {
+      toast('error', toAppError(e).message);
+    }
+    void refreshRooms();
+  }, [toast, refreshRooms]);
 
   const openEditor = useCallback((v: T.PsbtView | null) => {
     setEditorPsbt(v);
@@ -222,6 +383,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSettings(s);
         applyAppearance(s.appearance);
         setTor(await api.torStatus());
+        void refreshRooms();
         if (s.tor.mode !== 'off') {
           api.torApply().then(setTor).catch((e) => toast('error', e.message));
         }
@@ -231,11 +393,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     })();
     const unsub = on<T.TorStatus>('tor-status', (t) => setTor(t));
+    // What the room window reports (through the backend, which accepts only a few plain facts).
+    const unsubRoom = on<T.RoomEvent>('room-event', (e) => {
+      if (e.kind === 'closed') {
+        setRooms((r) => (r ? { ...r, session: null } : r));
+      } else if (e.kind === 'unsupported') {
+        toast('error', `${e.message ?? 'This system cannot run calls inside the wallet.'} Open the room in your web browser instead.`);
+        void refreshRooms();
+      } else {
+        if (e.kind === 'no_relay') {
+          toast('error', 'Tor is on, so this room uses relays only, and the room server offers no relay over TCP. Nobody can be connected. Ask whoever runs the room server for a TURN relay over TCP, or choose direct calls in Settings > Video rooms.');
+        }
+        if (e.session) setRooms((r) => (r ? { ...r, session: e.session ?? null } : r));
+      }
+    });
+    // What the room window asks the wallet to show. It is shown as a question; nothing happens by itself.
+    const unsubRequest = on<T.RoomRequest>('room-request', (request) => setRoomRequest(request));
     return () => {
       stop = true;
       unsub.then((u) => u());
+      unsubRoom.then((u) => u());
+      unsubRequest.then((u) => u());
     };
-  }, [refreshWallet, reconnect, toast, setSettings]);
+  }, [refreshWallet, reconnect, toast, setSettings, setRooms, refreshRooms]);
 
   // Keep node and wallet status fresh without blocking the UI.
   useEffect(() => {
@@ -251,9 +431,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       info, settings, saveSettings, setAppearance, node, refreshNode, reconnect, wallet, refreshWallet, tor, setTor,
       route, navigate, helpTopic, toasts, toast, dismissToast, unit: settings?.appearance.unit ?? 'BSTY',
       requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, bumpData: () => setDataVersion((v) => v + 1),
-      requestMeet, meetTarget, closeMeet, launchMeet,
+      requestMeet, meetTarget, closeMeet, launchMeet, rooms, refreshRooms, closeRoom,
+      roomInvites, addRoomInvites, removeRoomInvite, handToInscribe, takeInscribeHandoff, inscribeHandoffPending,
+      handToSend, takeSendHandoff, sendHandoffPending, roomRequest, dismissRoomRequest,
     }),
-    [info, settings, saveSettings, setAppearance, node, refreshNode, reconnect, wallet, refreshWallet, tor, route, navigate, helpTopic, toasts, toast, dismissToast, requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, requestMeet, meetTarget, closeMeet, launchMeet],
+    [info, settings, saveSettings, setAppearance, node, refreshNode, reconnect, wallet, refreshWallet, tor, route, navigate, helpTopic, toasts, toast, dismissToast, requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, requestMeet, meetTarget, closeMeet, launchMeet, rooms, refreshRooms, closeRoom, roomInvites, addRoomInvites, removeRoomInvite, handToInscribe, takeInscribeHandoff, inscribeHandoffPending, handToSend, takeSendHandoff, sendHandoffPending, roomRequest, dismissRoomRequest],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

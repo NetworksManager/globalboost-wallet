@@ -302,3 +302,16 @@ table.table { width: 100%; border-collapse: collapse; }
 .meet-link { overflow-wrap: anywhere; }
 .meet-action { display: grid; gap: var(--space-2); justify-items: start; }
 .meet-action p { margin: 0; }
+.meet-where { margin-bottom: var(--space-4); }
+.meet-open { border-color: var(--accent); }
+.meet-open .kv { margin: 0; }
+
+/* Video rooms: invitations */
+.meet-invite { border-top: 1px solid var(--border); padding-top: 1rem; }
+.meet-invited { list-style: none; margin: 0.25rem 0 0; padding: 0; display: grid; gap: 0.25rem; }
+.meet-invited li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.meet-invitation { background: var(--code-bg); }
+.meet-invitation .meet-link { display: block; overflow-wrap: anywhere; }
+.meet-pay { border: 1px solid var(--border); border-radius: 12px; padding: 0.75rem 1rem; margin: 0; }
+.meet-pay legend { padding: 0 0.4rem; font-weight: 600; }
+.meet-pin { max-height: 14rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

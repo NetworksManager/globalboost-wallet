@@ -1,0 +1,112 @@
+# The GlobalBoost room server: the signaling half of the video rooms in the GlobalBoost
+# Wallet (vendor/mirotalk, a MiroTalk P2P fork without recording).
+#
+# install.sh runs this file. By hand, from this folder:
+#   docker compose --env-file /root/globalboost-rooms/settings.env up -d --build
+#
+# The container publishes no port. The web server that already holds ports 80 and 443 on
+# the machine reaches it over the Docker network "gb-rooms" as gb-rooms:3000. Media does
+# not come here at all: it goes between the participants, or through the relay (coturn,
+# installed on the host by install.sh) when they cannot connect directly.
+
+name: globalboost-rooms
+
+services:
+  rooms:
+    build:
+      context: ../../vendor/mirotalk
+    image: globalboost-rooms:local
+    container_name: gb-rooms
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    user: "1000:1000"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    expose: ["3000"]
+    networks: ["gb-rooms"]
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOST: https://${ROOMS_DOMAIN:?set ROOMS_DOMAIN}
+      # Requests arrive through the web server on this machine.
+      TRUST_PROXY: "true"
+      TZ: UTC
+      # Quiet logs: the debug log names rooms and participants.
+      LOGS_DEBUG: "false"
+      LOGS_COLORS: "false"
+
+      JWT_KEY: ${JWT_KEY:?set JWT_KEY}
+      API_KEY_SECRET: ${API_KEY_SECRET:?set API_KEY_SECRET}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+
+      # Anyone with the address can start a room; what keeps a room private is its
+      # password, its lobby and the invitation, not an account on this server.
+      HOST_PROTECTED: "false"
+      HOST_USER_AUTH: "false"
+      OIDC_ENABLED: "false"
+      LOBBY_ENABLED: "true"
+      SHOW_ACTIVE_ROOMS: "false"
+
+      # This machine's own relay, for STUN and TURN. Two TURN addresses: UDP for everyone
+      # who can use it, TCP on a second port for rooms opened with Tor on. With the secret
+      # set, each participant gets a relay login that expires (app/src/gbIce.js).
+      STUN_SERVER_ENABLED: "true"
+      STUN_SERVER_URL: stun:${ROOMS_DOMAIN}:${TURN_PORT:-3478}
+      TURN_SERVER_ENABLED: "true"
+      TURN_SERVER_URL: turn:${ROOMS_DOMAIN}:${TURN_PORT:-3478}?transport=udp,turn:${ROOMS_DOMAIN}:${TURN_TCP_PORT:-8443}?transport=tcp
+      TURN_SERVER_USERNAME: ""
+      TURN_SERVER_CREDENTIAL: ""
+      TURN_SERVER_SECRET: ${TURN_SECRET:?set TURN_SECRET}
+      TURN_SERVER_SECRET_TTL: ${TURN_LOGIN_SECONDS:-86400}
+
+      # Nothing that contacts another company.
+      UI_TRANSLATION_MODE: native
+      SURVEY_ENABLED: "false"
+      REDIRECT_ENABLED: "false"
+      IP_LOOKUP_ENABLED: "false"
+      SENTRY_ENABLED: "false"
+      NGROK_ENABLED: "false"
+      SLACK_ENABLED: "false"
+      MATTERMOST_ENABLED: "false"
+      CHATGPT_ENABLED: "false"
+      CHAT_TRANSLATION_ENABLED: "false"
+      KLIPY_API_ENABLED: "false"
+      EMAIL_ALERT: "false"
+      WEBHOOK_ENABLED: "false"
+      WIDGET_ENABLED: "false"
+
+      # Names on the pages a web browser sees. The wallet shows its own.
+      APP_NAME: GlobalBoost Rooms
+      OG_SITE_NAME: GlobalBoost Rooms
+      OG_URL: https://${ROOMS_DOMAIN}
+      OG_IMAGE_URL: https://${ROOMS_DOMAIN}/images/preview.png
+      SHOW_TOP_SPONSORS: "false"
+      SHOW_SPONSORS: "false"
+      SHOW_PAST_SPONSORS: "false"
+      SHOW_ADVERTISERS: "false"
+      SHOW_SUPPORT_US: "false"
+      SHOW_TRY_EASIER: "false"
+      SHOW_TEAMS: "false"
+      SHOW_APP_SWITCHER: "false"
+      SHOW_SNOW: "false"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/gb/info').then(r=>r.json()).then(i=>process.exit(i.recording===false?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+
+networks:
+  gb-rooms:
+    external: true
+    name: gb-rooms

@@ -1,11 +1,13 @@
 name: Node and miner binaries
 
-# Builds globalboostd (the built-in node) and bsty-miner (the pool miner) from
-# GlobalBoost Core, at the tag in src-tauri/binaries/CORE_REF, for every platform the
-# wallet ships on. Each result is then checked on its own operating system: the
-# node starts, the miner's self-test passes, and a regtest node's built-in miner
-# finds blocks. The release workflow calls this and puts the results into the
-# installers. Builds are cached per Core tag, so this is quick after the first run.
+# Builds globalboostd (the built-in node) from GlobalBoost Core at the tag in
+# src-tauri/binaries/CORE_REF, and bsty-miner (pool mining, CPU tuning) from
+# GlobalBoost/bsty-miner at the commit in src-tauri/binaries/MINER_REF, for every
+# platform the wallet ships on. Each result is then checked on its own operating
+# system: the node starts, the miner's self-test and a short bench sweep pass, and a
+# regtest node's built-in miner finds blocks. The release workflow calls this and puts
+# the results into the installers. The node and the miner are cached separately, per
+# version, so a new miner does not rebuild Core.
 #
 # Both jobs are skipped unless the repository variable
 # RUN_NODE_AND_MINER_ON_GITHUB_SERVERS is "true": nothing here compiles the node or the
@@ -20,6 +22,7 @@ on:
       - .github/workflows/sidecars.yml
       - tools/sidecars/**
       - src-tauri/binaries/CORE_REF
+      - src-tauri/binaries/MINER_REF
 
 permissions:
   contents: read
@@ -45,19 +48,28 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Core version
+      - name: Core and miner versions
         id: ref
         shell: bash
         run: |
           core=$(tr -d ' \r\n' < src-tauri/binaries/CORE_REF)
+          miner=$(tr -d ' \r\n' < src-tauri/binaries/MINER_REF)
           if [ -z "$core" ]; then echo "::error::src-tauri/binaries/CORE_REF is empty"; exit 1; fi
+          if [ -z "$miner" ]; then echo "::error::src-tauri/binaries/MINER_REF is empty"; exit 1; fi
           echo "core=$core" >> "$GITHUB_OUTPUT"
-      - name: Restore earlier build
+          echo "miner=$miner" >> "$GITHUB_OUTPUT"
+      - name: Restore earlier node build
         id: cache
         uses: actions/cache@v5
         with:
-          path: sidecars
-          key: sidecars-${{ steps.ref.outputs.core }}-${{ matrix.target }}-${{ hashFiles('tools/sidecars/build-core.sh') }}
+          path: sidecars-node
+          key: sidecars-node-${{ steps.ref.outputs.core }}-${{ matrix.target }}-${{ hashFiles('tools/sidecars/build-core.sh') }}
+      - name: Restore earlier miner build
+        id: miner-cache
+        uses: actions/cache@v5
+        with:
+          path: sidecars-miner
+          key: sidecars-miner-${{ steps.ref.outputs.miner }}-${{ matrix.target }}-${{ hashFiles('tools/sidecars/build-miner.sh') }}
       - name: Check out GlobalBoost Core ${{ steps.ref.outputs.core }}
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/checkout@v6
@@ -66,8 +78,16 @@ jobs:
           ref: ${{ steps.ref.outputs.core }}
           path: core-src
           persist-credentials: false
+      - name: Check out bsty-miner ${{ steps.ref.outputs.miner }}
+        if: steps.miner-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: GlobalBoost/bsty-miner
+          ref: ${{ steps.ref.outputs.miner }}
+          path: miner-src
+          persist-credentials: false
       - name: Build tools (Linux)
-        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        if: (steps.cache.outputs.cache-hit != 'true' || steps.miner-cache.outputs.cache-hit != 'true') && runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential libtool autotools-dev automake \
@@ -80,9 +100,18 @@ jobs:
       - name: Build tools (macOS)
         if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
         run: brew install autoconf automake libtool pkg-config
-      - name: Build globalboostd and bsty-miner
+      - name: Build globalboostd
         if: steps.cache.outputs.cache-hit != 'true'
-        run: bash tools/sidecars/build-core.sh core-src ${{ matrix.target }} sidecars
+        run: bash tools/sidecars/build-core.sh core-src ${{ matrix.target }} sidecars-node
+      - name: Build bsty-miner
+        if: steps.miner-cache.outputs.cache-hit != 'true'
+        run: bash tools/sidecars/build-miner.sh miner-src ${{ matrix.target }} sidecars-miner
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p sidecars
+          cp sidecars-node/globalboostd-* sidecars-miner/bsty-miner-* sidecars/
+          ls -l sidecars
       - uses: actions/upload-artifact@v6
         with:
           name: sidecars-${{ matrix.target }}
@@ -114,6 +143,6 @@ jobs:
         with:
           name: sidecars-${{ matrix.target }}
           path: sidecars
-      - name: Node starts, miner self-test passes, built-in miner finds blocks
+      - name: Node starts, miner self-test and bench sweep pass, built-in miner finds blocks
         shell: bash
         run: bash tools/sidecars/smoke-test.sh sidecars ${{ matrix.target }}

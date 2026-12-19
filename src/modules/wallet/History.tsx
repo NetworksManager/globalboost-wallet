@@ -86,7 +86,7 @@ export function HistoryView() {
                         size="sm"
                         room={t.address}
                         label={`Meet on Boostr at address ${shortId(t.address, 6)}`}
-                        tip="Open a Boostr video room named after this transaction's address, in your web browser"
+                        tip="Open a video room named after this transaction's address. You see what is shared before it opens."
                       />
                     )}
                     {t.confirmations === 0 && t.replaceable && t.amount < 0 && (
