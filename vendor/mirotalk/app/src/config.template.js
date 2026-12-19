@@ -221,6 +221,9 @@ module.exports = {
             url: process.env.TURN_SERVER_URL,
             username: process.env.TURN_SERVER_USERNAME,
             credential: process.env.TURN_SERVER_CREDENTIAL,
+            // [GlobalBoost] see app/src/gbIce.js: with a secret, TURN passwords expire
+            secret: process.env.TURN_SERVER_SECRET,
+            secretTtl: process.env.TURN_SERVER_SECRET_TTL,
         },
     },
 

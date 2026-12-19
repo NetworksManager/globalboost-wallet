@@ -170,14 +170,34 @@ npm test          # upstream suite plus the files below
 - `tests/test-gbIdentity.js`: identity claims on the server (fixed shape, lobby list,
   relay only inside a room) and in the page (verified only for the connection's own
   certificate, a replayed claim closed, the lobby line).
+- `tests/test-gbIce.js`: the relay list (several TURN addresses, a login that expires in
+  the form coturn checks, the secret never sent, published or logged, `/gb/info` saying
+  whether a TCP relay is offered).
 - `tests/test-chatMessageActions.js` (upstream) has one added case for the keep action.
 - Removed with the features they tested: `test-recordingAudioMix.js`,
   `test-recordingExit.js`, `test-whisper.js`.
 
+## 7. The relay list
+
+`app/src/gbIce.js` builds the STUN and TURN list each participant receives; upstream
+built one fixed list in `server.js`. Two additions, both off unless configured:
+
+- `TURN_SERVER_URL` may list several addresses separated by commas. A room opened from
+  the wallet with Tor on keeps only the TCP and TLS ones, so a server can offer UDP to
+  everyone else and TCP to them.
+- `TURN_SERVER_SECRET` (coturn's `static-auth-secret`) replaces the one user name and
+  password every visitor received with a login per participant that expires after
+  `TURN_SERVER_SECRET_TTL` seconds. The start-up log no longer prints TURN passwords.
+
+`/gb/info` gained `relay_tcp` and `relay_udp` (true or false, no addresses). The wallet
+repository's `deploy/room-server/` sets all of this up with coturn.
+
 ## Known gaps
 
 - The landing page (`/`) still carries upstream's marketing text and sponsor logos. Point
-  `/` at `/newcall`, or replace `public/views/landing.html`, before going public.
+  `/` at `/newcall` (the Caddy site in the wallet repository's `deploy/room-server/` does),
+  or replace `public/views/landing.html`, before going public. The other pages a web
+  browser sees keep upstream's footer links.
 - Signaling messages (offers, answers, the whiteboard, polls, file names) are readable by
   the server, as upstream. Identity claims make tampering with a verified connection
   detectable; they do not hide signaling. Encrypting signaling between host and guest

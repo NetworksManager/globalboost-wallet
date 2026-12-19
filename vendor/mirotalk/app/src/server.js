@@ -378,19 +378,9 @@ const webhook = {
 
 // Stun (https://bloggeek.me/webrtcglossary/stun/)
 // Turn (https://bloggeek.me/webrtcglossary/turn/)
-const iceServers = [];
-const stunServerUrl = config.webrtc.stun.url;
-const turnServerUrl = config.webrtc.turn.url;
-const turnServerUsername = config.webrtc.turn.username;
-const turnServerCredential = config.webrtc.turn.credential;
-const stunServerEnabled = config.webrtc.stun.enabled;
-const turnServerEnabled = config.webrtc.turn.enabled;
-// Stun is mandatory for not internal network
-if (stunServerEnabled && stunServerUrl) iceServers.push({ urls: stunServerUrl });
-// Turn is recommended if direct peer to peer connection is not possible
-if (turnServerEnabled && turnServerUrl && turnServerUsername && turnServerCredential) {
-    iceServers.push({ urls: turnServerUrl, username: turnServerUsername, credential: turnServerCredential });
-}
+// [GlobalBoost] The list is built per participant in gbIce.js: several TURN addresses are
+// allowed, and with TURN_SERVER_SECRET set the TURN password expires instead of standing.
+const gbIce = require('./gbIce').create(config.webrtc);
 
 // Test Stun and Turn connection with query params
 // const testStunTurn = host + '/icetest?iceServers=' + JSON.stringify(iceServers);
@@ -924,6 +914,9 @@ app.get('/gb/info', (req, res) => {
         capture: false,
         analytics: false,
         lobby_default: config.lobby?.enabled === true,
+        // Whether a relay is offered, and over what. A room opened with Tor on needs relay_tcp.
+        relay_tcp: gbIce.relay().tcp,
+        relay_udp: gbIce.relay().udp,
     });
 });
 
@@ -1566,7 +1559,7 @@ function getServerConfig(tunnel = false) {
             allowedOrigins: embedAllowedOrigins.length ? embedAllowedOrigins : 'any',
             csp: embedCsp ? embedCsp.csp : 'not set (embedding allowed from any origin)',
         },
-        iceServers: iceServers,
+        iceServers: gbIce.describe(), // [GlobalBoost] never a password in the log
         test_ice_servers: testStunTurn,
         email: nodemailer.emailCfg.alert ? nodemailer.emailCfg : false,
 
@@ -1578,7 +1571,7 @@ function getServerConfig(tunnel = false) {
         api_key_secret: api_key_secret,
 
         // Media and Connection Settings
-        turn_enabled: turnServerEnabled,
+        turn_enabled: config.webrtc.turn.enabled === true, // [GlobalBoost] the list itself is in gbIce.js
         ip_lookup_enabled: IPLookupEnabled,
 
         // Integrations
@@ -3988,14 +3981,14 @@ io.sockets.on('connect', async (socket) => {
                 peer_id: socket.id,
                 peers: peers[channel],
                 should_create_offer: false,
-                iceServers: iceServers,
+                iceServers: gbIce.forPeer(), // [GlobalBoost]
             });
             // offer true
             socket.emit('addPeer', {
                 peer_id: id,
                 peers: peers[channel],
                 should_create_offer: true,
-                iceServers: iceServers,
+                iceServers: gbIce.forPeer(), // [GlobalBoost]
             });
             log.debug('[' + socket.id + '] emit addPeer [' + id + ']');
         }
