@@ -1,0 +1,22 @@
+# gb-rooms-managed
+# Added by deploy/room-server/install.sh of the GlobalBoost Wallet repository.
+# Docker Compose reads this file together with docker-compose.yml in the same folder.
+# It changes one service, "web" (Caddy), in three ways and nothing else:
+#   1. Caddy starts from a small file that loads the explorer's own configuration and then
+#      the room server's site;
+#   2. that file and the site are mounted read-only from @STATE_DIR@/caddy;
+#   3. the container also joins the network the room server is on.
+# To undo: delete this file, then run   docker compose up -d --no-deps web
+services:
+  web:
+    command: ["caddy", "run", "--config", "/etc/caddy/gb/Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      - @STATE_DIR@/caddy:/etc/caddy/gb:ro
+    networks:
+      - default
+      - gb-rooms
+
+networks:
+  gb-rooms:
+    external: true
+    name: gb-rooms

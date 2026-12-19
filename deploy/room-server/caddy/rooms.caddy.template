@@ -1,0 +1,22 @@
+# gb-rooms-managed
+# The GlobalBoost room server behind the web server that already holds ports 80 and 443.
+# Caddy gets and renews the certificate for this name by itself.
+@ROOMS_SITE@ {
+	encode zstd gzip
+
+	# "/" would show the upstream project's landing page. Go to the page that starts a room.
+	@landing path /
+	redir @landing /newcall 302
+
+	# Everything else, WebSockets included, goes to the room server.
+	reverse_proxy @ROOMS_UPSTREAM@
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# No "log" here on purpose: no access log, so no list of who opened which room when.
+}

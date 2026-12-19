@@ -14,6 +14,11 @@
 //   cd vendor/mirotalk && npm ci && cp -n app/src/config.template.js app/src/config.js
 //   cd ../../tools/rooms-e2e && npm ci
 //   CHROME=/usr/bin/google-chrome npm test
+//
+// ROOM_SERVER=http://localhost:8480 runs the same tests against a room server that is
+// already running (deploy/room-server/test/local.sh uses this to test the server as it is
+// deployed: behind its web server, with its relay). When that server offers a TCP relay,
+// one more test makes a call with Tor's connection policy on both sides, relay only.
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
@@ -30,7 +35,8 @@ const CLI = process.env.ROOMS_CLI || path.join(REPO, 'target', 'debug', 'example
 const CHROME = process.env.CHROME || '/usr/bin/google-chrome';
 const SERVER_PORT = Number(process.env.SERVER_PORT || 3411);
 const APP_PORT = Number(process.env.APP_PORT || 3412);
-const SERVER = `http://localhost:${SERVER_PORT}`;
+const EXTERNAL_SERVER = (process.env.ROOM_SERVER || '').replace(/\/+$/, '');
+const SERVER = EXTERNAL_SERVER || `http://localhost:${SERVER_PORT}`;
 const APP = `http://gbroom.localhost:${APP_PORT}`;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -215,7 +221,7 @@ async function step(title, fn) {
 }
 
 // ---------------------------------------------------------------------------------------
-const roomServer = startRoomServer();
+const roomServer = EXTERNAL_SERVER ? null : startRoomServer();
 await until('the room server', async () => fetch(`${SERVER}/gb/info`).then((r) => r.ok).catch(() => false));
 const app = await startAppServer();
 const browser = await puppeteer.launch({
@@ -331,10 +337,11 @@ try {
     });
 
     await step('the page talks to the room server and to the app, and to nobody else', async () => {
-        const allowed = new Set([`gbroom.localhost:${APP_PORT}`, `localhost:${SERVER_PORT}`]);
+        const serverHost = new URL(SERVER).host;
+        const allowed = new Set([`gbroom.localhost:${APP_PORT}`, serverHost]);
         for (const p of [host, guest]) {
             assert.deepEqual([...p.log.hosts].filter((h) => !allowed.has(h)), [], `${p.name} contacted another host`);
-            assert.ok(p.log.hosts.has(`localhost:${SERVER_PORT}`), 'signaling reached the room server');
+            assert.ok(p.log.hosts.has(serverHost), 'signaling reached the room server');
         }
     });
 
@@ -413,6 +420,63 @@ try {
         assert.deepEqual(direct.iceServers, [{ urls: 'stun:stun.example.org:3478' }]);
         await relay.page.close();
     });
+
+    const serverInfo = await fetch(`${SERVER}/gb/info`).then((r) => r.json());
+    if (serverInfo.relay_tcp) {
+        await step("with Tor on for both, two people are connected through the room server's TCP relay and no other way", async () => {
+            const room = 'gb-e2e-relay-call';
+            const first = await participant(browser, { room, name: 'TorHost', host: true, password: PASSWORD, policy: 'relay' });
+            await until('the relay-only host joined', () => first.log.events.find((e) => e.kind === 'joined'));
+            const second = await participant(browser, { room, name: 'TorGuest', host: false, password: PASSWORD, policy: 'relay' });
+            await until('the relay-only guest waits in the lobby', () => first.page.evaluate(() => (roomLobby.peers.length ? true : null)));
+            await first.page.evaluate(() => roomLobby.send('accept', roomLobby.peers[0].peer_id));
+            await until('the relay-only guest joined', () => second.log.events.find((e) => e.kind === 'joined'));
+            for (const p of [first, second]) {
+                await until(
+                    `${p.name} sees and hears the other through the relay`,
+                    async () => {
+                        const now = await state(p);
+                        return now.remoteVideos === 1 && now.connections[0] === 'connected';
+                    },
+                    45000
+                );
+                const seen = await p.page.evaluate(async () => {
+                    const out = { pairs: [], policy: [], urls: [], gathered: new Set() };
+                    for (const pc of Object.values(peerConnections)) {
+                        const config = pc.getConfiguration();
+                        out.policy.push(config.iceTransportPolicy);
+                        for (const server of config.iceServers) out.urls.push(...[].concat(server.urls));
+                        const stats = await pc.getStats();
+                        stats.forEach((report) => {
+                            if (report.type === 'local-candidate') out.gathered.add(report.candidateType);
+                            if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded') {
+                                const local = stats.get(report.localCandidateId);
+                                const remote = stats.get(report.remoteCandidateId);
+                                out.pairs.push({ local: local?.candidateType, via: local?.relayProtocol, remote: remote?.candidateType, bytes: report.bytesSent });
+                            }
+                        });
+                    }
+                    out.gathered = [...out.gathered];
+                    return out;
+                });
+                assert.deepEqual(seen.policy, ['relay']);
+                assert.ok(seen.urls.length >= 1, 'a relay address was kept');
+                for (const url of seen.urls) assert.match(url, /^turns:|^turn:.*[?&]transport=tcp\b/, `only TCP relay addresses are used (${url})`);
+                assert.deepEqual(seen.gathered, ['relay'], 'this side offered no address of its own, only the relay');
+                assert.ok(seen.pairs.length >= 1, 'a connected candidate pair exists');
+                for (const pair of seen.pairs) {
+                    assert.equal(pair.local, 'relay');
+                    assert.equal(pair.remote, 'relay');
+                    assert.equal(pair.via, 'tcp', 'this side reaches the relay over TCP');
+                    assert.ok(pair.bytes > 0);
+                }
+                assert.equal(p.log.events.some((e) => e.kind === 'no_relay'), false);
+                assert.deepEqual(p.log.pageErrors, []);
+            }
+            await second.page.close();
+            await first.page.close();
+        });
+    }
 
     await step('leaving closes the room window instead of going to another page', async () => {
         const before = guest.page.url();
@@ -548,7 +612,7 @@ try {
 } finally {
     await browser.close();
     app.server.close();
-    roomServer.kill('SIGKILL');
+    roomServer?.kill('SIGKILL');
 }
 
 const failed = results.filter((r) => !r.ok);

@@ -1,0 +1,63 @@
+# gb-rooms-managed
+# The relay (TURN) of a GlobalBoost room server. Written by deploy/room-server/install.sh
+# of the GlobalBoost Wallet repository from turnserver.conf.template. Edits made here are
+# replaced the next time install.sh runs: change settings.env instead.
+#
+# What a relay is for: two people whose networks do not let them connect directly (and
+# everyone who opens a room with Tor on) send their media through it. The media is
+# encrypted between the participants; the relay passes on packets it cannot read.
+
+# Where it listens: one port for UDP and TCP, and a second one that more firewalls and
+# more Tor exits allow.
+listening-ip=@LISTEN_IP@
+listening-port=@TURN_PORT@
+aux-server=@LISTEN_IP@:@TURN_TCP_PORT@
+relay-ip=@LISTEN_IP@
+external-ip=@PUBLIC_IP@/@LISTEN_IP@
+min-port=@TURN_MIN_PORT@
+max-port=@TURN_MAX_PORT@
+
+# Logins. Nobody has a standing password: the room server gives each participant a user
+# name that carries an expiry time and a password derived from the secret below
+# (vendor/mirotalk/app/src/gbIce.js). The relay holds the same secret and nothing else.
+use-auth-secret
+static-auth-secret=@TURN_SECRET@
+realm=@ROOMS_DOMAIN@
+server-name=@ROOMS_DOMAIN@
+fingerprint
+stale-nonce=600
+
+# No TLS on the relay: it holds no certificate. Callers use "turn:", not "turns:".
+no-tls
+no-dtls
+
+# A relay must not be a way into this machine or into a private network.
+no-cli
+no-multicast-peers
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+@LOOPBACK_RULE@
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.0.0.0-192.0.0.255
+denied-peer-ip=192.0.2.0-192.0.2.255
+denied-peer-ip=192.88.99.0-192.88.99.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=198.18.0.0-198.19.255.255
+denied-peer-ip=198.51.100.0-198.51.100.255
+denied-peer-ip=203.0.113.0-203.0.113.255
+denied-peer-ip=224.0.0.0-255.255.255.255
+
+# Limits: relayed connections per login, and in total.
+user-quota=16
+total-quota=400
+
+# Answer less to strangers.
+no-rfc5780
+no-stun-backward-compatibility
+response-origin-only-with-rfc5780
+no-software-attribute
+
+# Log (TURN_LOG in settings.env).
+@LOG_RULES@

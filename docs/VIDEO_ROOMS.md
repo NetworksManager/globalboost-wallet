@@ -279,7 +279,15 @@ it is never automatic. Files are not kept this way.
 ## Run your own room server
 
 The room server is in this repository, in `vendor/mirotalk/`. It was tested here with
-Node.js 22; upstream's Docker image uses Node.js 24.
+Node.js 22 and 24; upstream's Docker image uses Node.js 24.
+
+**On a server that already runs the ordpool explorer**, [`deploy/room-server/`](../deploy/room-server/README.md)
+does all of the steps below with one script: the room server in Docker with no port of
+its own, a site in the explorer's web server, and a relay (coturn) with logins that
+expire. The same folder has what another kind of server needs (a compose file, a Caddy
+site, a coturn configuration) and two tests that run without a server.
+
+By hand:
 
 ```sh
 cd vendor/mirotalk
@@ -298,11 +306,16 @@ Then:
    WebSockets, and set `TRUST_PROXY=true`. The wallet accepts `https://` servers, and
    `http://` only for this computer or a `.onion` address.
 2. **Offer a TURN relay over TCP or TLS** if anyone will use rooms with Tor on, or
-   from networks that block direct calls. `vendor/mirotalk/coturn/` has a coturn
-   configuration template. In `.env`: `TURN_SERVER_ENABLED=true`,
-   `TURN_SERVER_URL=turn:turn.example.org:443?transport=tcp` (or `turns:`), with a user
-   and password. Use your own STUN server too, or none: a public one learns the IP
-   address of everyone who uses it.
+   from networks that block direct calls. `deploy/room-server/turnserver.conf.template`
+   is a coturn configuration made for this. In `.env`: `TURN_SERVER_ENABLED=true` and
+   `TURN_SERVER_URL`, which in this copy may list several addresses separated by commas,
+   for example `turn:rooms.example.org:3478?transport=udp,turn:rooms.example.org:8443?transport=tcp`
+   (rooms opened with Tor on keep only the TCP and TLS ones). Then either a user name and
+   password, which every visitor receives and which never change, or better
+   `TURN_SERVER_SECRET` set to coturn's `static-auth-secret`: each participant then gets a
+   relay login that expires (`vendor/mirotalk/app/src/gbIce.js`). Use your own STUN server
+   too, or none: a public one learns the IP address of everyone who uses it.
+   `/gb/info` says whether a TCP relay is offered (`relay_tcp`).
 3. **Keep the lobby on** (`LOBBY_ENABLED=true`, the default in this copy).
 4. **Point the wallet at it:** *Settings > Video rooms > Room server*, then *Save and
    check this server*.
@@ -359,11 +372,13 @@ What was run for this version, and what was not. Commands are in
 
 | What | Result |
 |---|---|
-| Room software (`vendor/mirotalk`, `npm test`): upstream's suite plus recording audit, no third parties, the wallet bridge, identity claims on the server and in the page | 1,110 passing |
+| Room software (`vendor/mirotalk`, `npm test`): upstream's suite plus recording audit, no third parties, the wallet bridge, identity claims on the server and in the page, the relay list with expiring logins | 1,122 passing |
 | `bsty-rooms`: policy, CSP, launch script, the Windows web view's command line, invitation rules, proofs against fixed values computed independently | 41 passing |
 | Wallet backend: sessions verifying each other, invitations sealed with real private notes, room requests, the room window's capability file, serving the embedded client | 34 passing |
 | Wallet UI: start, join, invitations, payments, tips, kept messages, fallbacks | 107 passing (35 for rooms) |
 | `tools/rooms-e2e`: real room server, the embedded client with the app's policy and start-up script, **real WebRTC between Chrome pages** | 19 passing |
+| `deploy/room-server/test/local.sh`: the room server as deployed (the compose file's environment, Node.js 24), behind Caddy with the explorer's site beside it, with coturn 4.6.1 and the rendered configuration; `check.sh`; the browser tests again through that web server plus **a call in which both sides may only use the TCP relay** | All checks, 20 browser tests passing |
+| `deploy/room-server/test/install-flow.sh`: `install.sh` and `uninstall.sh` through 15 situations with stand-ins for Docker, systemd and the network (what is changed in which order, and what is left alone when something is wrong) | 71 passing |
 | Accessibility (axe-core, WCAG A and AA, dark and light) including the new room screens | 58 page checks, 0 violations |
 | The real app on Linux (Ubuntu 24.04, WebKitGTK 2.52): the room window opens on a local room server and loads the embedded client, the bridge works, the recording interface is absent, missing WebRTC is detected and reported, and the window closes without joining | Run by hand, again after the last change |
 
@@ -379,15 +394,23 @@ buttons send requests with no address or amount.
   web views compiles in CI terms only: it was not built or run on those systems here.
   Checklist: open a private room, allow camera and microphone, join from a second
   computer with an invitation, see both marks, share the screen, leave.
-* **Tor with a TURN relay:** that a call connects with relays only. On Windows, that no
-  traffic and no DNS lookup (room server name, relay name) leaves outside the Tor proxy:
-  watch with a packet capture, then set `confinement_confirmed` in `src-tauri/src/rooms.rs`.
-  On Linux, that the room window's signaling really goes through the proxy.
+* **Tor with a TURN relay, inside the app.** A relay-only call over TCP through a real
+  coturn works between Chrome pages (above). Not tested: the same call in the app's own
+  web view with Tor really on, and through Tor to a relay on the internet. On Windows,
+  that no traffic and no DNS lookup (room server name, relay name) leaves outside the Tor
+  proxy: watch with a packet capture, then set `confinement_confirmed` in
+  `src-tauri/src/rooms.rs`. On Linux, that the room window's signaling really goes
+  through the proxy.
+* **The deployment on a real server:** building the Docker image, `install.sh` against a
+  real Docker and systemd, a real certificate, and firewalls. The parts were tested
+  separately on one machine; the script has not run on a server.
 * A Linux system whose WebKitGTK has WebRTC.
 * A room server at a `.onion` address.
 * The on-chain invitation end to end on a real node (the inscribe flow itself is tested
   on regtest; the invitation content was tested with real sealing, not broadcast).
-* PayJoin and silent payments: not present in this checkout, so not integrated.
+* PayJoin and silent payments: they are on another branch (`feature/miner-tuning-privacy`),
+  not in this one, so tips and payments to join use the normal Send screen and are not
+  wired to them yet.
 
 ## License of the room software
 

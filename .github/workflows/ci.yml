@@ -118,6 +118,10 @@ jobs:
         run: |
           npm ci
           CHROME="$(command -v google-chrome)" npm test
+      - name: Room server deployment scripts (lint, and what install.sh does when something is wrong)
+        run: |
+          shellcheck -x deploy/room-server/*.sh deploy/room-server/test/*.sh
+          deploy/room-server/test/install-flow.sh
 
   rust:
     name: Rust (${{ matrix.name }})

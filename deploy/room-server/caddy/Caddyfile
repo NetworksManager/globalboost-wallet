@@ -1,0 +1,7 @@
+# gb-rooms-managed
+# What the ordpool web server (Caddy) loads once a GlobalBoost room server shares this
+# machine: the explorer's own configuration exactly as its image ships it, then every
+# site in the folder beside this file. install.sh puts this file in place; the explorer's
+# image and repository are not changed.
+import /etc/caddy/Caddyfile
+import /etc/caddy/gb/sites/*.caddy
