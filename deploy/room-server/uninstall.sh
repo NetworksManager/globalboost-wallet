@@ -15,7 +15,10 @@ KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${GB_ROOMS_STATE:-/root/globalboost-rooms}"
 ORDPOOL_DIR="${ORDPOOL_DIR:-/root/ordpool-globalboost}"
 OVERRIDE="$ORDPOOL_DIR/docker-compose.override.yml"
-[ "$(id -u)" = 0 ] || die "Run this as root."
+
+if [ "${GB_SKIP_ROOT_CHECK:-}" != 1 ]; then
+    [ "$(id -u)" = 0 ] || die "Run this as root."
+fi
 
 step "The web server"
 if gb_is_ours "$OVERRIDE"; then
