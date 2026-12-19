@@ -45,6 +45,7 @@ bsty-node.workspace = true
 bsty-rooms = { workspace = true, features = ["net"] }
 serde.workspace = true
 serde_json.workspace = true
+reqwest.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

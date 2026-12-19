@@ -29,10 +29,11 @@
 | **Review before you sign** | A transaction editor shows every input and output, your change, the exact fee and where any inscription goes, with plain-language warnings. |
 | **Multisig and hardware wallets** | M-of-N wallets (SegWit, wrapped SegWit, Taproot), set-up files for Coldcard, Passport, Keystone and Sparrow, PSBT by USB (HWI), SD card or animated QR (BBQr). |
 | **Built-in Tor** | One switch. The Tor client (Arti) runs inside the app; the wallet never falls back to a direct connection. |
+| **Sending privately** | *Only broadcast over Tor* for every transaction or one sensitive payment, and PayJoin (BIP78) when a payment link offers it: the receiver adds a coin, the wallet checks the proposal against BIP78's sender rules before GlobalBoost Core signs, and sends normally if anything is off. |
 | **Ordinals** | Create inscriptions (text, images, any file, delegates, parent-child batches, reinscriptions) with keys kept in GlobalBoost Core, encrypted private notes, Tor-only and delayed broadcast, plus your inscriptions, the gallery, ownership and history, a sealed viewer, live mempool and fees from Ordpool GlobalBoost, and safe inscription transfers. See [docs/INSCRIBING.md](docs/INSCRIBING.md). |
 | **Paper wallets** | The BSTY Paper Wallet tools, fully offline: single, print, BIP38, bulk, brain, vanity, split keys and key checking (old GlobalBoost-Y keys too). |
 | **Private AI Studio** | Chat with and compare AI models running on your own computer (Ollama, LM Studio, llama.cpp); the full GlobalBoost Studio opens in an isolated window. |
-| **Miner included** | The optimized yescrypt miner comes with the app. Start and stop solo or pool mining, pick threads and pay rewards to a new wallet address, one you already have, or any BSTY address. See your hashrate, blocks or shares, estimated earnings and the miner log. Your wallet can stay locked while mining. |
+| **Miner included** | The optimized yescrypt miner ([bsty-miner](https://github.com/GlobalBoost/bsty-miner)) comes with the app. Start and stop solo or pool mining, pick threads and pay rewards to a new wallet address, one you already have, or any BSTY address. See your hashrate, blocks or shares, estimated earnings and the miner log. *Performance tuning* runs bsty-miner's bench sweep and applies its recommendation, sets thread placement and huge pages, and shows how to set huge pages up. Your wallet can stay locked while mining. |
 | **Private video rooms** | *Meet on Boostr* opens video rooms in their own wallet window: no recording, a password and a lobby, sound and picture straight between the people in the room, and through Tor when Tor is on. Invite people with an encrypted private note; in the room, your wallet and theirs check each other, so nobody can sit in between. Optional private tips and payments to join use the normal Send screen. Join any room by name, or meet at a BSTY address from Receive, Send or History. Rooms still open in your web browser where the wallet cannot run them. See [docs/VIDEO_ROOMS.md](docs/VIDEO_ROOMS.md). |
 | **Easy on the eyes** | Dark by default with a one-click light mode, large Atkinson Hyperlegible text (90% to 200%), maximum contrast, reduced motion, full keyboard use and screen-reader labels. Audited with axe-core: 0 WCAG A/AA violations in both themes. |
 
@@ -81,8 +82,9 @@ npm run tauri dev        # run the app with hot reload
 npm run tauri build      # installers in target/release/bundle/
 ```
 
-Release installers include `globalboostd` and `bsty-miner`, built by CI from the
-GlobalBoost Core tag in `src-tauri/binaries/CORE_REF`. To build them yourself and run the app
+Release installers include `globalboostd`, built by CI from the GlobalBoost Core tag in
+`src-tauri/binaries/CORE_REF`, and `bsty-miner`, built from the bsty-miner commit in
+`src-tauri/binaries/MINER_REF`. To build them yourself and run the app
 with the built-in node and miner, see [`src-tauri/binaries/README.md`](src-tauri/binaries/README.md).
 
 To build without the built-in Tor client (smaller; an external Tor proxy still works),
@@ -139,7 +141,7 @@ crates/
 vendor/
   mirotalk/        the room software (modified MiroTalk P2P, AGPL-3.0): room server and client
 src-tauri/         Tauri app: commands, settings, labels, custom schemes, capabilities
-  binaries/        globalboostd and bsty-miner for the installers (built by CI; CORE_REF)
+  binaries/        globalboostd and bsty-miner for the installers (built by CI; CORE_REF, MINER_REF)
   resources/studio GlobalBoost Studio single-file build (MIT)
 src/
   lib/             API bridge, types, formatting, mock backend

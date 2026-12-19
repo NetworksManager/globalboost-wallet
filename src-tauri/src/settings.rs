@@ -156,6 +156,16 @@ pub struct MinerSettings {
     pub pool_user: String,
     pub pool_password: String,
     pub cpu_priority: u8,
+    /// Pool mining: how bsty-miner pins its threads.
+    pub placement: bsty_miner::Placement,
+    /// Pool mining: pin to these CPUs ("0-7"), empty for the placement order.
+    pub cpu_list: String,
+    /// Pool mining: 2 MB pages for the scratchpads.
+    pub hugepages: bool,
+    /// Seconds per step for the bench sweep.
+    pub sweep_step_secs: u32,
+    /// The last bench sweep recommendation the user applied.
+    pub last_sweep: Option<bsty_miner::SweepResult>,
 }
 
 impl Default for MinerSettings {
@@ -167,6 +177,11 @@ impl Default for MinerSettings {
             pool_user: String::new(),
             pool_password: "x".into(),
             cpu_priority: 0,
+            placement: bsty_miner::Placement::Physical,
+            cpu_list: String::new(),
+            hugepages: true,
+            sweep_step_secs: 15,
+            last_sweep: None,
         }
     }
 }
@@ -209,6 +224,25 @@ impl Default for BoostrSettings {
     }
 }
 
+/// Privacy choices that apply to every transaction.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrivacySettings {
+    /// Refuse to broadcast any transaction unless the node reaches peers only through Tor.
+    pub broadcast_tor_only: bool,
+    /// Use PayJoin (BIP78) when a payment request offers it (`pj=`).
+    pub payjoin: bool,
+    /// If PayJoin fails, send the ordinary transaction instead (the receiver may broadcast
+    /// it anyway, so this is the expected behaviour).
+    pub payjoin_fallback: bool,
+}
+
+impl Default for PrivacySettings {
+    fn default() -> Self {
+        PrivacySettings { broadcast_tor_only: false, payjoin: true, payjoin_fallback: true }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Settings {
@@ -221,6 +255,7 @@ pub struct Settings {
     pub ai: AiSettings,
     pub miner: MinerSettings,
     pub boostr: BoostrSettings,
+    pub privacy: PrivacySettings,
 }
 
 impl Settings {
@@ -265,6 +300,14 @@ impl Settings {
             a.unit = "BSTY".into();
         }
         self.miner.cpu_priority = self.miner.cpu_priority.min(5);
+        self.miner.sweep_step_secs = self.miner.sweep_step_secs.clamp(2, 60);
+        let list_ok = {
+            let l = self.miner.cpu_list.trim();
+            l.is_empty() || l.chars().all(|c| c.is_ascii_digit() || c == ',' || c == '-' || c == ' ')
+        };
+        if !list_ok {
+            self.miner.cpu_list.clear();
+        }
         self.ordinals.default_postage =
             self.ordinals.default_postage.clamp(bsty_ordinals::transfer::DUST_LIMIT, 1_000_000);
         if self.node.prune_mib > 0 {

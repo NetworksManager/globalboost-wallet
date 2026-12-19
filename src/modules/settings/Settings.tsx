@@ -202,6 +202,13 @@ export function SettingsView() {
             </Callout>
             <div className="btn-row"><Button variant="primary" size="lg" icon={<ShieldCheck aria-hidden="true" />} busy={busy === 'tor'} onClick={applyTor}>Save and apply</Button><Button variant="ghost" onClick={() => navigate('help', { helpTopic: 'tor' })}>About Tor</Button></div>
           </section>
+          <section className="card stack" style={{ marginTop: '1.25rem' }} aria-labelledby="tx-privacy">
+            <h2 id="tx-privacy">Sending privately</h2>
+            <label className="check"><input type="checkbox" checked={draft.privacy.broadcast_tor_only} onChange={(e) => set('privacy', { broadcast_tor_only: e.target.checked })} /><span><strong>Only broadcast over Tor</strong><br /><span className="muted">Refuse to send any transaction unless the node reaches its peers only through Tor, so nobody can link your payments to your IP address. The transaction editor can also turn this on for a single sensitive transaction.</span></span></label>
+            <label className="check"><input type="checkbox" checked={draft.privacy.payjoin} onChange={(e) => set('privacy', { payjoin: e.target.checked })} /><span><strong>Use PayJoin when the receiver offers it</strong> (recommended)<br /><span className="muted">When a payment request includes a PayJoin address, the receiver adds one of their own coins to your payment. Outsiders can then no longer assume every input belongs to you. Your wallet checks the receiver's changes before it signs.</span></span></label>
+            <label className="check"><input type="checkbox" checked={draft.privacy.payjoin_fallback} disabled={!draft.privacy.payjoin} onChange={(e) => set('privacy', { payjoin_fallback: e.target.checked })} /><span><strong>If PayJoin fails, send the payment normally</strong><br /><span className="muted">The receiver can broadcast your ordinary payment anyway, so this is the usual choice. Turn it off to be asked instead.</span></span></label>
+            <div><Button variant="primary" icon={<Save aria-hidden="true" />} busy={busy === 'save'} onClick={() => save()}>Save</Button></div>
+          </section>
         </TabPanel>
       )}
 

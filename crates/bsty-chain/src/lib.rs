@@ -7,6 +7,7 @@
 pub mod address;
 pub mod amount;
 pub mod params;
+pub mod silent;
 pub mod uri;
 pub mod xpub;
 

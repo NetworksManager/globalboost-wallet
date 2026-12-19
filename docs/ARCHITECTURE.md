@@ -163,7 +163,27 @@ Modes: Off, Built-in (Arti + SOCKS bridge on a random loopback port), External (
 SOCKS port, probed first). While Tor is on but not ready, `AppState::proxy()` returns an
 error, so no request falls back to a direct connection. Loopback destinations (a local
 node, local AI servers) are never proxied. The bundled node is started with `-proxy` and
-`-listen=0` when Tor is on.
+`-listen=0` when Tor is on (`crates/bsty-node/tests/managed.rs` checks that a peer by name
+reaches the proxy unresolved and that `getnetworkinfo` shows every network proxied).
+
+Broadcast privacy (`commands/privacy.rs`): the node relays privately when every clearnet
+network it can reach goes through a proxy. *Only broadcast over Tor* (global, per
+transaction, or for inscriptions) refuses a broadcast otherwise.
+
+### PayJoin (BIP78 sender)
+
+```
+Send (pj= in link) -> create_psbt registers {endpoint, payee} by txid (memory only)
+Editor -> sign (Core) -> payjoin_send:
+  finalizepsbt(extract=false) -> original PSBT
+  POST original to endpoint (?v=1&disableoutputsubstitution=true&minfeerate&
+       additionalfeeoutputindex&maxadditionalfeecontribution), via Tor when on
+  check_proposal: BIP78 sender checklist (inputs, sequences, types, outputs, fees)
+  walletprocesspsbt (Core signs only the payer's inputs; receiver inputs arrive final)
+  finalizepsbt -> same skeleton as the checked proposal, fee rate >= minfeerate
+  testmempoolaccept -> sendrawtransaction
+  any failure -> broadcast the original (unless the fallback is off)
+```
 
 ### Ordinals
 
@@ -215,8 +235,18 @@ when Tor is on.
 Solo: `setgenerate true <threads> <address>` on GlobalBoost Core 25.1+, status from
 `getmininginfo.internalminer`, expected time to a block = 600 s × network hashrate ÷ own
 hashrate. Pool: the bundled `bsty-miner` with `-a yescrypt -o … -u … -p … -t …
---no-console`, supervised, its output parsed for hashrate, shares, efficiency and block
-candidates, and stopped when the main window closes.
+--no-console` plus the tuning flags (`--prefer-smt`, `--no-affinity`, `--cpu-list`,
+`--no-hugepages`; none by default), supervised, its output parsed for hashrate, shares,
+efficiency, block candidates, the CPU line, scratchpad memory against L3 and the huge page
+summary with its fix, and stopped when the main window closes.
+
+Tuning (`crates/bsty-miner/src/sweep.rs`): `BenchSweep` runs `bsty-miner --bench-sweep
+--bench-time N`, streams its steps as `miner-sweep` events and parses the final report
+(threads, CPU list, pinning and huge page gains, launch command). It refuses to run while
+either miner runs, and mining refuses to start while it runs. `hugepage_setup` runs
+`--setup-hugepages -t N` on request. bsty-miner itself comes from GlobalBoost/bsty-miner
+at the commit in `src-tauri/binaries/MINER_REF`; GlobalBoost Core's in-tree copy is not
+used.
 
 ### Video rooms
 

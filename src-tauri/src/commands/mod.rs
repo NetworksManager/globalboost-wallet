@@ -11,6 +11,8 @@ pub mod miner;
 pub mod multisig;
 pub mod node;
 pub mod ordinals;
+pub mod payjoin;
+pub mod privacy;
 pub mod psbt;
 pub mod rooms;
 pub mod tor;

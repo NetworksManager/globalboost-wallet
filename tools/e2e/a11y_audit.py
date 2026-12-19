@@ -129,6 +129,31 @@ async def main():
             await page.keyboard.press("Escape")
             await page.get_by_role("button", name="Leave the room").click()
             await page.wait_for_timeout(300)
+            # Miner > Performance tuning: a finished bench sweep and the huge page steps.
+            await page.locator("nav.nav").get_by_role("button", name=re.compile("^Miner$")).click()
+            await page.get_by_role("button", name="Run bench sweep").click()
+            await page.get_by_text(re.compile("^Recommended: ")).first.wait_for()
+            await page.get_by_role("button", name="Huge page setup").click()
+            await page.get_by_label("Huge page setup steps").wait_for()
+            await page.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+            await page.wait_for_timeout(300)
+            await audit("Miner tuning")
+            # Settings > Privacy and Tor, with Sending privately.
+            await page.locator("nav.nav, .sidebar-foot").get_by_role("button", name=re.compile("^Settings")).first.click()
+            await page.get_by_role("tab", name="Privacy and Tor").click()
+            await page.wait_for_timeout(300)
+            await audit("Settings privacy")
+            # A payment link with PayJoin, up to the send dialog (the wallet is unlocked by now).
+            await page.locator("nav.nav").get_by_role("button", name=re.compile("^Send")).click()
+            await page.get_by_label("Pay to address").fill("globalboost:YEttXw73ax47DKexuaa5CB4vSoPWYAcHZB?amount=1&pj=https%3A%2F%2Fpay.example%2Fpj")
+            await page.get_by_text("PayJoin offered").wait_for()
+            await page.get_by_role("button", name=re.compile("^Review transaction")).click()
+            await page.get_by_role("button", name=re.compile("^Sign")).click()
+            await page.get_by_role("button", name=re.compile("^Broadcast")).click()
+            await page.get_by_role("dialog").wait_for()
+            await page.wait_for_timeout(400)
+            await audit("Send dialog with PayJoin")
+            await page.keyboard.press("Escape")
             # The first-launch welcome (the pretend app shows it for ?firstrun). The page
             # reloads in dark mode, so the light pass sets the theme directly.
             await page.goto(URL + "?firstrun"); await page.wait_for_timeout(1500)

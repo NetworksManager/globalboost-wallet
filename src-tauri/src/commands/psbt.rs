@@ -91,6 +91,17 @@ pub struct PsbtView {
     pub new_inscriptions: Vec<NewInscription>,
     pub warnings: Vec<Warning>,
     pub sending_total: Amount,
+    /// The receiver offered PayJoin for this payment (from its payment link).
+    pub payjoin: Option<PayjoinView>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct PayjoinView {
+    /// The receiver's PayJoin server (host only).
+    pub host: String,
+    pub onion: bool,
+    /// The payment output that PayJoin may raise.
+    pub address: String,
 }
 
 /// Envelopes in a PSBT and where ord would put each new inscription.
@@ -363,7 +374,14 @@ pub async fn analyze(state: &AppState, psbt: &str) -> AppResult<PsbtView> {
         new_inscriptions: created,
         warnings,
         sending_total,
+        payjoin: payjoin_view(state, &decoded.tx.txid),
     })
+}
+
+fn payjoin_view(state: &AppState, txid: &str) -> Option<PayjoinView> {
+    let t = state.payjoin.lock().unwrap().get(txid).cloned()?;
+    let host = url::Url::parse(&t.endpoint).ok()?.host_str()?.to_string();
+    Some(PayjoinView { onion: host.ends_with(".onion"), host, address: t.address })
 }
 
 #[tauri::command]
@@ -373,7 +391,7 @@ pub async fn analyze_psbt(state: State<'_, AppState>, psbt: String) -> AppResult
 }
 
 /// Accept base64, hex, or the "base64:" form produced when reading a binary file.
-fn normalize_psbt_text(s: &str) -> AppResult<String> {
+pub(crate) fn normalize_psbt_text(s: &str) -> AppResult<String> {
     use base64::Engine;
     let t: String = s.trim().chars().filter(|c| !c.is_whitespace()).collect();
     let t = t.strip_prefix("base64:").unwrap_or(&t).to_string();
@@ -443,6 +461,16 @@ pub struct SendRequest {
     pub allow_inscribed_inputs: bool,
     #[serde(default = "yes")]
     pub replaceable: bool,
+    /// The receiver's PayJoin endpoint from its payment link (`pj=`), for `recipient`.
+    #[serde(default)]
+    pub payjoin: Option<PayjoinRequest>,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct PayjoinRequest {
+    pub endpoint: String,
+    #[serde(default)]
+    pub recipient: usize,
 }
 
 fn yes() -> bool {
@@ -459,6 +487,12 @@ pub async fn create_psbt(state: State<'_, AppState>, req: SendRequest) -> AppRes
     let mut recipients = Vec::new();
     let mut subtract = Vec::new();
     for (i, r) in req.recipients.iter().enumerate() {
+        if bsty_chain::silent::looks_like_silent_payment(&r.address) {
+            return Err(AppError::new(
+                "silent_payment",
+                format!("Recipient {}: {}", i + 1, bsty_chain::silent::UNSUPPORTED),
+            ));
+        }
         let addr = Address::parse(&r.address, network)?;
         if r.amount_boosts < DUST {
             return Err(AppError::new(
@@ -496,6 +530,26 @@ pub async fn create_psbt(state: State<'_, AppState>, req: SendRequest) -> AppRes
         replaceable: req.replaceable,
         ..Default::default()
     };
+    // PayJoin: only with a valid endpoint, and never for several recipients' worth of
+    // outputs it was not offered for. An unusable endpoint does not stop the payment.
+    let mut payjoin_note = None;
+    let payjoin = match req.payjoin.as_ref().filter(|_| state.settings().privacy.payjoin) {
+        Some(pj) => {
+            let tor_on = state.settings().tor.mode != bsty_tor::TorMode::Off;
+            match (crate::payjoin::check_endpoint(&pj.endpoint, network, tor_on), recipients.get(pj.recipient)) {
+                (Ok(_), Some(r)) => Some(crate::payjoin::Target {
+                    endpoint: pj.endpoint.trim().to_string(),
+                    address: r.address.clone(),
+                }),
+                (Err(e), _) => {
+                    payjoin_note = Some(format!("PayJoin is not used for this payment: {e}"));
+                    None
+                }
+                (_, None) => None,
+            }
+        }
+        None => None,
+    };
     let funded = w.wallet_create_funded_psbt(&inputs, &recipients, &opts).await?;
     {
         let mut labels = state.labels.lock().unwrap();
@@ -506,7 +560,19 @@ pub async fn create_psbt(state: State<'_, AppState>, req: SendRequest) -> AppRes
         }
         labels.save()?;
     }
-    analyze(&state, &funded.psbt).await
+    if let Some(t) = payjoin {
+        let (decoded, _) = state.node()?.decode_psbt(&funded.psbt).await?;
+        let mut map = state.payjoin.lock().unwrap();
+        if map.len() > 64 {
+            map.clear();
+        }
+        map.insert(decoded.tx.txid.clone(), t);
+    }
+    let mut view = analyze(&state, &funded.psbt).await?;
+    if let Some(n) = payjoin_note {
+        view.warnings.push(Warning { level: "info", message: n });
+    }
+    Ok(view)
 }
 
 /// Sign with the keys this wallet holds (or its hardware signer). Partially signed
@@ -536,16 +602,41 @@ pub async fn combine_psbts(state: State<'_, AppState>, psbts: Vec<String>) -> Ap
     analyze(&state, &combined).await
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Broadcast {
     pub txid: String,
 }
 
-/// Finalize, test against the node's mempool rules, then broadcast.
+/// Finalize, test against the node's mempool rules, then broadcast. With `tor_only` (or
+/// Settings > Privacy "Only broadcast over Tor") the node must reach its peers only
+/// through Tor, or nothing is sent.
 #[tauri::command]
-pub async fn broadcast_psbt(state: State<'_, AppState>, psbt: String, label: Option<String>) -> AppResult<Broadcast> {
+pub async fn broadcast_psbt(
+    state: State<'_, AppState>,
+    psbt: String,
+    label: Option<String>,
+    tor_only: Option<bool>,
+) -> AppResult<Broadcast> {
     let psbt = normalize_psbt_text(&psbt)?;
-    let view = analyze(&state, &psbt).await?;
+    check_tor_only(&state, tor_only).await?;
+    broadcast_checked(&state, &psbt, label).await
+}
+
+/// Refuse when "Only broadcast over Tor" applies and the node does not relay privately.
+pub async fn check_tor_only(state: &AppState, tor_only: Option<bool>) -> AppResult<()> {
+    if tor_only.unwrap_or(false) || state.settings().privacy.broadcast_tor_only {
+        let p = crate::commands::privacy::privacy_check(state, true, "this transaction").await;
+        if !p.can_broadcast {
+            return Err(AppError::new("tor_only", p.message));
+        }
+    }
+    Ok(())
+}
+
+/// Broadcast a signed PSBT after the wallet's checks (inscriptions, completeness, mempool).
+pub async fn broadcast_checked(state: &AppState, psbt: &str, label: Option<String>) -> AppResult<Broadcast> {
+    let psbt = psbt.to_string();
+    let view = analyze(state, &psbt).await?;
     if view.warnings.iter().any(|w| w.level == "danger" && w.message.to_lowercase().contains("inscription")) {
         return Err(AppError::new(
             "inscription_to_fee",

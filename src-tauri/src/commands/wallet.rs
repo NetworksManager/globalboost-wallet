@@ -376,6 +376,8 @@ pub async fn new_address(
         amount: amount_boosts.filter(|a| *a > 0).map(Amount::from_boost),
         label: Some(label.trim().to_string()).filter(|l| !l.is_empty()),
         message: None,
+        pj: None,
+        pj_output_substitution: None,
     }
     .to_uri(network);
     Ok(NewAddress { address, uri, kind: parsed.kind.label().into() })

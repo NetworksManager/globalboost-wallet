@@ -2,7 +2,7 @@ use crate::error::{AppError, AppResult};
 use crate::labels::LabelStore;
 use crate::settings::Settings;
 use bsty_chain::Network;
-use bsty_miner::PoolMiner;
+use bsty_miner::{BenchSweep, PoolMiner};
 use bsty_ordinals::InscriptionCard;
 use bsty_rpc::RpcClient;
 use bsty_tor::{TorMode, TorState, TorStatus};
@@ -66,6 +66,10 @@ pub struct AppState {
     pub tor: tokio::sync::Mutex<TorRuntime>,
     pub tor_status: RwLock<TorStatus>,
     pub pool_miner: Arc<PoolMiner>,
+    /// `bsty-miner --bench-sweep` runs (CPU tuning).
+    pub bench_sweep: Arc<BenchSweep>,
+    /// PayJoin endpoints of prepared payments, by transaction id. Memory only.
+    pub payjoin: Mutex<HashMap<String, crate::payjoin::Target>>,
     /// The GlobalBoost Core node bundled with the wallet (globalboostd).
     pub node_manager: bsty_node::ManagedNode,
     /// Rebuild the built-in node's database on its next start (back to keeping all blocks, or repair).

@@ -45,7 +45,10 @@ export interface Settings {
   };
   ordinals: { enabled: boolean; server_url: string; protect_inscriptions: boolean; broadcast_tor_only: boolean; default_postage: number };
   ai: { scope: 'this_computer' | 'local_network'; default_endpoint: string; default_model: string; web_search: boolean; searxng_url: string };
-  miner: { threads: number; pool_url: string; pool_user: string; pool_password: string; cpu_priority: number };
+  miner: {
+    threads: number; pool_url: string; pool_user: string; pool_password: string; cpu_priority: number;
+    placement: Placement; cpu_list: string; hugepages: boolean; sweep_step_secs: number; last_sweep: SweepResult | null;
+  };
   boostr: {
     enabled: boolean;
     confirm_before_open: boolean;
@@ -59,6 +62,8 @@ export interface Settings {
     camera_on: boolean;
     microphone_on: boolean;
   };
+  /** Privacy choices for every transaction. */
+  privacy: { broadcast_tor_only: boolean; payjoin: boolean; payjoin_fallback: boolean };
 }
 
 /** Facts about how a room connects (bsty_rooms::policy::Note). The wording is in modules/boostr. */
@@ -423,6 +428,15 @@ export interface PsbtView {
   new_inscriptions: NewInscription[];
   warnings: Warning[];
   sending_total: Boosts;
+  /** The receiver offered PayJoin for this payment. */
+  payjoin?: { host: string; onion: boolean; address: string } | null;
+}
+
+export interface PayjoinOutcome {
+  txid: string;
+  payjoined: boolean;
+  receiver_inputs: number;
+  fallback_reason: string | null;
 }
 
 export interface FeeEstimates {
@@ -439,6 +453,8 @@ export interface SendRequest {
   conf_target: number | null;
   allow_inscribed_inputs: boolean;
   replaceable: boolean;
+  /** The receiver's PayJoin endpoint from its payment link (pj=). */
+  payjoin?: { endpoint: string; recipient: number } | null;
 }
 
 export interface Cosigner {
@@ -493,6 +509,86 @@ export interface PoolStats {
   block_candidates: number;
   last_error: string | null;
   height: number | null;
+  /** bsty-miner's CPU line: cores, L3 domains, cache sizes. */
+  cpu_summary?: string | null;
+  /** Scratchpad memory against the L3 cache. */
+  memory?: string | null;
+  over_l3?: boolean;
+  l3_suggested_threads?: number | null;
+  hugepages?: HugePageStatus | null;
+  hugepages_text?: string | null;
+  hugepages_why?: string | null;
+  /** One-line fix, for example "sudo sysctl -w vm.nr_hugepages=8". */
+  hugepages_fix?: string | null;
+}
+
+export type HugePageStatus = 'all' | 'partial' | 'none' | 'off';
+/** How bsty-miner pins threads: physical cores first (default), SMT siblings first, or no pinning. */
+export type Placement = 'physical' | 'smt' | 'os';
+
+export interface SweepOptions {
+  step_secs: number;
+  placement: Placement;
+  cpu_list: string | null;
+  hugepages: boolean;
+}
+
+export interface SweepStep {
+  step: number | null;
+  steps: number | null;
+  check: boolean;
+  label: string;
+  hashrate: number;
+  per_thread: number;
+  cpus: string;
+}
+
+export interface SweepResult {
+  threads: number;
+  hashrate: number;
+  cpu_list: string | null;
+  not_pinned: boolean;
+  no_hugepages: boolean;
+  impl_name: string | null;
+  code_path: string | null;
+  placement_label: string | null;
+  pinning_gain_pct: number | null;
+  hugepages_gain_pct: number | null;
+  scratchpad_note: string | null;
+  fewer_threads_note: string | null;
+  notes: string[];
+  launch_command: string;
+  table: string[];
+  measured_at: number | null;
+}
+
+export interface SweepSnapshot {
+  running: boolean;
+  started_at: number | null;
+  finished_at: number | null;
+  options: SweepOptions | null;
+  steps: SweepStep[];
+  result: SweepResult | null;
+  error: string | null;
+  cancelled: boolean;
+  stats: PoolStats;
+  log_tail: string[];
+}
+
+export interface MinerTuning {
+  threads: number;
+  placement: Placement;
+  cpu_list: string;
+  hugepages: boolean;
+}
+
+export interface HugePageSetup {
+  output: string;
+  test_huge: number | null;
+  test_total: number | null;
+  /** bsty-miner changed a system setting (the wallet had root or administrator rights). */
+  changed: boolean;
+  exit_code: number | null;
 }
 
 export interface PoolSnapshot {
@@ -523,6 +619,8 @@ export interface MinerStatus {
   solo_log: string[];
   pool: PoolSnapshot;
   pool_binary_found: boolean;
+  /** A bench sweep is measuring; mining waits. */
+  sweep_running?: boolean;
 }
 
 export interface PoolConfig {
@@ -532,6 +630,9 @@ export interface PoolConfig {
   threads: number;
   cpu_priority: number;
   tls_verify: boolean;
+  placement?: Placement;
+  cpu_list?: string | null;
+  hugepages?: boolean;
 }
 
 export type InscriptionKind = 'image' | 'text' | 'html' | 'svg' | 'json' | 'audio' | 'video' | 'model' | 'pdf' | 'other';

@@ -262,10 +262,11 @@ invitation and puts it, with the amount, inside the sealed invitation.
   The address comes from the invitation the wallet holds.
 
 A payment is a normal GlobalBoost transaction: it is visible on the chain as a payment
-to a new address. What this design avoids is everything beyond that. PayJoin and silent
-payment addresses are not in this version of the wallet's Send screen. The invitation
+to a new address. What this design avoids is everything beyond that. The Send screen
+uses PayJoin when a payment link offers it; an invitation carries an address and no
+PayJoin endpoint, because a wallet that hosts a room does not run one. The invitation
 field holds any address Send accepts, so a silent payment address can go there when
-Send supports it, with no change to rooms.
+Send can pay one (today it recognizes them and says it cannot), with no change to rooms.
 
 Hosts tipping guests, and guests tipping each other, are not built. A guest can send
 an address in the chat.
@@ -408,9 +409,13 @@ buttons send requests with no address or amount.
 * A room server at a `.onion` address.
 * The on-chain invitation end to end on a real node (the inscribe flow itself is tested
   on regtest; the invitation content was tested with real sealing, not broadcast).
-* PayJoin and silent payments: they are on another branch (`feature/miner-tuning-privacy`),
-  not in this one, so tips and payments to join use the normal Send screen and are not
-  wired to them yet.
+* PayJoin and silent payments with rooms. Tips and payments to join go to a new address
+  made for one invitation and are sent from the normal Send screen. That screen uses
+  PayJoin when a payment link offers it (`pj=`), which needs the receiver to run a PayJoin
+  endpoint; a wallet that hosts a room does not run one, so a tip is an ordinary payment
+  to an address nobody has seen before. Silent payment addresses are recognized by the
+  wallet but cannot be paid or received yet (they need support in GlobalBoost Core), so
+  invitations do not carry one.
 
 ## License of the room software
 

@@ -70,12 +70,54 @@ export const ARTICLES: Article[] = [
           <li>The pill at the top shows <em>Tor on</em> when ready.</li>
         </ol>
         <p>When Tor is on, the wallet waits for Tor rather than connecting without it. Connections to a node on this computer stay local. Pool mining connects directly (pools usually block Tor), and the Mining screen says so.</p>
+        <h2>Sending privately</h2>
+        <ul>
+          <li><strong>Only broadcast over Tor</strong>: in <em>Settings &gt; Privacy and Tor</em> for every transaction, or in the send dialog for one sensitive payment. The wallet then refuses to send unless your node reaches its peers only through Tor, so nobody can link the payment to your IP address. The built-in node does this when Tor is on.</li>
+          <li><strong>PayJoin</strong>: when a payment link offers it (a <code>pj=</code> part), the receiver adds one of its own coins to your payment. Outsiders can then no longer assume every input belongs to you. Your wallet checks that you still pay exactly what you agreed, plus at most the small fee for the receiver's coin, before it signs. If anything is off, the payment is sent normally.</li>
+        </ul>
         <h2>What else protects your privacy</h2>
         <ul>
           <li>A new address for every payment (the Receive screen does this).</li>
           <li>Your own node, so nobody else learns your addresses.</li>
           <li>Coin control: avoid spending coins from different sources together.</li>
           <li>Your own Ordpool for Ordinals, or Tor when using the public one.</li>
+          <li>Private notes: inscriptions only the people you choose can read (<em>Ordinals &gt; Inscribe</em>).</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: 'privacy-features',
+    title: 'Ownership, liberty and privacy',
+    summary: 'What the wallet does to keep your coins yours and your payments private, and what is coming.',
+    body: (
+      <>
+        <p>Your keys stay in your own node's encrypted wallet or on your hardware wallet. Every transaction is shown in full before it is signed, and the wallet works without any company's server.</p>
+        <h2>Ownership</h2>
+        <ul>
+          <li><strong>Inscriptions</strong> (<em>Ordinals &gt; Inscribe</em>): text, images, files and HTML, with private notes, parents and children, and reinscription. Postage and fee rate are yours to choose.</li>
+          <li><strong>Protected coins</strong>: coins that hold inscriptions are frozen, never spent by accident, and not counted as spendable (the Overview says how much is held back).</li>
+          <li><strong>Recovery</strong>: if a reveal never confirms, <em>Recover funds</em> brings the commit back to your wallet.</li>
+        </ul>
+        <h2>Privacy</h2>
+        <ul>
+          <li>Built-in Tor, Tor-only broadcast, and PayJoin (see <em>Tor and privacy</em>).</li>
+          <li>Coin control and labels, so you decide which coins go together.</li>
+          <li>Sealed messages inside inscriptions, readable only with the right key or passphrase.</li>
+        </ul>
+        <h2>Liberty</h2>
+        <ul>
+          <li>The full PSBT workflow: create, sign, combine and broadcast, with files, animated QR codes or USB hardware wallets.</li>
+          <li>Multisig wallets (SegWit, wrapped SegWit and Taproot) with set-up files for common hardware wallets.</li>
+          <li>Air-gapped signing by SD card or QR code: the signing device never touches the internet.</li>
+          <li>Your own node, pruned to about 2 GB, so you check every block yourself.</li>
+        </ul>
+        <h2>Coming later</h2>
+        <ul>
+          <li><strong>Silent payment (stealth) addresses</strong>: one public address, a new unlinkable output for every payment. The wallet recognizes them already; paying and receiving need GlobalBoost Core support so your keys never leave the node.</li>
+          <li><strong>MuSig2</strong>: a multisig group that signs as one key, cheaper and indistinguishable from a single-key payment. It needs a GlobalBoost Core release with MuSig2 signing.</li>
+          <li><strong>Receiving with PayJoin</strong>: needs an address the payer can reach, for example an onion service run by the wallet.</li>
+          <li><strong>Scanning QR codes</strong> from air-gapped signers with the camera (today: show QR codes, and load files).</li>
         </ul>
       </>
     ),
@@ -278,11 +320,19 @@ export const ARTICLES: Article[] = [
         <h2>Start mining</h2>
         <ol>
           <li>Open <em>Miner</em> in the menu on the left.</li>
-          <li>Choose how many processor threads to use. All of them is fastest; half keeps the computer responsive and cooler.</li>
+          <li>Choose how many processor threads to use. <em>Run bench sweep</em> under <em>Performance tuning</em> finds the fastest number for your processor (see below); fewer threads keep the computer responsive and cooler.</li>
           <li>For solo mining, choose where rewards go: a new address in your wallet, an address already in it, or any other BSTY address (for example one on a hardware wallet). Then select <em>Start solo mining</em>.</li>
           <li>For pool mining, enter the pool address and your user name. <em>Use an address from this wallet</em> fills in an address so the pool pays into your wallet. Then select <em>Start pool mining</em>.</li>
         </ol>
         <p>Your wallet can stay locked while mining: making an address to mine to needs no password. Solo mining waits while the node is still downloading the blockchain, so the blocks you find count.</p>
+        <h2>Performance tuning</h2>
+        <p>Each mining thread needs a 2 MB scratchpad, and mining is fastest while all scratchpads fit in the processor's L3 cache. So the best number of threads depends on your processor, not only on how many threads it has.</p>
+        <ul>
+          <li><strong>Bench sweep</strong>: stop mining and select <em>Run bench sweep</em>. The miner tries thread counts and placements chosen from your processor's cores and caches for a few minutes, then recommends the fastest. <em>Use these settings</em> applies it.</li>
+          <li><strong>Thread placement</strong>: <em>Physical cores first</em> (the default) is fastest on most processors. <em>SMT siblings first</em> uses fewer cores for the same threads. <em>Let the system decide</em> turns pinning off.</li>
+          <li><strong>Huge pages</strong>: putting each scratchpad on one 2 MB memory page avoids slow address lookups. The status shows whether the miner got them; <em>Huge page setup</em> shows the steps for your computer (on Linux one command, on Windows the "Lock pages in memory" right).</li>
+        </ul>
+        <p>Placement, CPU list and huge pages apply to pool mining. Solo mining uses the node's built-in miner and only the thread count.</p>
         <h2>What the numbers mean</h2>
         <dl className="kv">
           <dt>Hashrate</dt><dd>How many tries per second your computer makes. More threads, more tries.</dd>

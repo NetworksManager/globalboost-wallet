@@ -24,7 +24,7 @@ use tauri::Manager;
 
 const PASS: &str = "commands regtest password";
 
-fn node() -> Option<RpcClient> {
+pub(crate) fn node() -> Option<RpcClient> {
     let dir = std::env::var("GBW_REGTEST_DATADIR").ok()?;
     Some(
         RpcClient::new(&RpcConfig {
@@ -37,7 +37,7 @@ fn node() -> Option<RpcClient> {
     )
 }
 
-fn state(node: RpcClient, wallet: &str, dir: &std::path::Path) -> AppState {
+pub(crate) fn state(node: RpcClient, wallet: &str, dir: &std::path::Path) -> AppState {
     let mut settings = Settings::default();
     settings.node.network = Network::Regtest;
     settings.ordinals.server_url = "http://127.0.0.1:9".into(); // nothing listens here
@@ -60,6 +60,8 @@ fn state(node: RpcClient, wallet: &str, dir: &std::path::Path) -> AppState {
         tor: tokio::sync::Mutex::new(TorRuntime::Off),
         tor_status: RwLock::new(Default::default()),
         pool_miner: Arc::new(bsty_miner::PoolMiner::new(dir.join("bin/bsty-miner"))),
+        bench_sweep: Arc::new(bsty_miner::BenchSweep::new(dir.join("bin/bsty-miner"))),
+        payjoin: Mutex::new(Default::default()),
         node_manager: bsty_node::ManagedNode::new(),
         node_reindex_next: std::sync::atomic::AtomicBool::new(false),
         ai_jobs: Mutex::new(Default::default()),
@@ -76,7 +78,7 @@ fn state(node: RpcClient, wallet: &str, dir: &std::path::Path) -> AppState {
     }
 }
 
-async fn mine(node: &RpcClient, w: &RpcClient, n: u32) {
+pub(crate) async fn mine(node: &RpcClient, w: &RpcClient, n: u32) {
     let to = w.get_new_address("mining", "bech32").await.unwrap();
     let _: Value = node.call("generatetoaddress", json!([n, to])).await.unwrap();
 }
@@ -221,7 +223,15 @@ async fn inscribe_commands_on_regtest() {
     assert!(view.new_inscriptions.is_empty(), "nothing is revealed by a recovery");
     let signed = psbt::sign_psbt(app.state(), view.psbt).await.unwrap();
     assert!(signed.complete);
-    psbt::broadcast_psbt(app.state(), signed.psbt, Some("recovered".into())).await.unwrap();
+    // Tor-only for this transaction: the regtest node connects directly, so it is refused.
+    let e = psbt::broadcast_psbt(app.state(), signed.psbt.clone(), None, Some(true)).await.expect_err("tor only");
+    assert_eq!(e.code, "tor_only");
+    // Settings > Privacy has the same effect for every transaction.
+    app.state::<AppState>().settings.write().unwrap().privacy.broadcast_tor_only = true;
+    let e = psbt::broadcast_psbt(app.state(), signed.psbt.clone(), None, None).await.expect_err("tor only");
+    assert_eq!(e.code, "tor_only");
+    app.state::<AppState>().settings.write().unwrap().privacy.broadcast_tor_only = false;
+    psbt::broadcast_psbt(app.state(), signed.psbt, Some("recovered".into()), None).await.unwrap();
     mine(&node, &w, 1).await;
     let recs = inscribe::ord_inscribe_records(app.handle().clone(), app.state()).await.unwrap();
     assert!(!recs.iter().find(|r| r.record.id == d.id).unwrap().chain.recoverable);

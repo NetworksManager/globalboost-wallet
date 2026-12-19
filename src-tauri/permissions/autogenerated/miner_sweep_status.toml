@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-miner-sweep-status"
+description = "Enables the miner_sweep_status command without any pre-configured scope."
+commands.allow = ["miner_sweep_status"]
+
+[[permission]]
+identifier = "deny-miner-sweep-status"
+description = "Denies the miner_sweep_status command without any pre-configured scope."
+commands.deny = ["miner_sweep_status"]

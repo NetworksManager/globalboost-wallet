@@ -7,6 +7,18 @@
 //! [19:18:52] accepted: 3/3 (100.00%), share diff 0.08 (pool 0.05), 2.10 kH/s
 //! [19:19:04] Hashrate 1.87 kH/s (1m), 1.87 kH/s (15m) | shares 11/11 accepted, 1 stale | efficiency 91.7% | ...
 //! ```
+//!
+//! Since bsty-miner 2b00363 (thread/affinity tuning) startup also reports the CPU, the
+//! scratchpad memory against the L3 cache, and how the scratchpads got huge pages:
+//!
+//! ```text
+//! [12:50:00] CPU: 16 logical, 8 physical cores, 1 L3 domain, 16 MB L3, 512 KB L2 per core
+//! [12:50:00] Scratchpad memory: 16 x 2 MB = 32 MB (32 MB, L3 is only 16 MB)
+//! [12:50:00]   The scratchpads do not fit in the L3 cache: fewer threads may hash faster (for example -t 8). Run --bench-sweep to measure.
+//! [12:51:10] Huge pages: not in use, all 2 scratchpads on 4 KB pages. Huge pages are recommended: they raise the hashrate
+//! [12:51:10]   Why: vm.nr_hugepages is 0 (0 free) and transparent huge pages are 'never'
+//! [12:51:10]   Fix: sudo sysctl -w vm.nr_hugepages=2
+//! ```
 
 use serde::Serialize;
 
@@ -43,9 +55,49 @@ pub enum MinerEvent {
         stale: u64,
         efficiency: Option<f64>,
     },
+    /// "CPU: 16 logical, 8 physical cores, ..." (topology and cache sizes).
+    Cpu {
+        summary: String,
+    },
+    /// "Scratchpad memory: 16 x 2 MB = 32 MB (32 MB, L3 is only 16 MB)".
+    Memory {
+        text: String,
+        over_l3: bool,
+    },
+    /// The miner's advice when the scratchpads do not fit in L3.
+    L3Advice {
+        suggested_threads: Option<u32>,
+    },
+    /// "Huge pages: ..." summary.
+    HugePages {
+        status: HugePageStatus,
+        text: String,
+    },
+    /// "  Why: ..." under a huge page warning.
+    HugePagesWhy {
+        text: String,
+    },
+    /// "  Fix: sudo sysctl -w vm.nr_hugepages=8" under a huge page warning.
+    HugePagesFix {
+        command: String,
+    },
     Error {
         message: String,
     },
+}
+
+/// How the scratchpads got backed, from the miner's "Huge pages:" line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HugePageStatus {
+    /// Every scratchpad on 2 MB pages.
+    All,
+    /// Some on 2 MB pages, some on 4 KB pages.
+    Partial,
+    /// None: all on 4 KB pages.
+    None,
+    /// Turned off with --no-hugepages.
+    Off,
 }
 
 /// Rolling state assembled from events.
@@ -66,6 +118,19 @@ pub struct PoolStats {
     pub block_candidates: u64,
     pub last_error: Option<String>,
     pub height: Option<u64>,
+    /// The miner's CPU line (cores, L3 domains, cache sizes).
+    pub cpu_summary: Option<String>,
+    /// Scratchpad memory against the L3 cache.
+    pub memory: Option<String>,
+    /// The scratchpads do not fit in the L3 cache.
+    pub over_l3: bool,
+    /// Thread count the miner suggests when the scratchpads do not fit in L3.
+    pub l3_suggested_threads: Option<u32>,
+    pub hugepages: Option<HugePageStatus>,
+    pub hugepages_text: Option<String>,
+    pub hugepages_why: Option<String>,
+    /// One-line fix for missing huge pages, for example `sudo sysctl -w vm.nr_hugepages=8`.
+    pub hugepages_fix: Option<String>,
 }
 
 impl PoolStats {
@@ -105,6 +170,23 @@ impl PoolStats {
                 self.stale = *stale;
                 self.efficiency = *efficiency;
             }
+            MinerEvent::Cpu { summary } => self.cpu_summary = Some(summary.clone()),
+            MinerEvent::Memory { text, over_l3 } => {
+                self.memory = Some(text.clone());
+                self.over_l3 = *over_l3;
+                if !over_l3 {
+                    self.l3_suggested_threads = None;
+                }
+            }
+            MinerEvent::L3Advice { suggested_threads } => self.l3_suggested_threads = *suggested_threads,
+            MinerEvent::HugePages { status, text } => {
+                self.hugepages = Some(*status);
+                self.hugepages_text = Some(text.clone());
+                self.hugepages_why = None;
+                self.hugepages_fix = None;
+            }
+            MinerEvent::HugePagesWhy { text } => self.hugepages_why = Some(text.clone()),
+            MinerEvent::HugePagesFix { command } => self.hugepages_fix = Some(command.clone()),
             MinerEvent::Error { message } => self.last_error = Some(message.clone()),
         }
     }
@@ -125,7 +207,7 @@ pub fn parse_hashrate(s: &str) -> Option<f64> {
     Some(v * mult)
 }
 
-fn strip_timestamp(line: &str) -> &str {
+pub(crate) fn strip_timestamp(line: &str) -> &str {
     let t = line.trim();
     if t.starts_with('[') {
         if let Some(end) = t.find(']') {
@@ -143,6 +225,40 @@ fn ratio(s: &str) -> Option<(u64, u64)> {
 
 pub fn parse_line(line: &str) -> Option<MinerEvent> {
     let l = strip_timestamp(line);
+    if let Some(rest) = l.strip_prefix("CPU: ") {
+        return Some(MinerEvent::Cpu { summary: rest.trim().to_string() });
+    }
+    if let Some(rest) = l.strip_prefix("Scratchpad memory:") {
+        let text = rest.trim().to_string();
+        return Some(MinerEvent::Memory { over_l3: text.contains("L3 is only"), text });
+    }
+    if l.starts_with("The scratchpads do not fit in the L3 cache") {
+        let suggested_threads = l
+            .split("-t ")
+            .nth(1)
+            .and_then(|s| s.split(|c: char| !c.is_ascii_digit()).next())
+            .and_then(|n| n.parse().ok());
+        return Some(MinerEvent::L3Advice { suggested_threads });
+    }
+    if let Some(rest) = l.strip_prefix("Huge pages:") {
+        let text = rest.trim().to_string();
+        let status = if text.starts_with("all ") {
+            HugePageStatus::All
+        } else if text.starts_with("only ") {
+            HugePageStatus::Partial
+        } else if text.starts_with("off") {
+            HugePageStatus::Off
+        } else {
+            HugePageStatus::None
+        };
+        return Some(MinerEvent::HugePages { status, text });
+    }
+    if let Some(rest) = l.strip_prefix("Why: ") {
+        return Some(MinerEvent::HugePagesWhy { text: rest.trim().to_string() });
+    }
+    if let Some(rest) = l.strip_prefix("Fix: ") {
+        return Some(MinerEvent::HugePagesFix { command: rest.trim().to_string() });
+    }
     if let Some(rest) = l.strip_prefix("Hash code path:") {
         // "avx512vl (x86-64 ...), SHA-256: SHA-NI, self-test passed"
         let path = rest.split_whitespace().next().unwrap_or("").trim_end_matches(',').to_string();
@@ -282,6 +398,49 @@ mod tests {
         assert_eq!(parse_hashrate("950 H/s"), Some(950.0));
         assert_eq!(parse_hashrate("1.5 MH/s"), Some(1_500_000.0));
         assert_eq!(parse_hashrate("fast"), None);
+    }
+
+    // Startup lines from bsty-miner 2b00363 (real output, see the module comment).
+    #[test]
+    fn parses_tuning_lines() {
+        let mut st = PoolStats::default();
+        for line in "\
+[12:50:00] CPU: 16 logical, 8 physical cores, 1 L3 domain, 16 MB L3, 512 KB L2 per core
+[12:50:00] Scratchpad memory: 16 x 2 MB = 32 MB (32 MB, L3 is only 16 MB)
+[12:50:00]   The scratchpads do not fit in the L3 cache: fewer threads may hash faster (for example -t 8). Run --bench-sweep to measure.
+[12:51:10] Huge pages: not in use, all 2 scratchpads on 4 KB pages. Huge pages are recommended: they raise the hashrate
+[12:51:10]   Why: vm.nr_hugepages is 0 (0 free) and transparent huge pages are 'never'
+[12:51:10]   Fix: sudo sysctl -w vm.nr_hugepages=2
+[12:51:10]   bsty-miner --setup-hugepages explains each step; --bench-sweep measures the gain on this PC"
+            .lines()
+        {
+            if let Some(e) = parse_line(line) {
+                st.apply(&e);
+            }
+        }
+        assert_eq!(
+            st.cpu_summary.as_deref(),
+            Some("16 logical, 8 physical cores, 1 L3 domain, 16 MB L3, 512 KB L2 per core")
+        );
+        assert!(st.over_l3);
+        assert_eq!(st.l3_suggested_threads, Some(8));
+        assert_eq!(st.hugepages, Some(HugePageStatus::None));
+        assert_eq!(st.hugepages_fix.as_deref(), Some("sudo sysctl -w vm.nr_hugepages=2"));
+        assert!(st.hugepages_why.as_deref().unwrap().contains("nr_hugepages is 0"));
+        assert_eq!(st.last_error, None, "advice lines are not errors");
+
+        let e = parse_line("[12:50:22] Huge pages: all 2 scratchpads on 2 MB pages (1 hugetlb, 1 THP)").unwrap();
+        st.apply(&e);
+        assert_eq!(st.hugepages, Some(HugePageStatus::All));
+        assert_eq!(st.hugepages_fix, None, "a new summary clears the old fix");
+        let e = parse_line("[12:51:15] Huge pages: only 1 of 2 scratchpads on 2 MB pages (1 hugetlb); the 1 on 4 KB pages lower the hashrate").unwrap();
+        assert!(matches!(e, MinerEvent::HugePages { status: HugePageStatus::Partial, .. }));
+        let e = parse_line("[12:50:37] Huge pages: off (--no-hugepages), 2 scratchpads on 4 KB pages").unwrap();
+        assert!(matches!(e, MinerEvent::HugePages { status: HugePageStatus::Off, .. }));
+        let e = parse_line("[12:50:00] Scratchpad memory: 2 x 2 MB = 4 MB (4 MB of 504 MB L3)").unwrap();
+        st.apply(&e);
+        assert!(!st.over_l3);
+        assert_eq!(st.l3_suggested_threads, None);
     }
 
     #[test]

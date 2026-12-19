@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Build globalboostd and bsty-miner from GlobalBoost Core for one target and copy
-# them to OUT_DIR with the names Tauri expects for bundled programs:
-#   globalboostd-<target>[.exe]  bsty-miner-<target>[.exe]
+# Build globalboostd (the built-in node) from GlobalBoost Core for one target and copy
+# it to OUT_DIR with the name Tauri expects for a bundled program:
+#   globalboostd-<target>[.exe]
+# bsty-miner is built separately from its own repository (tools/sidecars/build-miner.sh).
 #
 # usage: tools/sidecars/build-core.sh <GlobalBoost-Y source> <rust target triple> <out dir>
 #
@@ -75,9 +76,7 @@ case "$TARGET" in
     ;;
 esac
 
-make -j"$JOBS" -C src "globalboostd$exe" "bsty-miner$exe"
-for b in globalboostd bsty-miner; do
-  cp "src/$b$exe" "$OUT/$b-$TARGET$exe"
-  "$strip_cmd" "$OUT/$b-$TARGET$exe"
-done
+make -j"$JOBS" -C src "globalboostd$exe"
+cp "src/globalboostd$exe" "$OUT/globalboostd-$TARGET$exe"
+"$strip_cmd" "$OUT/globalboostd-$TARGET$exe"
 ls -l "$OUT"

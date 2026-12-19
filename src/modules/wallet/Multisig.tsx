@@ -97,6 +97,11 @@ export function Multisig() {
               ]}
             />
           </div>
+          {spec.script === 'tr' && (
+            <p className="small muted" style={{ margin: 0 }}>
+              Taproot multisig here uses a script that shows every cosigner key when spent. MuSig2, where the group signs as one key and spends look like any single-key payment, is planned: it needs a GlobalBoost Core release with MuSig2 signing, so keys can stay in the node and on hardware wallets.
+            </p>
+          )}
           {spec.threshold === 1 && <Callout kind="caution"><p>With 1 signature needed, any single key can spend everything. Usually you want at least 2.</p></Callout>}
           {spec.threshold === n && <Callout kind="caution"><p>Needing every key means losing any one key locks the coins forever. Consider {n - 1} of {n}.</p></Callout>}
           <div className="btn-row"><Button variant="primary" icon={<ArrowRight aria-hidden="true" />} onClick={() => setStep(1)}>Next: add the keys</Button></div>
