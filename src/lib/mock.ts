@@ -33,7 +33,7 @@ export async function listen(event: string, cb: (p: unknown) => void) {
 }
 
 const BOOSTR_DEFAULTS: T.Settings['boostr'] = {
-  enabled: true, confirm_before_open: true, in_app: true, server_url: 'https://boostr.live', tor_media: 'relay', display_name: '', camera_on: true, microphone_on: true,
+  enabled: true, confirm_before_open: true, in_app: true, server_url: 'https://boostr.globalboost.ai', tor_media: 'relay', display_name: '', camera_on: true, microphone_on: true,
 };
 
 let settings: T.Settings = {

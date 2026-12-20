@@ -69,7 +69,7 @@ export function NodeView() {
       <>
         {head}
         <Callout kind="caution" title="The built-in node is missing">
-          <p>The node program (globalboostd) was not found next to the wallet. Install the wallet from the official release on github.com/GlobalBoost/globalboost-wallet, which includes it. If it goes missing again, your antivirus may have removed it: on Windows, check Windows Security &gt; Protection history. You can also use GlobalBoost Core you run yourself in Settings &gt; Connection.</p>
+          <p>The node program (globalboostd) was not found next to the wallet. Install the wallet from the official download on globalboost.ai, which includes it. If it goes missing again, your antivirus may have removed it: on Windows, check Windows Security &gt; Protection history. You can also use GlobalBoost Core you run yourself in Settings &gt; Connection.</p>
           <Button onClick={() => navigate('settings')}>Connection settings</Button>
         </Callout>
       </>

@@ -586,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "bsty-ai"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-util",
  "reqwest 0.12.28",
@@ -600,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "bsty-chain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bech32",
  "bs58",
@@ -613,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "bsty-miner"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -624,7 +624,7 @@ dependencies = [
 
 [[package]]
 name = "bsty-node"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bsty-chain",
  "bsty-rpc",
@@ -638,7 +638,7 @@ dependencies = [
 
 [[package]]
 name = "bsty-ordinals"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "bsty-rooms"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",
@@ -681,7 +681,7 @@ dependencies = [
 
 [[package]]
 name = "bsty-rpc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "bsty-chain",
@@ -697,7 +697,7 @@ dependencies = [
 
 [[package]]
 name = "bsty-tor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arti-client",
  "futures-util",
@@ -2422,7 +2422,7 @@ checksum = "9985c9503b412198aa4197559e9a318524ebc4519c229bfa05a535828c950b9d"
 
 [[package]]
 name = "globalboost-wallet"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "bsty-ai",

@@ -365,7 +365,7 @@ export function Meet() {
       title="Meet on Boostr"
       intro={inWallet
         ? 'Video call other GlobalBoost users. Private rooms open in their own wallet window, with no recording, and your wallet does not need to be unlocked.'
-        : 'Video call other GlobalBoost users in a Boostr.live room. Rooms open in your web browser, and your wallet does not need to be unlocked.'}
+        : 'Video call other GlobalBoost users in a Boostr room. Rooms open in your web browser, and your wallet does not need to be unlocked.'}
       helpTopic="boostr"
       onHelp={(t) => navigate('help', { helpTopic: t })}
     />
@@ -493,7 +493,7 @@ export function Meet() {
             <h3 style={{ marginBottom: 0 }}>In your web browser instead</h3>
           </>
         ) : null}
-        <MeetPoints address="both" torOn={settings.tor.mode !== 'off'} />
+        <MeetPoints address="both" torOn={settings.tor.mode !== 'off'} server={server} />
       </section>
     </>
   );

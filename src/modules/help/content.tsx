@@ -386,7 +386,7 @@ export const ARTICLES: Article[] = [
     summary: 'Call or meet people in a private room inside the wallet, by name or at a BSTY address.',
     body: (
       <>
-        <p>The wallet has video rooms for calls with other GlobalBoost users. A room opens in its own wallet window, or in your web browser on Boostr.live. No account is needed, and your wallet can stay locked.</p>
+        <p>The wallet has video rooms for calls with other GlobalBoost users. A room opens in its own wallet window, or in your web browser. No account is needed, and your wallet can stay locked.</p>
         <h2>Start a private room</h2>
         <ol>
           <li>Open <em>Meet on Boostr</em> in the menu on the left and select <em>Start a private room</em>.</li>
@@ -501,7 +501,7 @@ export const ARTICLES: Article[] = [
           <li><strong>Password</strong>: write it down. Nobody can recover it for you.</li>
           <li><strong>Multisig</strong>: also back up the set-up file.</li>
           <li>Nobody from GlobalBoost will ever ask for your password, private keys or backup file.</li>
-          <li>Install updates only from github.com/GlobalBoost.</li>
+          <li>Install updates only from the downloads linked on globalboost.ai.</li>
         </ul>
       </>
     ),
