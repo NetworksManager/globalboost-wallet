@@ -43,7 +43,7 @@ On the server, as root:
 
 ```sh
 cd /root
-git clone --depth 1 --branch feature/video-rooms https://github.com/GlobalBoost/globalboost-wallet.git
+git clone --depth 1 https://github.com/NetworksManager/globalboost-wallet.git
 cd globalboost-wallet/deploy/room-server
 ./install.sh rooms.example.org
 ```

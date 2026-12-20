@@ -12,8 +12,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/GlobalBoost/globalboost-wallet/actions/workflows/ci.yml"><img src="https://github.com/GlobalBoost/globalboost-wallet/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="https://github.com/GlobalBoost/globalboost-wallet/releases"><img src="https://img.shields.io/github/v/release/GlobalBoost/globalboost-wallet?include_prereleases&label=download" alt="Latest release"></a>
+  <a href="https://github.com/NetworksManager/globalboost-wallet/actions/workflows/ci.yml"><img src="https://github.com/NetworksManager/globalboost-wallet/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://bitbucket.org/globalboost/globalboost-wallet/downloads/"><img src="https://img.shields.io/badge/download-installers-blue" alt="Download"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
@@ -47,9 +47,9 @@
 
 ## Quick start (users)
 
-1. Download GlobalBoost Wallet for Windows, macOS (11 or newer) or Linux from
-   [Releases](https://github.com/GlobalBoost/globalboost-wallet/releases), check it against
-   `SHA256SUMS.txt`, install and open it.
+1. Download GlobalBoost Wallet from [globalboost.ai](https://globalboost.ai/#wallet) or the
+   [Downloads](https://bitbucket.org/globalboost/globalboost-wallet/downloads/) page, check it against
+   the SHA-256 checksums published there, install and open it.
 2. On first launch, keep **Built-in node** and press **Continue**. The node starts by itself
    and downloads the blockchain in the background; **Node** shows its progress.
    You do not need to install GlobalBoost Core or GlobalBoost-Y.
@@ -74,7 +74,7 @@ Requirements:
   * **Windows**: Microsoft C++ Build Tools and WebView2 (preinstalled on Windows 10/11)
 
 ```sh
-git clone https://github.com/GlobalBoost/globalboost-wallet
+git clone https://github.com/NetworksManager/globalboost-wallet
 cd globalboost-wallet
 npm install
 

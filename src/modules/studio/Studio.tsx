@@ -187,7 +187,7 @@ export function Studio() {
           {tab === 'compare' && <TabPanel id="compare"><Compare endpoints={eps.data} /></TabPanel>}
         </>
       )}
-      <p className="small faint" style={{ marginTop: '1.5rem' }}><Bot size={14} aria-hidden="true" /> Built on GlobalBoost Studio (github.com/GlobalBoost/globalboost-studio), MIT licensed.</p>
+      <p className="small faint" style={{ marginTop: '1.5rem' }}><Bot size={14} aria-hidden="true" /> Built on GlobalBoost Studio (bitbucket.org/globalboost/globalboost-studio), MIT licensed.</p>
     </>
   );
 }

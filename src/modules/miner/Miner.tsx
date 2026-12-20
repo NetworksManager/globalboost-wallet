@@ -162,7 +162,7 @@ export function Miner() {
             </>
           ) : (
             <>
-              {st && !st.pool_binary_found && <Callout kind="caution" title="Miner not included"><p>This copy of the wallet does not include bsty-miner. The official release on github.com/GlobalBoost/globalboost-wallet includes it.</p></Callout>}
+              {st && !st.pool_binary_found && <Callout kind="caution" title="Miner not included"><p>This copy of the wallet does not include bsty-miner. The official download on globalboost.ai includes it.</p></Callout>}
               <Field label="Pool address" htmlFor="m-url" hint="From your pool's getting-started page, for example stratum+tcp://pool.example.com:3333"><input id="m-url" className="input mono" value={pool.url} onChange={(e) => setPool({ ...pool, url: e.target.value })} /></Field>
               <Field label="User name" htmlFor="m-user" hint="Usually the BSTY address the pool pays to, then .workername">
                 <input id="m-user" className="input mono" value={pool.user} onChange={(e) => setPool({ ...pool, user: e.target.value })} />
