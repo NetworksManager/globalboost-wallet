@@ -10,7 +10,7 @@ describe('Boostr room names', () => {
       expect(r.ok).toBe(false);
     } else {
       expect(r).toEqual({ ok: true, room, address });
-      expect(roomUrl(room)).toBe(`https://boostr.live/join/${room}`);
+      expect(roomUrl(room)).toBe(`${BOOSTR_JOIN_BASE}${room}`);
     }
   });
 

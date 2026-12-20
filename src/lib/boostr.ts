@@ -1,4 +1,4 @@
-// Video rooms: <room server>/join/<room>, by default https://boostr.live/join/<room>.
+// Video rooms: <room server>/join/<room>, by default https://boostr.globalboost.ai/join/<room>.
 //
 // This module turns whatever people type or paste (a name, a BSTY address, a payment
 // link, a room link) into a clean, URL-safe room name. The backend
@@ -7,7 +7,7 @@
 import { decodeAddress } from './bsty/address';
 import { PARAMS, type Network } from './bsty/params';
 
-export const DEFAULT_ROOM_SERVER = 'https://boostr.live';
+export const DEFAULT_ROOM_SERVER = 'https://boostr.globalboost.ai';
 export const BOOSTR_JOIN_BASE = `${DEFAULT_ROOM_SERVER}/join/`;
 export const MAX_ROOM_LEN = 80;
 

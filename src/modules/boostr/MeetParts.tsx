@@ -9,7 +9,7 @@ import { formatAmount } from '../../lib/format';
 import type { RoomPay, RoomPlan } from '../../lib/types';
 import { Button, Callout, Chunked, CopyButton, Dialog, Segmented } from '../../ui';
 
-/** Host part of a server address, for sentences ("boostr.live"). */
+/** Host part of a server address, for sentences ("boostr.globalboost.ai"). */
 export function serverName(server: string | undefined): string {
   try {
     return new URL(server ?? '').host || 'the room server';
@@ -19,12 +19,12 @@ export function serverName(server: string | undefined): string {
 }
 
 /** The plain-language facts about a room opened in the web browser. */
-export function MeetPoints({ address, torOn, id }: { address: boolean | 'both'; torOn: boolean; id?: string }) {
+export function MeetPoints({ address, torOn, server, id }: { address: boolean | 'both'; torOn: boolean; server?: string; id?: string }) {
   return (
     <ul className="meet-points" id={id}>
       <li>
         <ExternalLink aria-hidden="true" />
-        <span><strong>You leave the wallet.</strong> Rooms open on Boostr.live in your web browser. Boostr is a separate video service.</span>
+        <span><strong>You leave the wallet.</strong> Rooms open on {serverName(server)} in your web browser. Boostr is a separate video service.</span>
       </li>
       <li>
         <Mic aria-hidden="true" />
@@ -211,7 +211,7 @@ export function BoostrDialog() {
       )}
       {chosen === 'wallet'
         ? <WalletRoomPoints id="meet-explain" plan={rooms?.plan ?? null} server={server} address={meetTarget.address} host={meetTarget.host} />
-        : <MeetPoints id="meet-explain" address={meetTarget.address} torOn={settings?.tor.mode !== 'off'} />}
+        : <MeetPoints id="meet-explain" address={meetTarget.address} torOn={settings?.tor.mode !== 'off'} server={settings?.boostr.server_url} />}
       {chosen === 'browser' && meetTarget.host && (
         <Callout kind="caution" title="A browser room has no password or lobby">
           <p>In the browser, anyone who has the link can walk in. For a room with a password and a lobby, open it inside the wallet.</p>

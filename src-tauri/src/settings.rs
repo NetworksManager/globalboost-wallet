@@ -377,7 +377,7 @@ mod tests {
     fn video_rooms_default_to_private_choices_and_a_valid_server() {
         let s = Settings::default();
         assert!(s.boostr.in_app);
-        assert_eq!(s.boostr.server_url, "https://boostr.live");
+        assert_eq!(s.boostr.server_url, "https://boostr.globalboost.ai");
         assert_eq!(
             s.boostr.tor_media,
             bsty_rooms::TorMedia::Relay,
@@ -387,7 +387,7 @@ mod tests {
         let old: Settings = serde_json::from_str(r#"{"boostr":{"enabled":true,"confirm_before_open":false}}"#).unwrap();
         let old = old.clamp();
         assert!(old.boostr.in_app && !old.boostr.confirm_before_open);
-        assert_eq!(old.boostr.server_url, "https://boostr.live");
+        assert_eq!(old.boostr.server_url, "https://boostr.globalboost.ai");
         // A server address is normalized; a bad one never survives.
         let s: Settings = serde_json::from_str(
             r#"{"boostr":{"server_url":" Rooms.Example.org/ ","display_name":"  Bruce\u0007  P.  "}}"#,
@@ -400,7 +400,7 @@ mod tests {
             ["http://rooms.example.org", "https://user:pw@x.org", "javascript:alert(1)", "https://x.org/join/y", ""]
         {
             let s: Settings = serde_json::from_value(serde_json::json!({ "boostr": { "server_url": bad } })).unwrap();
-            assert_eq!(s.clamp().boostr.server_url, "https://boostr.live", "{bad}");
+            assert_eq!(s.clamp().boostr.server_url, "https://boostr.globalboost.ai", "{bad}");
         }
     }
 

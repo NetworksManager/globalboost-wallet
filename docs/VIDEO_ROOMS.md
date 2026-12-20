@@ -19,7 +19,7 @@ Contents: [The pieces](#the-pieces) · [Peer to peer, and what needs a server](#
 ## The pieces
 
 ```
- GlobalBoost Wallet (one app)                                   Room server (yours, or boostr.live)
+ GlobalBoost Wallet (one app)                                   Room server (yours, or boostr.globalboost.ai)
 ┌──────────────────────────────────────────────┐               ┌──────────────────────────────┐
 │ Main window        wallet UI, Meet on Boostr │               │ vendor/mirotalk, Node.js     │
 │   │  rooms_* commands                        │               │  signaling (who is in which  │

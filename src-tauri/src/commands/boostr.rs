@@ -1,5 +1,5 @@
 //! Video rooms in the system browser. A room is `<room server>/join/<room>`, by default
-//! https://boostr.live/join/<room>. This is the way to meet that needs nothing from the
+//! https://boostr.globalboost.ai/join/<room>. This is the way to meet that needs nothing from the
 //! system's web view, and the fallback wherever a room cannot open inside the wallet
 //! (`crate::rooms`). Camera and microphone permissions then stay with the browser.
 //!
@@ -12,7 +12,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use tauri::State;
 
-pub const JOIN_BASE: &str = "https://boostr.live/join/";
+pub const JOIN_BASE: &str = "https://boostr.globalboost.ai/join/";
 pub const MAX_ROOM_LEN: usize = 80;
 
 /// The room link for a clean room name: 1 to 80 of A-Z, a-z, 0-9, `-` and `_`.
@@ -79,7 +79,7 @@ mod tests {
         let safe = |s: &str| s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
         for t in v.vectors {
             if let Some(room) = &t.room {
-                assert_eq!(room_url(room).unwrap(), format!("https://boostr.live/join/{room}"), "{room}");
+                assert_eq!(room_url(room).unwrap(), format!("{JOIN_BASE}{room}"), "{room}");
                 if !safe(&t.input) {
                     assert!(room_url(&t.input).is_err(), "raw input should be refused: {:?}", t.input);
                 }
@@ -87,6 +87,11 @@ mod tests {
                 assert!(room_url(&t.input).is_err(), "{:?}", t.input);
             }
         }
+    }
+
+    #[test]
+    fn the_default_link_is_on_the_default_room_server() {
+        assert_eq!(JOIN_BASE, format!("{}/join/", bsty_rooms::server::DEFAULT_SERVER));
     }
 
     #[test]
@@ -119,7 +124,7 @@ mod tests {
             "gb1qw508d6qejxtdg4y5r3zarvary0c5xw7k2j3wsu",
             "gb1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqjyrlsq",
         ] {
-            assert_eq!(room_url(a).unwrap(), format!("https://boostr.live/join/{a}"));
+            assert_eq!(room_url(a).unwrap(), format!("{JOIN_BASE}{a}"));
         }
     }
 

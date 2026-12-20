@@ -9,11 +9,11 @@ use thiserror::Error;
 use url::{Host, Url};
 
 /// Used until the user chooses another server in Settings > Video rooms.
-pub const DEFAULT_SERVER: &str = "https://boostr.live";
+pub const DEFAULT_SERVER: &str = "https://boostr.globalboost.ai";
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ServerError {
-    #[error("Enter the room server as a web address, for example https://boostr.live")]
+    #[error("Enter the room server as a web address, for example https://boostr.globalboost.ai")]
     NotAUrl,
     #[error("The room server address must start with https://. Only a server on this computer or a .onion address may use http://")]
     NotSecure,

@@ -8,7 +8,7 @@ import { App } from '../../App';
 import { MOCK_MESSAGING_KEY, boostrOpened, invoke, mockInviteNote, mockInviteReceived, mockRoomEvent, mockRoomRequest, mockSealedInvite, resetMockBoostr, resetMockInscribe, roomsOpened, setMockRoomsBlocked } from '../../lib/mock';
 import type { Settings, Tx } from '../../lib/types';
 
-const JOIN = 'https://boostr.live/join/';
+const JOIN = 'https://boostr.globalboost.ai/join/';
 
 beforeEach(() => {
   resetMockBoostr();
@@ -144,7 +144,7 @@ describe('Boostr rooms', () => {
     await go('Meet on Boostr');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start a private room' })));
     const { link, open } = await dialog();
-    expect(link).toMatch(/^https:\/\/boostr\.live\/join\/boost-[a-hj-km-np-z2-9]{20}$/);
+    expect(link).toMatch(/^https:\/\/boostr\.globalboost\.ai\/join\/boost-[a-hj-km-np-z2-9]{20}$/);
     await open();
     expect(boostrOpened).toEqual([link]);
     // The room stays on screen to copy or reopen.
@@ -300,7 +300,7 @@ describe('Video rooms inside the wallet', () => {
     const { d, openInWallet } = await dialog();
     await within(d).findByRole('radio', { name: 'Inside the wallet', checked: true });
     expect(d.textContent).toContain('The room name is this BSTY address.');
-    expect(d.textContent).toContain('boostr.live sees the address');
+    expect(d.textContent).toContain('boostr.globalboost.ai sees the address');
     expect(d.textContent).not.toContain('Only people you let in.');
     await openInWallet();
     await waitFor(() => expect(roomsOpened.length).toBe(1));
@@ -393,7 +393,7 @@ describe('Video rooms inside the wallet', () => {
     await startApp();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Settings' })));
     await act(async () => fireEvent.click(await screen.findByRole('tab', { name: 'Video rooms' })));
-    expect((screen.getByLabelText('Room server address') as HTMLInputElement).value).toBe('https://boostr.live');
+    expect((screen.getByLabelText('Room server address') as HTMLInputElement).value).toBe('https://boostr.globalboost.ai');
     expect((screen.getByRole('radio', { name: /^Relays only/ }) as HTMLInputElement).checked).toBe(true);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save and check this server' })));
     expect(await screen.findByText('This is a private-rooms server')).toBeTruthy();

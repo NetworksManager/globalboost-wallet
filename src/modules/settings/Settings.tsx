@@ -297,7 +297,7 @@ export function SettingsView() {
           <section className="card stack" style={{ marginTop: '1.5rem' }} aria-labelledby="rooms-server-h">
             <h2 id="rooms-server-h">Room server</h2>
             <p className="muted" style={{ margin: 0 }}>The room server introduces the people in a room to each other and keeps the lobby and the room password. Sound and picture do not go through it. It sees the room name, the names people show and the address they connect from (a Tor address when Tor is on). Anyone can run one: the guide explains how.</p>
-            <Field label="Room server address" htmlFor="rooms-server" hint="For example https://boostr.live. Only https addresses, a server on this computer, or a .onion address.">
+            <Field label="Room server address" htmlFor="rooms-server" hint="For example https://boostr.globalboost.ai. Only https addresses, a server on this computer, or a .onion address.">
               <input id="rooms-server" className="input mono" value={draft.boostr.server_url} autoComplete="off" spellCheck={false} onChange={(e) => { setServerCheck(null); set('boostr', { server_url: e.target.value }); }} />
             </Field>
             <div className="btn-row">
