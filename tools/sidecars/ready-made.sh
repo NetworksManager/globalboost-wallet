@@ -93,6 +93,14 @@ unpack() { # target zip sha256 outdir
   rm -rf "$work/unpacked" && mkdir "$work/unpacked"
   # Prefer PowerShell Expand-Archive on Windows (tar cannot unpack zip reliably there).
   if [ "$(uname -s)" = "Windows_NT" ] || [ -n "${WINDIR:-}" ]; then
+    local win_zip win_out
+    win_zip=$(cygpath -w "$zip" 2>/dev/null || echo "$zip")
+    win_out=$(cygpath -w "$work/unpacked" 2>/dev/null || echo "$work/unpacked")
+    powershell.exe -NoProfile -Command \
+      "Expand-Archive -LiteralPath '$win_zip' -DestinationPath '$win_out' -Force" \
+      || die "sidecars-$target.zip could not be unpacked."
+  elif command -v unzip >/dev/null; then  # Prefer PowerShell Expand-Archive on Windows (tar cannot unpack zip reliably there).
+  if [ "$(uname -s)" = "Windows_NT" ] || [ -n "${WINDIR:-}" ]; then
     powershell.exe -NoProfile -Command \
       "Expand-Archive -LiteralPath '$zip' -DestinationPath '$work/unpacked' -Force" \
       || die "sidecars-$target.zip could not be unpacked."
