@@ -1,13 +1,20 @@
 name: Release
 
-# Pushing a version tag (v0.1.0, v0.2.0-beta.1, ...) builds installers for
-# Windows, macOS and Linux, writes SHA256SUMS.txt and opens a DRAFT GitHub
-# release with all of them attached. Nothing is public until a maintainer
-# reviews the draft and presses Publish.
+# Pushing a version tag (v0.1.0, v0.2.0, ...) builds installers for Windows, macOS
+# and Linux, writes SHA256SUMS.txt and opens a DRAFT GitHub release with all of
+# them attached. Nothing is public until a maintainer reviews the draft and
+# presses Publish.
 #
 # Running this workflow by hand (Actions > Release > Run workflow), or opening a
 # pull request that changes the packaging setup, builds the same installers as
 # downloadable artifacts without creating a release.
+#
+# The installers carry the node (globalboostd) and the miner (bsty-miner). GitHub
+# Actions never compiles, tests or starts either of them. They come ready-made:
+# built and tested on a maintainer's own computer, recorded in
+# src-tauri/binaries/READY_MADE.json by address and SHA-256, and here only
+# downloaded, checked against that SHA-256 and copied into the installers.
+# Installers are built for the systems whose node and miner are recorded.
 #
 # See docs/RELEASING.md for the full checklist and the optional signing secrets.
 
@@ -63,14 +70,31 @@ jobs:
           fi
           echo "version=$app" >> "$GITHUB_OUTPUT"
 
-  # globalboostd (the built-in node, from GlobalBoost Core) and bsty-miner (from
-  # GlobalBoost/bsty-miner) for every platform, checked on each OS. They go inside
-  # the installers.
-  #
-  # Skipped, and the installers and the draft release with it, unless the repository
-  # variable RUN_NODE_AND_MINER_ON_GITHUB_SERVERS is "true": by default nothing compiles
-  # or runs the node or the miner on GitHub's servers. Installers are built on Bitbucket
-  # Pipelines from programs built elsewhere (docs/RELEASING.md).
+  # Which installers this run can build, from what src-tauri/binaries/READY_MADE.json
+  # records. This job reads that file and tests the script that checks the downloads
+  # (with pretend programs that cannot be started). It downloads nothing.
+  prebuilt:
+    name: Ready-made node and miner
+    runs-on: ubuntu-24.04
+    outputs:
+      ready: ${{ steps.plan.outputs.ready }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: The script that checks the downloads refuses what it should
+        run: bash tools/sidecars/test/ready-made.sh
+      - name: What is recorded, and which installers that allows
+        id: plan
+        env:
+          BUILT_HERE: ${{ vars.RUN_NODE_AND_MINER_ON_GITHUB_SERVERS == 'true' }}
+        run: bash tools/sidecars/ready-made.sh plan
+
+  # The other way to get the node and miner, switched off: compile them here from
+  # GlobalBoost Core and GlobalBoost/bsty-miner for every platform and run them on each OS.
+  # Skipped unless the repository variable RUN_NODE_AND_MINER_ON_GITHUB_SERVERS is "true".
+  # Leave it unset: nothing compiles or runs the node or the miner on GitHub's servers.
   sidecars:
     name: Node and miner
     if: vars.RUN_NODE_AND_MINER_ON_GITHUB_SERVERS == 'true'
@@ -78,22 +102,17 @@ jobs:
 
   build:
     name: Build (${{ matrix.name }})
-    needs: [version, sidecars]
+    needs: [version, prebuilt, sidecars]
+    # "Node and miner" above is normally skipped, and a job that needs a skipped job is
+    # skipped too unless it says otherwise. So, said outright: build when the version
+    # numbers agree and there is a node and miner to bundle, ready-made or made in this run.
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.prebuilt.outputs.ready == 'true' && (needs.sidecars.result == 'success' || needs.sidecars.result == 'skipped') }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: Windows x64
-            os: windows-latest
-            args: ''
-          - name: macOS universal
-            os: macos-latest
-            args: --target universal-apple-darwin
-          # Packages built here need glibc 2.39 or newer: Ubuntu 24.04, Debian 13,
-          # Fedora 40 and later. (GitHub retires its Ubuntu 22.04 runners in April 2027.)
-          - name: Linux x64
-            os: ubuntu-24.04
-            args: ''
+      # Windows x64 (windows-latest), macOS universal (macos-latest) and Linux x64
+      # (ubuntu-24.04), each only when its node and miner are there. The list, with the
+      # runner for each, is in tools/sidecars/ready-made.sh.
+      matrix: ${{ fromJSON(needs.prebuilt.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -109,7 +128,27 @@ jobs:
       # Put the node and miner where Tauri bundles them from (src-tauri/binaries,
       # named <program>-<target triple>). The Mac app runs on Apple silicon and Intel,
       # so it also gets "universal" copies holding both.
+      #
+      # Ready-made: each zip is downloaded, must match the SHA-256 recorded in
+      # READY_MADE.json and must hold exactly the two programs for its system. They are
+      # copied into the installers. No step of this job starts either of them.
+      - name: Fetch the ready-made node and miner
+        if: needs.sidecars.result != 'success'
+        shell: bash
+        env:
+          SIDECARS: ${{ matrix.sidecars }}
+        run: |
+          set -euo pipefail
+          fetched=0
+          while read -r target address sha256; do
+            [ -n "$target" ] || continue
+            bash tools/sidecars/ready-made.sh fetch "$target" "$address" "$sha256" src-tauri/binaries
+            fetched=$((fetched + 1))
+          done <<< "$SIDECARS"
+          [ "$fetched" -gt 0 ] || { echo "::error::No ready-made node and miner was named for this system."; exit 1; }
+      # Made in this run by "Node and miner" (only when that is switched on).
       - uses: actions/download-artifact@v7
+        if: needs.sidecars.result == 'success'
         with:
           pattern: ${{ runner.os == 'Windows' && 'sidecars-x86_64-pc-windows-msvc' || runner.os == 'macOS' && 'sidecars-*-apple-darwin' || 'sidecars-x86_64-unknown-linux-gnu' }}
           path: src-tauri/binaries
@@ -216,6 +255,9 @@ jobs:
   publish:
     name: Checksums and draft release
     needs: [version, build]
+    # Said outright for the same reason as in "build": a skipped job further up would
+    # otherwise skip this one even after every installer was built.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
