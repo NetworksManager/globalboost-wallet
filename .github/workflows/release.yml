@@ -26,11 +26,13 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/sidecars.yml
       - .github/actions/**
+      - .github/release-notes.md
       - src-tauri/tauri.conf.json
       - src-tauri/tauri.sidecars.conf.json
       - src-tauri/binaries/**
       - src-tauri/icons/**
       - tools/sidecars/**
+      - tools/release/**
   workflow_dispatch:
 
 permissions:
@@ -280,6 +282,14 @@ jobs:
         with:
           name: GlobalBoost-Wallet-${{ needs.version.outputs.version }}-all-platforms
           path: installers/*
+      # .github/release-notes.md, with the lines for systems that were not built taken out
+      # and the real file names filled in. Shown on this run's summary page, so a pull
+      # request shows the notes a release would get.
+      - name: Release notes for what was built
+        run: |
+          python3 tools/release/test_notes.py
+          python3 tools/release/notes.py installers > release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
       - name: Create the draft release
         if: github.ref_type == 'tag'
         env:
@@ -291,5 +301,5 @@ jobs:
           gh release create "$TAG" installers/* \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft $prerelease \
             --title "GlobalBoost Wallet $TAG" \
-            --notes "$(cat .github/release-notes.md)" --generate-notes
+            --notes "$(cat release-notes.md)" --generate-notes
           echo "::notice::Draft release $TAG created. Review it under Releases, then press Publish."

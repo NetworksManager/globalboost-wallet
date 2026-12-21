@@ -11,3 +11,7 @@ src-tauri/binaries/*
 .DS_Store
 screenshots/tmp/
 dist-mock/
+
+# Python
+__pycache__/
+*.pyc
