@@ -48,8 +48,8 @@ Two GitHub Actions workflows live in `.github/workflows/`.
    16, plus any wait for a free GitHub runner. It refuses to build if the tag and the three
    version numbers disagree.
 7. Open **Releases**. The new release is a **draft**, visible only to maintainers. Check the
-   notes (they list every system: remove the rows for systems that were not built), download
-   one installer per system and try it, then press **Publish release**.
+   notes and add what is new in this version, download one installer per system and try it,
+   then press **Publish release**.
 
 To build installers without releasing anything, open **Actions > Release > Run workflow**.
 The installers and checksums appear as a downloadable artifact on the run page.
@@ -67,6 +67,12 @@ match the release assets exactly.
 
 A system is built only when its node and miner are recorded in `READY_MADE.json`. The Mac app
 needs both Mac programs (Apple silicon and Intel).
+
+The draft's notes come from `.github/release-notes.md` and cover only what was built:
+`tools/release/notes.py` takes out the lines for systems with no installer, says which
+systems are missing, and fills in the real file names. The top of that script explains the
+`<!-- if: ... -->` markers. Every run that builds installers shows the notes on its summary
+page, a pull request's run included.
 
 ## Code signing (optional, recommended before a wide launch)
 
