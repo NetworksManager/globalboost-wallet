@@ -2,28 +2,40 @@
 
 Two GitHub Actions workflows live in `.github/workflows/`.
 
-> **Off by default on GitHub's servers.** Both workflows compile GlobalBoost Core's node and
-> miner and run them (the miner's self-test, test-chain mining). They are skipped unless the
-> repository variable `RUN_NODE_AND_MINER_ON_GITHUB_SERVERS` is set to `true` under
-> *Settings > Secrets and variables > Actions > Variables*. With it unset, a version tag or
-> a pull request only checks the version numbers here, and builds nothing. Build the node
-> and miner on your own computer or runner (`src-tauri/binaries/README.md`).
+> **GitHub Actions never compiles, tests or starts the node or the miner.** The installers
+> carry them ready-made: built and tested on your own computer, recorded in
+> `src-tauri/binaries/READY_MADE.json` by address and SHA-256, and on GitHub only
+> downloaded, checked against that SHA-256 and copied into the installers (see
+> [The built-in node and miner](#the-built-in-node-and-miner)). Installers are built for the
+> systems whose node and miner are recorded. With nothing recorded, a pull request only
+> checks the version numbers, and a version tag stops with a message that says so.
+>
+> The older way, compiling them on GitHub's servers and running them there (the miner's
+> self-test, test-chain mining), stays switched off. Leave the repository variable
+> `RUN_NODE_AND_MINER_ON_GITHUB_SERVERS` unset.
 
 | Workflow | Runs when | What it does |
 |---|---|---|
-| `ci.yml` | every pull request, every push to `main` | formatting, Clippy and tests on Linux, Windows and macOS; a build with the minimum Rust version; TypeScript typecheck, tests and build; the axe-core accessibility audit; the full wallet flow against GlobalBoost Core in regtest |
-| `release.yml` | a pushed version tag, **Run workflow** by hand, or a pull request that changes the packaging setup | installers for Windows, macOS and Linux with the built-in node and miner, `SHA256SUMS.txt`, and (for tags only) a draft GitHub release |
-| `sidecars.yml` | called by `release.yml`, by hand, or a pull request that changes it | `globalboostd` and `bsty-miner` for every platform, each checked on its own system |
+| `ci.yml` | every pull request, every push to `main` | formatting, Clippy and tests on Linux, Windows and macOS; a build with the minimum Rust version; TypeScript typecheck, tests and build; the axe-core accessibility audit; the video rooms tests. The wallet flow against GlobalBoost Core in regtest is skipped unless the variable above is set |
+| `release.yml` | a pushed version tag, **Run workflow** by hand, or a pull request that changes the packaging setup | installers for Windows, macOS and Linux with the ready-made node and miner, `SHA256SUMS.txt`, and (for tags only) a draft GitHub release |
+| `sidecars.yml` | only does anything when the variable above is set | compiles `globalboostd` and `bsty-miner` for every platform and runs them on each system |
 
 ## Cutting a release
 
 1. Make sure CI is green on `main`.
-2. Set the same version in all three places, for example `0.2.0`:
+2. Make sure the node and miner for this release are recorded:
+   `src-tauri/binaries/READY_MADE.json` must name the GlobalBoost Core tag in `CORE_REF` and
+   the miner commit in `MINER_REF`, and list every system you want an installer for. If it
+   does not, do [Ready-made: build, test, upload, record](#ready-made-build-test-upload-record)
+   first.
+3. Set the same version in all three places, for example `0.2.0`:
    * `package.json` (`"version"`), then run `npm install` so `package-lock.json` follows
    * `Cargo.toml` (`[workspace.package] version`), then run `cargo check` so `Cargo.lock` follows
    * `src-tauri/tauri.conf.json` (`"version"`)
-3. Commit (through a pull request) and merge.
-4. Tag the merge commit and push the tag:
+   Keep the version to numbers. `0.2.0-beta.1` does not work: the Windows `.msi` installer
+   only takes numbers in its version. Say "beta" in the release notes instead.
+4. Commit (through a pull request) and merge.
+5. Tag the merge commit and push the tag:
 
    ```sh
    git checkout main && git pull
@@ -31,12 +43,13 @@ Two GitHub Actions workflows live in `.github/workflows/`.
    git push origin v0.2.0
    ```
 
-   A tag with a hyphen, such as `v0.2.0-beta.1`, becomes a pre-release.
-5. Wait for **Actions > Release** to finish. Windows and Linux take about 10 minutes and
-   macOS about 16, plus any wait for a free GitHub runner. It refuses to build if the tag and
-   the three version numbers disagree.
-6. Open **Releases**. The new release is a **draft**, visible only to maintainers. Check the
-   notes, download one installer per system and try it, then press **Publish release**.
+6. Wait for **Actions > Release** to finish. Its **Ready-made node and miner** job lists
+   which installers will be built. Windows and Linux take about 10 minutes and macOS about
+   16, plus any wait for a free GitHub runner. It refuses to build if the tag and the three
+   version numbers disagree.
+7. Open **Releases**. The new release is a **draft**, visible only to maintainers. Check the
+   notes (they list every system: remove the rows for systems that were not built), download
+   one installer per system and try it, then press **Publish release**.
 
 To build installers without releasing anything, open **Actions > Release > Run workflow**.
 The installers and checksums appear as a downloadable artifact on the run page.
@@ -51,6 +64,9 @@ The installers and checksums appear as a downloadable artifact on the run page.
 
 Every release also carries `SHA256SUMS.txt`. File names use dashes instead of spaces so they
 match the release assets exactly.
+
+A system is built only when its node and miner are recorded in `READY_MADE.json`. The Mac app
+needs both Mac programs (Apple silicon and Intel).
 
 ## Code signing (optional, recommended before a wide launch)
 
@@ -78,32 +94,99 @@ Signing). Once you have one, add a signing step before **Collect installers** in
 
 ## The built-in node and miner
 
-Every installer includes `globalboostd` (the built-in node) and `bsty-miner` (pool mining).
-The **Node and miner binaries** workflow (`.github/workflows/sidecars.yml`) builds the node from
-GlobalBoost Core at the tag in `src-tauri/binaries/CORE_REF`, and the miner from
-GlobalBoost/bsty-miner at the commit in `src-tauri/binaries/MINER_REF` (its own Makefile, every
-SIMD code path compiled in; `make check` runs on native builds):
+Every installer includes `globalboostd` (the built-in node, from GlobalBoost Core at the tag
+in `src-tauri/binaries/CORE_REF`) and `bsty-miner` (pool mining, from bsty-miner at the commit
+in `src-tauri/binaries/MINER_REF`). GitHub Actions never compiles, tests or starts either. You
+build and test them on your own computer, and GitHub only packs them.
 
-| Target | Built on | How |
-|---|---|---|
-| Linux x64 | `ubuntu-24.04` | Core's `depends`, libraries linked in statically |
-| Windows x64 | `ubuntu-24.04` | MinGW-w64 cross build with `depends`, one static `.exe` each |
-| macOS Apple silicon | `macos-15` | native, pinned Boost and static libevent, minimum macOS 11 |
-| macOS Intel | `macos-15-intel` | same |
+### Ready-made: build, test, upload, record
 
-Each result is then checked on its own system: the node starts, `bsty-miner --selftest`
-passes, the miner has the tuning options and a short `--bench-sweep` prints a recommendation, and
-a regtest node's built-in miner finds blocks. The release build puts them in
-`src-tauri/binaries/` (the Mac app gets universal copies made with `lipo`), builds with
-`--config src-tauri/tauri.sidecars.conf.json`, and fails if an installer is missing either
-program. The node is cached per Core tag and the miner per miner commit, so only the first release
-after a change waits (about 15 minutes for the node, longer for Intel Macs; a minute or two
-for the miner).
+Do this once for each GlobalBoost Core tag and miner commit, on a Linux computer of your own
+(not on GitHub Actions: `package.sh` refuses to run there).
 
-To ship a newer GlobalBoost Core, change `src-tauri/binaries/CORE_REF` in a pull request. To
-ship a newer bsty-miner, put the full commit hash from github.com/GlobalBoost/bsty-miner into
-`src-tauri/binaries/MINER_REF`. CI then tests the wallet against them and the next release
-bundles them.
+1. **Tools** (Ubuntu or Debian; the same ones the workflows used to install):
+
+   ```sh
+   sudo apt-get install -y build-essential libtool autotools-dev automake pkg-config \
+     bsdmainutils python3 curl git zip jq \
+     g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix
+   sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+   sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+   ```
+
+2. **Sources**, at the versions this repository names. Core is built inside its source
+   folder, so use one copy for each target:
+
+   ```sh
+   core=$(cat src-tauri/binaries/CORE_REF)
+   miner=$(cat src-tauri/binaries/MINER_REF)
+   bash tools/ci/fetch-repo.sh GlobalBoost-Y "$core" ../core-linux <address of GlobalBoost-Y>
+   bash tools/ci/fetch-repo.sh GlobalBoost-Y "$core" ../core-windows <address of GlobalBoost-Y>
+   bash tools/ci/fetch-repo.sh bsty-miner "$miner" ../miner-src <address of bsty-miner>
+   ```
+
+3. **Build, test and pack.** The first build of the node takes a while (it builds its
+   libraries too):
+
+   ```sh
+   bash tools/sidecars/package.sh x86_64-unknown-linux-gnu ../core-linux ../miner-src
+   bash tools/sidecars/package.sh x86_64-pc-windows-msvc ../core-windows ../miner-src
+   ```
+
+   Each makes `sidecars-out/sidecars-<target>.zip` and prints its SHA-256. The Linux programs
+   are tested as part of this: the node starts, the miner's self-test and a short bench sweep
+   pass, and a node on a private test chain mines a few blocks. The Windows programs cannot
+   run on Linux. Test them on a Windows computer before you record them: unpack the zip and,
+   in Git Bash, run `bash tools/sidecars/smoke-test.sh <folder> x86_64-pc-windows-msvc`.
+
+   The Mac app needs `aarch64-apple-darwin` built on an Apple silicon Mac and
+   `x86_64-apple-darwin` built on an Intel Mac, with the same command. Without both there is
+   no Mac installer; Windows and Linux are not held up.
+
+4. **Upload** each zip, unchanged, somewhere with a lasting `https` address. Two places that
+   work: a release in this repository made only to hold them (**Releases > Draft a new
+   release**, a tag such as `node-and-miner-25.1.0`, attach the zips, **Publish**: a draft
+   cannot be downloaded), or the Bitbucket Downloads page.
+
+5. **Record** each one, then commit `src-tauri/binaries/READY_MADE.json` in a pull request:
+
+   ```sh
+   bash tools/sidecars/ready-made.sh record x86_64-unknown-linux-gnu \
+     <address of the zip> sidecars-out/sidecars-x86_64-unknown-linux-gnu.zip
+   ```
+
+   That pull request runs the Release workflow and builds the installers as artifacts, so
+   you can try them before any tag.
+
+### What GitHub does with them
+
+For each system, the release build downloads the zip, and stops unless:
+
+* its SHA-256 is the one recorded;
+* it holds exactly the two programs for that system, as ordinary files;
+* each begins the way a program for that system does.
+
+Then it copies them to `src-tauri/binaries/` (the Mac app gets universal copies made with
+`lipo`), builds with `--config src-tauri/tauri.sidecars.conf.json`, and fails if an installer
+is missing either program. No step starts the node or the miner.
+`tools/sidecars/test/ready-made.sh` tests these refusals with pretend programs, and the
+workflow runs it every time.
+
+### A newer node or miner
+
+Change `src-tauri/binaries/CORE_REF` (a GlobalBoost Core tag) or
+`src-tauri/binaries/MINER_REF` (a full bsty-miner commit hash) in a pull request. What was
+recorded for the old versions is then no longer used, so no installer is built until you
+build, test, upload and record the new ones.
+
+### The switched-off way
+
+`.github/workflows/sidecars.yml` can compile the node and miner on GitHub's servers for
+Linux x64, Windows x64 (MinGW-w64 cross build), macOS Apple silicon and macOS Intel, and run
+them on each system: the node starts, `bsty-miner --selftest` passes, a short `--bench-sweep`
+prints a recommendation, and a regtest node's built-in miner finds blocks. It does nothing
+unless the repository variable `RUN_NODE_AND_MINER_ON_GITHUB_SERVERS` is `true`. Leave it
+unset.
 
 ## When a job fails
 

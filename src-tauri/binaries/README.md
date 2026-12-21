@@ -10,13 +10,16 @@ Every installer includes two programs next to the wallet:
 `globalboostd` comes from GlobalBoost Core (github.com/GlobalBoost/GlobalBoost-Y) at the tag in
 `CORE_REF`. `bsty-miner` comes from its own repository (github.com/GlobalBoost/bsty-miner) at the
 commit in `MINER_REF`. Both files in this folder say what is bundled and tested; change them in a
-pull request to ship a newer version.
+pull request to ship a newer version, then build and record the programs again.
 
 ## Release builds
 
-Nothing to do by hand. The **Node and miner binaries** workflow builds them for Linux x64,
-Windows x64, macOS Apple silicon and macOS Intel, checks each on its own system, and the release
-workflow bundles them. See [docs/RELEASING.md](../../docs/RELEASING.md).
+GitHub Actions never compiles, tests or starts these programs. A maintainer builds and tests
+them on their own computer (`tools/sidecars/package.sh`), uploads `sidecars-<target>.zip`, and
+records its address and SHA-256 in `READY_MADE.json` in this folder
+(`tools/sidecars/ready-made.sh record`). The release workflow downloads each zip, checks it
+against that SHA-256, and copies the two programs into the installers. The steps are in
+[docs/RELEASING.md](../../docs/RELEASING.md#the-built-in-node-and-miner).
 
 ## Local builds
 
