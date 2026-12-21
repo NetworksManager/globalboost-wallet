@@ -1,5 +1,14 @@
 {
-  "core": "",
-  "miner": "",
-  "targets": {}
+  "core": "v25.1.0",
+  "miner": "2b0036352c884aee9e63b37bc29ae80090343ce9",
+  "targets": {
+    "x86_64-unknown-linux-gnu": {
+      "url": "https://github.com/NetworksManager/globalboost-wallet/releases/download/sidecars-2026-12-20/sidecars-x86_64-unknown-linux-gnu.zip",
+      "sha256": "caa80ff20ea0f74824c215fa6afced86bbd902915ecb464fefa501f396c881e3"
+    },
+    "x86_64-pc-windows-msvc": {
+      "url": "https://github.com/NetworksManager/globalboost-wallet/releases/download/sidecars-2026-12-20/sidecars-x86_64-pc-windows-msvc.zip",
+      "sha256": "149ff5016fd2b787b5ec98cf38d97bbbd9d2ec86f4774f5740015e8b3f2cc9f9"
+    }
+  }
 }
