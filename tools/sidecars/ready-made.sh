@@ -91,8 +91,12 @@ unpack() { # target zip sha256 outdir
 
   [ -n "$work" ] || work=$(mktemp -d)
   rm -rf "$work/unpacked" && mkdir "$work/unpacked"
-  # -j drops any folders named in the zip, so nothing can land outside this folder.
-  if command -v unzip >/dev/null; then
+  # Prefer PowerShell Expand-Archive on Windows (tar cannot unpack zip reliably there).
+  if [ "$(uname -s)" = "Windows_NT" ] || [ -n "${WINDIR:-}" ]; then
+    powershell.exe -NoProfile -Command \
+      "Expand-Archive -LiteralPath '$zip' -DestinationPath '$work/unpacked' -Force" \
+      || die "sidecars-$target.zip could not be unpacked."
+  elif command -v unzip >/dev/null; then
     unzip -q -j "$zip" -d "$work/unpacked" || die "sidecars-$target.zip could not be unpacked."
   else
     tar -xf "$zip" -C "$work/unpacked" || die "sidecars-$target.zip could not be unpacked."
