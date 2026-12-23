@@ -14,6 +14,11 @@
 #       from the programs the "Node and miner" job made in the same run.
 #   ready-made.sh fetch <target> <https address> <sha256> <out dir>
 #       (release workflow) Download the zip, then check and unpack it as below.
+#   ready-made.sh get <target> <out dir>
+#       (Bitbucket and GitLab pipelines) Fetch the zip recorded for one target and check and
+#       unpack it as below. If the recorded address cannot be reached, the same file name is
+#       tried under each address in READY_MADE_FALLBACKS (https folder addresses, separated
+#       by spaces). Wherever the zip comes from, it must match the recorded SHA-256. Needs jq.
 #   ready-made.sh unpack <target> <zip> <sha256> <out dir>
 #       Check the zip against the SHA-256, check that it holds exactly
 #       globalboostd-<target> and bsty-miner-<target> and that both are programs for that
@@ -132,6 +137,57 @@ fetch() { # target address sha256 outdir
   unpack "$1" "$work/sidecars.zip" "$3" "$4"
 }
 
+# The zip recorded for one target, from the recorded address or a fallback. A fallback can
+# only ever supply the same file: the SHA-256 that is checked is the recorded one.
+get() { # target outdir
+  local target=$1 out=$2 core miner data address sha base a got
+  local -a addresses
+  command -v jq >/dev/null || die "get needs jq."
+  check_target "$target"
+  core=$(ref CORE_REF)
+  miner=$(ref MINER_REF)
+  [ -n "$core" ] && [ -n "$miner" ] || die "CORE_REF or MINER_REF is empty."
+  [ -f "$manifest" ] ||
+    die "src-tauri/binaries/READY_MADE.json is missing, so there is no ready-made node and miner to package (docs/RELEASING.md, \"The built-in node and miner\")."
+  data=$(cat "$manifest")
+  jq -e 'type == "object" and ((.targets // {}) | type == "object")' <<<"$data" >/dev/null 2>&1 ||
+    die "src-tauri/binaries/READY_MADE.json is not valid: it must be a JSON object with \"core\", \"miner\" and \"targets\"."
+  address=$(jq -r --arg t "$target" '.targets[$t].url // ""' <<<"$data")
+  sha=$(jq -r --arg t "$target" '.targets[$t].sha256 // ""' <<<"$data" | tr 'A-F' 'a-f')
+  { [ -n "$address" ] && [ -n "$sha" ]; } ||
+    die "No ready-made node and miner is recorded for $target in src-tauri/binaries/READY_MADE.json, and this pipeline does not compile them. Build them on your own computer and record them (docs/RELEASING.md, \"The built-in node and miner\")."
+  { [ "$(jq -r '.core // ""' <<<"$data")" = "$core" ] && [ "$(jq -r '.miner // ""' <<<"$data")" = "$miner" ]; } ||
+    die "READY_MADE.json records a node and miner for GlobalBoost Core $(jq -r '.core // ""' <<<"$data") and bsty-miner $(jq -r '.miner // ""' <<<"$data"), but CORE_REF and MINER_REF now say $core and $miner. They are not used. Build and record them again (docs/RELEASING.md)."
+  check_address "$target" "$address"
+  check_sha256 "$target" "$sha"
+
+  addresses=("$address")
+  for base in ${READY_MADE_FALLBACKS:-}; do
+    addresses+=("${base%/}/sidecars-$target.zip")
+  done
+  work=$(mktemp -d)
+  for a in "${addresses[@]}"; do
+    if [[ ! $a =~ ^https://[^[:space:]]+$ ]]; then
+      echo "Skipped $a: an address must start with https://"
+      continue
+    fi
+    echo "Fetching sidecars-$target.zip from $a"
+    if ! curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 --max-time 900 \
+      -o "$work/sidecars.zip" "$a"; then
+      echo "Could not download it from there."
+      continue
+    fi
+    got=$(sha256 "$work/sidecars.zip")
+    if [ "$got" != "$sha" ]; then
+      echo "That file has SHA-256 $got, not the recorded $sha. It is not used."
+      continue
+    fi
+    unpack "$target" "$work/sidecars.zip" "$sha" "$out"
+    return 0
+  done
+  die "sidecars-$target.zip with the recorded SHA-256 $sha could not be fetched from any address above. Nothing was unpacked."
+}
+
 # The systems installers are built for: name | runner | extra tauri arguments | targets.
 # Packages built on ubuntu-24.04 need glibc 2.39 or newer: Ubuntu 24.04, Debian 13,
 # Fedora 40 and later. (GitHub retires its Ubuntu 22.04 runners in April 2027.)
@@ -240,6 +296,10 @@ case "${1:-}" in
   fetch)
     [ $# -eq 5 ] || die "usage: ready-made.sh fetch <target> <https address> <sha256> <out dir>"
     fetch "$2" "$3" "$4" "$5"
+    ;;
+  get)
+    [ $# -eq 3 ] || die "usage: ready-made.sh get <target> <out dir>"
+    get "$2" "$3"
     ;;
   unpack)
     [ $# -eq 5 ] || die "usage: ready-made.sh unpack <target> <zip> <sha256> <out dir>"

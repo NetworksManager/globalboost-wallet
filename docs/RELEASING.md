@@ -54,6 +54,10 @@ Two GitHub Actions workflows live in `.github/workflows/`.
 To build installers without releasing anything, open **Actions > Release > Run workflow**.
 The installers and checksums appear as a downloadable artifact on the run page.
 
+The tag is also copied to the GitLab and Bitbucket mirrors, and each builds its own Windows
+and Linux installers from it with the same ready-made node and miner. On Bitbucket, press
+**Run** on **Publish to Downloads** once you have checked them. See [MIRRORS.md](MIRRORS.md).
+
 ## What gets built
 
 | System | Files | Built on |
@@ -67,6 +71,9 @@ match the release assets exactly.
 
 A system is built only when its node and miner are recorded in `READY_MADE.json`. The Mac app
 needs both Mac programs (Apple silicon and Intel).
+
+The mirrors build on Linux only: the Windows `*-setup.exe` (cross-built, no `.msi`) and the
+Linux packages. They use the same record, and refuse to build a system that is not in it.
 
 The draft's notes come from `.github/release-notes.md` and cover only what was built:
 `tools/release/notes.py` takes out the lines for systems with no installer, says which

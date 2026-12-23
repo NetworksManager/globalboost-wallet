@@ -15,3 +15,7 @@ dist-mock/
 # Python
 __pycache__/
 *.pyc
+
+# Made by the Bitbucket and GitLab pipeline scripts (tools/pipelines)
+/sidecars/
+/installers/

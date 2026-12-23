@@ -226,5 +226,65 @@ GITHUB_ACTIONS=true GITHUB_OUTPUT="$t/output" bash "$tool" plan >/dev/null
   fail "plan: output file" "$(cat "$t/output")"
 ok "plan: on GitHub Actions, ready and matrix are written to the output file"
 
+# --- get: what the Bitbucket and GitLab pipelines use ----------------------------------------
+# A pretend curl that reads from a folder instead of the network: the address
+# https://<host>/<path> is the file $WEB/<host>/<path>.
+mkdir -p "$t/fakebin" "$t/web/example.org/downloads/get" "$t/web/mirror.example/files"
+cat >"$t/fakebin/curl" <<'EOF'
+#!/usr/bin/env bash
+out=""
+address=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o)
+      out=$2
+      shift 2
+      ;;
+    https://*)
+      address=$1
+      shift
+      ;;
+    *) shift ;;
+  esac
+done
+[ -f "$WEB/${address#https://}" ] || exit 22
+cp "$WEB/${address#https://}" "$out"
+EOF
+chmod +x "$t/fakebin/curl"
+get() { env PATH="$t/fakebin:$PATH" WEB="$t/web" bash "$tool" get "$@"; }
+bash "$tool" record "$linux" "$base/get/sidecars-$linux.zip" "$good" >/dev/null
+cp "$manifest" "$t/get.json"
+
+cp "$good" "$t/web/example.org/downloads/get/sidecars-$linux.zip"
+out=$(get "$linux" "$t/got1" 2>&1) || fail "get: from the recorded address" "$out"
+{ [ -s "$t/got1/globalboostd-$linux" ] && [ -s "$t/got1/bsty-miner-$linux" ]; } || fail "get: from the recorded address" "$out"
+ok "get: the recorded zip is fetched, checked and unpacked"
+
+rm "$t/web/example.org/downloads/get/sidecars-$linux.zip"
+cp "$good" "$t/web/mirror.example/files/sidecars-$linux.zip"
+out=$(READY_MADE_FALLBACKS="https://unreachable.example/x https://mirror.example/files/" get "$linux" "$t/got2" 2>&1) ||
+  fail "get: from a fallback" "$out"
+{ [ -s "$t/got2/globalboostd-$linux" ] && grep -q "Could not download it from there" <<<"$out"; } || fail "get: from a fallback" "$out"
+ok "get: when the recorded address cannot be reached, a fallback with the same file is used"
+
+echo "not the recorded file" >"$t/web/mirror.example/files/sidecars-$linux.zip"
+expect_fail "get: a fallback that holds a different file is refused" "not the recorded" \
+  env READY_MADE_FALLBACKS="https://mirror.example/files" PATH="$t/fakebin:$PATH" WEB="$t/web" bash "$tool" get "$linux" "$t/got3"
+[ ! -e "$t/got3" ] || fail "get: nothing is unpacked from a different file" "$(ls "$t/got3")"
+ok "get: nothing is unpacked when no address has the recorded file"
+
+cp "$good" "$t/web/mirror.example/files/sidecars-$linux.zip"
+expect_fail "get: a fallback that is not https is skipped" "must start with https://" \
+  env READY_MADE_FALLBACKS="http://mirror.example/files" PATH="$t/fakebin:$PATH" WEB="$t/web" bash "$tool" get "$linux" "$t/got4"
+
+jq --arg t "$linux" 'del(.targets[$t])' "$t/get.json" >"$manifest"
+expect_fail "get: a system with nothing recorded is refused, not compiled" "this pipeline does not compile them" \
+  env PATH="$t/fakebin:$PATH" WEB="$t/web" bash "$tool" get "$linux" "$t/got5"
+
+cp "$t/get.json" "$manifest"
+echo "ffffffffffffffffffffffffffffffffffffffff" >"$READY_MADE_DIR/MINER_REF"
+expect_fail "get: a record for another version of the miner is not used" "They are not used" \
+  env PATH="$t/fakebin:$PATH" WEB="$t/web" bash "$tool" get "$linux" "$t/got6"
+
 echo
 echo "All $pass checks passed."

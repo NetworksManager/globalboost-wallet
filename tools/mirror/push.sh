@@ -20,7 +20,13 @@
 #   MIRROR_USER, MIRROR_TOKEN   how to sign in over https. Without a token, an https mirror
 #                               is skipped with a notice and the run succeeds.
 #   MIRROR_REPLACE_MAIN         "true" for the one-time replacement described above
-#   MIRROR_PUSH_OPTION          a push option for the mirror, such as ci.skip on GitLab
+#   MIRROR_PUSH_OPTION          a push option for the mirror, such as ci.skip on GitLab, which
+#                               keeps a push from starting a pipeline there
+#   MIRROR_TAG_PIPELINES_IF     a file path. A tag whose commit holds this file is pushed
+#                               without the push option, so the mirror's pipeline for that
+#                               tag can start. Every branch, and every other tag, is pushed
+#                               with the option. (Older commits carry pipeline files that
+#                               must not run on the mirror's runners.)
 #   MIRROR_SOURCE               what to copy as main (default: refs/remotes/origin/main)
 set -euo pipefail
 
@@ -60,6 +66,11 @@ push() {
     git_mirror push "$@"
   fi
 }
+# Whether the mirror's pipeline may start for this tag: only when its commit holds the file
+# named in MIRROR_TAG_PIPELINES_IF.
+pipeline_may_start() { # tag's object id
+  [ -n "${MIRROR_TAG_PIPELINES_IF:-}" ] && git cat-file -e "$1^{commit}:$MIRROR_TAG_PIPELINES_IF" 2>/dev/null
+}
 
 ours=$(git rev-parse --verify --quiet "$source_ref^{commit}") || die "this checkout has no $source_ref to copy."
 refs=$(git_mirror ls-remote "$url") || die "could not read the mirror at $url. Check the address and that the token may write to it."
@@ -95,7 +106,11 @@ while read -r id ref; do
   [ -n "$ref" ] || continue
   there=$(awk -v r="$ref" '$2 == r { print $1 }' <<<"$refs")
   if [ -z "$there" ]; then
-    push "$url" "$ref:$ref"
+    if pipeline_may_start "$id"; then
+      git_mirror push "$url" "$ref:$ref"
+    else
+      push "$url" "$ref:$ref"
+    fi
     added=$((added + 1))
   elif [ "$there" != "$id" ]; then
     warn "the tag ${ref#refs/tags/} already exists there and points somewhere else. It was left as it is."

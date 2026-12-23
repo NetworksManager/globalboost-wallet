@@ -1,0 +1,207 @@
+# GlobalBoost Wallet installers and checks on Bitbucket Pipelines.
+#
+# This repository on Bitbucket is a copy of github.com/NetworksManager/globalboost-wallet,
+# kept up to date by that repository's "Mirror to GitLab and Bitbucket" workflow
+# (docs/MIRRORS.md). Changes are made and checked on GitHub. Here, the pipelines build
+# installers.
+#
+# Bitbucket's cloud runners are Linux only, so the installers built here are:
+#   * the Windows installer (NSIS *_x64-setup.exe), cross-built with cargo-xwin
+#   * the Linux .deb, .rpm and .AppImage
+# The macOS app and the Windows .msi need macOS and Windows machines; they come from the
+# GitHub release workflow (.github/workflows/release.yml).
+#
+# The installers carry GlobalBoost Core's node and the miner. Nothing in this file compiles
+# either program, and nothing starts them, not even on a test chain: the installer steps
+# download the ready-made zip recorded in src-tauri/binaries/READY_MADE.json, check its
+# SHA-256 and copy the two programs into the installers (tools/sidecars/ready-made.sh).
+# Keep it that way: Bitbucket blocks accounts whose pipelines mine.
+#
+# When a pipeline starts:
+#   * a version tag (v0.2.1) arrives from GitHub: every installer is built; a maintainer
+#     checks them in the Artifacts tab, then presses Run on "Publish to Downloads"
+#   * Pipelines > Run pipeline > "custom: installers" (or windows-installer,
+#     linux-installers): the installers are built from that branch
+#   * "custom: installers-and-publish": the same, with the Publish step at the end
+#   * "custom: checks": the checks from .github/workflows/ci.yml
+#   * a pull request: the checks
+# An ordinary push to main starts nothing, to save build minutes: GitHub has already
+# checked the same commit.
+#
+# The "-self-hosted" pipelines do the same on your own runner, which uses no Bitbucket
+# build minutes (Repository settings > Runners, a Linux Docker runner).
+#
+# Repository variable (Repository settings > Repository variables):
+#   BITBUCKET_DOWNLOADS_TOKEN  secured; a repository access token with Repositories: Write.
+#                              Used only by the Publish step.
+
+image: ubuntu:24.04
+
+options:
+  max-time: 120
+
+clone:
+  depth: 1
+
+definitions:
+  caches:
+    cargo-crates:
+      key:
+        files:
+          - Cargo.lock
+      path: ~/.cargo/registry/cache
+    npm-cache:
+      key:
+        files:
+          - package-lock.json
+      path: ~/.npm
+    # The Microsoft C runtime and Windows SDK that cargo-xwin downloads.
+    windows-sdk:
+      key:
+        files:
+          - tools/pipelines/setup.sh
+      path: ~/.cache/cargo-xwin
+
+  steps:
+    # The checks (tools/pipelines/checks.sh). They never compile GlobalBoost Core or start
+    # a node or a miner.
+    - step: &check-frontend
+        name: "Checks: TypeScript (typecheck, tests, build)"
+        caches:
+          - npm-cache
+        script:
+          - bash tools/pipelines/checks.sh frontend
+
+    - step: &check-a11y
+        name: "Checks: accessibility audit (axe-core, WCAG 2.2 AA)"
+        caches:
+          - npm-cache
+        script:
+          - bash tools/pipelines/checks.sh a11y
+
+    - step: &check-rust
+        name: "Checks: Rust (format, Clippy, tests)"
+        size: 2x
+        caches:
+          - cargo-crates
+        script:
+          - bash tools/pipelines/checks.sh rust
+
+    - step: &check-msrv
+        name: "Checks: Rust minimum version"
+        size: 2x
+        caches:
+          - cargo-crates
+        script:
+          - bash tools/pipelines/checks.sh msrv
+
+    # The installers, with the ready-made node and miner (downloaded and checked, never
+    # compiled or started).
+    - step: &windows-installer
+        name: Windows installer
+        size: 2x
+        caches:
+          - cargo-crates
+          - npm-cache
+          - windows-sdk
+        script:
+          - bash tools/pipelines/build-installers.sh windows
+        artifacts:
+          - installers/**
+
+    - step: &linux-installers
+        name: Linux installers
+        size: 2x
+        caches:
+          - cargo-crates
+          - npm-cache
+        script:
+          - bash tools/pipelines/build-installers.sh linux
+        artifacts:
+          - installers/**
+
+    - step: &checksums
+        name: Checksums
+        script:
+          - bash tools/pipelines/checksums.sh
+        artifacts:
+          - installers/**
+
+    - step: &publish
+        name: Publish to Downloads
+        trigger: manual
+        script:
+          - bash tools/pipelines/setup.sh
+          - bash tools/pipelines/publish-bitbucket.sh
+
+pipelines:
+  pull-requests:
+    '**':
+      - parallel: &checks
+          - step: *check-frontend
+          - step: *check-a11y
+          - step: *check-rust
+          - step: *check-msrv
+
+  custom:
+    checks:
+      - parallel: *checks
+
+    # The same checks on your own runner, including the bsty-miner crate's tests.
+    checks-self-hosted:
+      - parallel:
+          - step:
+              <<: *check-frontend
+              runs-on: [self.hosted, linux]
+          - step:
+              <<: *check-a11y
+              runs-on: [self.hosted, linux]
+          - step:
+              <<: *check-rust
+              runs-on: [self.hosted, linux]
+              script:
+                - MINER_TESTS=1 bash tools/pipelines/checks.sh rust
+          - step:
+              <<: *check-msrv
+              runs-on: [self.hosted, linux]
+
+    windows-installer:
+      - step: *windows-installer
+      - step: *checksums
+
+    linux-installers:
+      - step: *linux-installers
+      - step: *checksums
+
+    installers:
+      - parallel:
+          - step: *windows-installer
+          - step: *linux-installers
+      - step: *checksums
+
+    installers-and-publish:
+      - parallel:
+          - step: *windows-installer
+          - step: *linux-installers
+      - step: *checksums
+      - step: *publish
+
+    installers-self-hosted:
+      - parallel:
+          - step:
+              <<: *windows-installer
+              runs-on: [self.hosted, linux]
+          - step:
+              <<: *linux-installers
+              runs-on: [self.hosted, linux]
+      - step:
+          <<: *checksums
+          runs-on: [self.hosted, linux]
+
+  tags:
+    'v*':
+      - parallel:
+          - step: *windows-installer
+          - step: *linux-installers
+      - step: *checksums
+      - step: *publish

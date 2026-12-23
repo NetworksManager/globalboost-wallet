@@ -7,7 +7,7 @@ tool=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/push.sh
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 pass=0
-unset GITHUB_ACTIONS MIRROR_USER MIRROR_TOKEN MIRROR_REPLACE_MAIN MIRROR_PUSH_OPTION MIRROR_SOURCE
+unset GITHUB_ACTIONS MIRROR_USER MIRROR_TOKEN MIRROR_REPLACE_MAIN MIRROR_PUSH_OPTION MIRROR_SOURCE MIRROR_TAG_PIPELINES_IF
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.org GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.org
 
@@ -99,15 +99,44 @@ out=$(MIRROR_REPLACE_MAIN=true mirror Behind "$t/behind.git")
 ok "with replace on a mirror that is only behind: it moves forward and nothing is renamed"
 
 # --- push option (GitLab's ci.skip) ------------------------------------------------------------
-git init -q --bare -b main "$t/options.git"
-git -C "$t/options.git" config receive.advertisePushOptions true
-mkdir -p "$t/options.git/hooks"
-# shellcheck disable=SC2016  # the hook must expand these itself
-printf '#!/bin/sh\necho "$GIT_PUSH_OPTION_COUNT $GIT_PUSH_OPTION_0" >> "%s/seen"\n' "$t" >"$t/options.git/hooks/pre-receive"
-chmod +x "$t/options.git/hooks/pre-receive"
+# The hook writes, for every branch or tag it receives, how many push options came with it.
+options_mirror() { # folder
+  git init -q --bare -b main "$1"
+  git -C "$1" config receive.advertisePushOptions true
+  mkdir -p "$1/hooks"
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\nwhile read -r _ _ ref; do echo "$ref ${GIT_PUSH_OPTION_COUNT:-0} ${GIT_PUSH_OPTION_0:-none}"; done >> "%s.seen"\n' "$1" >"$1/hooks/pre-receive"
+  chmod +x "$1/hooks/pre-receive"
+}
+options_mirror "$t/options.git"
 MIRROR_PUSH_OPTION=ci.skip mirror Options "$t/options.git" >/dev/null
-{ [ "$(sort -u "$t/seen")" = "1 ci.skip" ] && [ "$(wc -l <"$t/seen")" -ge 2 ]; } || fail "push option" "$(cat "$t/seen" 2>/dev/null)"
+{ grep -qx "refs/heads/main 1 ci.skip" "$t/options.git.seen" && grep -qx "refs/tags/v1 1 ci.skip" "$t/options.git.seen" &&
+  ! grep -qv " 1 ci.skip$" "$t/options.git.seen"; } || fail "push option" "$(cat "$t/options.git.seen" 2>/dev/null)"
 ok "the push option is sent with every push (main and each tag)"
+
+# A tag may start the mirror's pipeline only when its commit holds the named file.
+echo "builds installers" >"$t/work/pipeline-file"
+git -C "$t/work" add pipeline-file
+git -C "$t/work" commit -q -m "add the pipeline file"
+git -C "$t/work" tag v3
+git -C "$t/work" tag -a v4 -m "a release with notes"
+options_mirror "$t/tags.git"
+MIRROR_PUSH_OPTION=ci.skip MIRROR_TAG_PIPELINES_IF=pipeline-file mirror Tags "$t/tags.git" >/dev/null
+{ grep -qx "refs/heads/main 1 ci.skip" "$t/tags.git.seen" && grep -qx "refs/tags/v1 1 ci.skip" "$t/tags.git.seen" &&
+  grep -qx "refs/tags/v3 0 none" "$t/tags.git.seen" && grep -qx "refs/tags/v4 0 none" "$t/tags.git.seen"; } ||
+  fail "tags that may start a pipeline" "$(cat "$t/tags.git.seen" 2>/dev/null)"
+ok "a tag whose commit holds the named file is pushed without the option; main and older tags keep it"
+
+git -C "$t/work" checkout -q -b diverged "$first"
+commit "$t/work" "only here" >/dev/null
+git -C "$t/work" checkout -q main
+git -C "$t/tags.git" update-ref refs/heads/main "$(tip "$t/work" refs/heads/diverged)" 2>/dev/null ||
+  git -C "$t/work" push -q "$t/tags.git" +diverged:main
+: >"$t/tags.git.seen"
+MIRROR_PUSH_OPTION=ci.skip MIRROR_TAG_PIPELINES_IF=pipeline-file MIRROR_REPLACE_MAIN=true mirror Tags "$t/tags.git" >/dev/null
+{ [ "$(wc -l <"$t/tags.git.seen")" -eq 2 ] && ! grep -qv " 1 ci.skip$" "$t/tags.git.seen" &&
+  grep -q "^refs/heads/before-github-" "$t/tags.git.seen"; } || fail "replace with the push option" "$(cat "$t/tags.git.seen" 2>/dev/null)"
+ok "with replace: the kept branch and the new main are both pushed with the option"
 
 # --- no token ------------------------------------------------------------------------------------
 out=$(mirror NoToken "https://example.invalid/group/project.git")
@@ -126,7 +155,7 @@ ok "the helper stores nothing"
 # With a token set the same commands run through the helper; the output never holds the token.
 git init -q --bare -b main "$t/withtoken.git"
 out=$(MIRROR_USER=oauth2 MIRROR_TOKEN=s3cret-value mirror WithToken "$t/withtoken.git")
-{ [ "$(tip "$t/withtoken.git" refs/heads/main)" = "$third" ] && ! grep -q "s3cret-value" <<<"$out"; } || fail "with a token" "$out"
+{ [ "$(tip "$t/withtoken.git" refs/heads/main)" = "$(tip "$t/work" refs/heads/main)" ] && ! grep -q "s3cret-value" <<<"$out"; } || fail "with a token" "$out"
 if grep -nE 'https://[^"]*\$\{?MIRROR_TOKEN|(echo|say|note|warn|die)[^|]*\$\{?MIRROR_TOKEN' "$tool"; then
   fail "token" "the token is written into an address or a message"
 fi

@@ -14,8 +14,17 @@ name: Mirror to GitLab and Bitbucket
 # "replace main" ticked: the old main is first kept there as a branch named
 # before-github-<date>.
 #
-# Pushes to GitLab carry the push option ci.skip, so they do not start GitLab pipelines
-# (.gitlab-ci.yml has jobs that build and run the node and the miner).
+# What the mirrors do with it (their own pipelines, .gitlab-ci.yml and
+# bitbucket-pipelines.yml): a version tag builds installers there, with the ready-made node
+# and miner. A push to main starts nothing there.
+#
+# Pushes to GitLab carry the push option ci.skip, which keeps a push from starting a
+# pipeline. The one exception is a tag whose commit holds tools/pipelines/build-installers.sh:
+# from that commit on, .gitlab-ci.yml only packages the ready-made node and miner. Older
+# commits (the v0.2.0 tag, and the old main that "replace main" keeps as a branch) carry a
+# .gitlab-ci.yml with jobs that build and run the node and the miner, so they must never
+# start a pipeline. Bitbucket needs no such option: those older commits hold no
+# bitbucket-pipelines.yml that would run for them.
 
 on:
   push:
@@ -56,12 +65,14 @@ jobs:
             user: ${{ vars.GITLAB_MIRROR_USER || 'oauth2' }}
             token: GITLAB_MIRROR_TOKEN
             push_option: ci.skip
+            tag_pipelines_if: tools/pipelines/build-installers.sh
           - name: Bitbucket
             host: bitbucket.org
             project: ${{ vars.BITBUCKET_MIRROR_PROJECT || 'globalboost/globalboost-wallet' }}
             user: ${{ vars.BITBUCKET_MIRROR_USER || 'x-token-auth' }}
             token: BITBUCKET_MIRROR_TOKEN
             push_option: ''
+            tag_pipelines_if: ''
     steps:
       - uses: actions/checkout@v6
         with:
@@ -79,6 +90,7 @@ jobs:
           MIRROR_USER: ${{ matrix.user }}
           MIRROR_TOKEN: ${{ secrets[matrix.token] }}
           MIRROR_PUSH_OPTION: ${{ matrix.push_option }}
+          MIRROR_TAG_PIPELINES_IF: ${{ matrix.tag_pipelines_if }}
           MIRROR_REPLACE_MAIN: ${{ github.event_name == 'workflow_dispatch' && inputs.replace_main }}
           MIRROR_NAME: ${{ matrix.name }}
           MIRROR_ADDRESS: https://${{ matrix.host }}/${{ matrix.project }}.git
