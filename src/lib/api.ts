@@ -179,6 +179,12 @@ export const api = {
   ordMessagingKey: () => call<{ key: string }>('ord_messaging_key'),
   ordUnseal: (id: string, passphrase?: string) => call<T.Unsealed>('ord_unseal', { id, passphrase: passphrase ?? null }),
   ordUnsealClose: () => call<void>('ord_unseal_close'),
+  /** Content bytes for what is not loaded straight from ordcontent:// (text, PDF, audio, video). */
+  ordContent: (path: string) => call<T.ContentBytes>('ord_content', { path }),
+  ordSaveContent: (path: string, destination: string) => call<void>('ord_save_content', { path, destination }),
+  // marketplace
+  marketReviewOffer: (text: string) => call<T.SellOffer>('market_review_offer', { text }),
+  marketSignOffer: (expected: string, allowExternalPayout: boolean) => call<{ psbt: string }>('market_sign_offer', { expected, allowExternalPayout }),
   // AI
   aiDiscover: () => call<T.AiEndpoint[]>('ai_discover'),
   aiModels: (baseUrl: string) => call<string[]>('ai_models', { baseUrl }),

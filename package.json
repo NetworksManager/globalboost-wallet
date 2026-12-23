@@ -25,6 +25,7 @@
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
     "lucide-react": "0.468.0",
+    "pdfjs-dist": "6.5.438",
     "qrcode": "1.5.4",
     "react": "19.1.0",
     "react-dom": "19.1.0"

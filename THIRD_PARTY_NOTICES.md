@@ -16,6 +16,7 @@ GlobalBoost Wallet is MIT licensed, except the room software in `vendor/mirotalk
 | React, React DOM | MIT | UI |
 | @noble/curves, @noble/hashes, @noble/ciphers, @scure/base | MIT | Offline crypto |
 | qrcode | MIT | QR codes |
+| pdf.js (`pdfjs-dist`) | Apache-2.0 | PDF inscriptions, drawn in a sandboxed frame |
 | lucide-react | ISC | Icons |
 | Atkinson Hyperlegible (via @fontsource) | SIL Open Font License 1.1 | UI font |
 | axe-core (development only) | MPL-2.0 | Accessibility audit |

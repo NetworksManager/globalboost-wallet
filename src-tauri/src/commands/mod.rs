@@ -5,8 +5,10 @@
 pub mod ai;
 pub mod app;
 pub mod boostr;
+pub mod content;
 pub mod inscribe;
 pub mod labels;
+pub mod market;
 pub mod miner;
 pub mod multisig;
 pub mod node;

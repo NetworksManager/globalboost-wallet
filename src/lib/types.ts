@@ -703,6 +703,25 @@ export interface WalletInscriptions {
   found_locally?: number;
 }
 
+export interface ContentBytes {
+  content_type: string;
+  body_base64: string;
+  size: number;
+}
+
+// ---- Marketplace ----
+
+/** A checked, unsigned sell offer (see src-tauri/src/commands/market.rs). */
+export interface SellOffer {
+  psbt: string;
+  outpoint: string;
+  coin_value: Boosts;
+  price: Boosts;
+  payout_address: string;
+  payout_mine: boolean;
+  inscriptions: InscriptionCard[];
+}
+
 // ---- Inscribing ----
 
 export const SEALED_CONTENT_TYPE = 'application/x-bsty-sealed';

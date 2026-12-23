@@ -203,3 +203,12 @@ recovery. Never keys.
   test inscription as intended (content, content types, CBOR metadata, metaprotocol,
   parent and delegate ids, private note, reinscription).
 * `src/modules/ordinals/inscribe.test.tsx` and the accessibility audit cover the screens.
+
+## Viewing and selling
+
+* `ord_content(path)` and `ord_save_content(path, destination)` give the wallet window the
+  bytes of `/content/<id>`, `/draft/...` and `/unsealed/...` (8 MB to view, 64 MB to save).
+* `market_review_offer(text)` and `market_sign_offer(expected, allow_external_payout)` back
+  *Ordinals > List for sale*. Signing is `walletprocesspsbt` with
+  `SINGLE|ANYONECANPAY`, `finalize=false` and no derivation paths. See the checks in
+  [SECURITY.md](SECURITY.md).

@@ -6,6 +6,8 @@ mod error;
 mod inscribe_regtest;
 mod inscriptions;
 mod labels;
+#[cfg(test)]
+mod market_regtest;
 mod payjoin;
 #[cfg(test)]
 mod payjoin_regtest;
@@ -241,6 +243,10 @@ pub fn run() {
             commands::ordinals::ord_wallet_inscriptions,
             commands::ordinals::ord_plan_transfer,
             commands::ordinals::ord_build_transfer,
+            commands::market::market_review_offer,
+            commands::market::market_sign_offer,
+            commands::content::ord_content,
+            commands::content::ord_save_content,
             commands::inscribe::ord_inscribe_prepare,
             commands::inscribe::ord_inscribe_draft,
             commands::inscribe::ord_inscribe_sign,

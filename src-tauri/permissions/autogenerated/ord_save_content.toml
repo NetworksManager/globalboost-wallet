@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ord-save-content"
+description = "Enables the ord_save_content command without any pre-configured scope."
+commands.allow = ["ord_save_content"]
+
+[[permission]]
+identifier = "deny-ord-save-content"
+description = "Denies the ord_save_content command without any pre-configured scope."
+commands.deny = ["ord_save_content"]
