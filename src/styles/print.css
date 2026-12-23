@@ -3,8 +3,8 @@
 
 @media print {
   @page { margin: 12mm; }
-  html { font-size: 11pt; }
-  body { background: #fff !important; color: #000 !important; }
+  html { font-size: 11pt; color-scheme: light !important; }
+  html, body { background: #fff !important; color: #000 !important; }
   .app > *:not(.main), .topbar, .sidebar, .no-print, .toasts, .tabs, .page-head { display: none !important; }
   .app { display: block; }
   .main { padding: 0; max-width: none; }
@@ -19,6 +19,7 @@
   .paper .val { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 9pt; word-break: break-all; max-width: 60mm; }
   .paper .mid { text-align: center; }
   .paper .mid img { width: 22mm; height: 22mm; }
+  .paper .mid img.art { width: 38mm; height: 38mm; border-radius: 2mm; }
   .paper .warn { font-size: 8pt; }
   .paper .qr { border: 0; padding: 0; }
 }
@@ -33,5 +34,6 @@
 .paper-preview .val { font-family: var(--font-mono); font-size: 0.8rem; word-break: break-all; max-width: 15rem; }
 .paper-preview .mid { text-align: center; display: grid; justify-items: center; gap: var(--space-2); }
 .paper-preview .mid img { width: 5rem; height: 5rem; }
+.paper-preview .mid img.art { width: 9rem; height: 9rem; border-radius: var(--radius-sm); }
 .paper-preview .qr { border: 0; padding: 0; }
 @media (max-width: 900px) { .paper-preview { grid-template-columns: 1fr; } }

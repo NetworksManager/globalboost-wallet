@@ -223,6 +223,12 @@ addresses, current WIF plus reading of 0.16/0.17 WIF, BIP38 (non-EC-multiply, sc
 combination, Shamir split over GF(256) (`bstyss1-…` shares with checksums), and print
 layout. Private keys are hidden on screen until the user chooses to show them.
 
+The user's own art on printed wallets goes through `src/lib/image.ts`, a port of the BSTY Paper
+Wallet's resizer: a canvas in the web view, longest side 1800 pixels, JPEG or (with transparency,
+or when tiny) PNG. Inscribe uses the same helper with a byte limit. Pictures come from a file or
+the clipboard, never from a web address, so the content security policy needs no exception. Files
+dropped on the window do not reach the page: Tauri handles them (`dragDropEnabled`).
+
 ### Private AI Studio
 
 The panel streams chat through `bsty-ai` (Tauri events `ai-delta`) and can compare two
