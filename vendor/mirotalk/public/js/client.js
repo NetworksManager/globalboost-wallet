@@ -129,6 +129,10 @@ const wbPdfInput = 'application/pdf';
 // Per-page image budget (data URL chars), well under the server's 2 MB whiteboard message cap
 const wbPdfMaxPageChars = 600_000;
 const wbImageInput = 'image/*';
+// [GlobalBoost] Pictures put on the whiteboard or behind the camera are resized to this (longest side, in pixels)
+const imageMaxSide = 1800;
+// [GlobalBoost] Budget of a whiteboard picture: as a data URL it is about as long as a PDF page (wbPdfMaxPageChars)
+const wbImageMaxBytes = 450_000;
 
 // Reference dimensions for whiteboard (16:9 aspect ratio)
 const wbReferenceWidth = 1920;
@@ -3806,6 +3810,13 @@ async function useCameraBackgroundFile(file) {
     if ((!isImage && !isVideo) || file.size > (isVideo ? 50 : 10) * 1024 * 1024) {
         setBackgroundError('Choose a PNG, JPEG or WebP image up to 10 MB, or an MP4 or WebM video up to 50 MB.');
         return;
+    }
+    if (isImage) {
+        // [GlobalBoost] A photo in full size is slow to draw behind every camera frame
+        backgroundEffectsBusy = true;
+        updateBackgroundControls();
+        file = await downsizeImage(file);
+        backgroundEffectsBusy = false;
     }
     const url = URL.createObjectURL(file);
     if (await selectCameraBackgroundImage({ type: 'custom', url, ...(isVideo && { video: true }) })) {
@@ -21515,12 +21526,56 @@ async function setupFileSelection(title, accept, renderToCanvas) {
 }
 
 /**
+ * [GlobalBoost] Make a picture small enough to share: at most imageMaxSide pixels on its longest side and, with maxBytes,
+ * smaller still until it fits. JPEG, or PNG when it has transparent parts. Drawn on a canvas in this browser.
+ * A picture that already fits, or that the browser cannot open, is returned as it is.
+ * @param {File|Blob} file
+ * @param {number} [maxBytes]
+ * @returns {Promise<File|Blob>}
+ */
+async function downsizeImage(file, maxBytes = Infinity) {
+    const url = URL.createObjectURL(file);
+    try {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        const longest = Math.max(image.naturalWidth, image.naturalHeight);
+        if (!longest || (longest <= imageMaxSide && file.size <= maxBytes)) return file;
+
+        for (let side = Math.min(longest, imageMaxSide); ;) {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round((image.naturalWidth * side) / longest));
+            canvas.height = Math.max(1, Math.round((image.naturalHeight * side) / longest));
+            const context = canvas.getContext('2d');
+            context.imageSmoothingQuality = 'high';
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+            let isOpaque = true;
+            // Not 255: WebKit's high quality scaling leaves 254 in pictures that are fully opaque
+            for (let i = 3; i < data.length && isOpaque; i += 4) isOpaque = data[i] >= 250;
+            const type = isOpaque ? 'image/jpeg' : 'image/png';
+            const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, 0.85));
+            if (!blob) return file;
+            if (blob.size <= maxBytes || side <= 64) return blob;
+            side = Math.floor(side * Math.min(0.9, Math.max(0.5, Math.sqrt(maxBytes / blob.size))));
+        }
+    } catch (error) {
+        console.warn('Unable to resize the picture, using it as it is', error);
+        return file;
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+/**
  * Render Image file to Canvas
+ * [GlobalBoost] made small enough to send to everyone in the room (the server drops whiteboard messages over 2 MB)
  * @param {object} wbCanvasImg
  * @param {{x: number, y: number}} [point] scene position (drop point), defaults to the visible board center
  */
-function renderImageToCanvas(wbCanvasImg, point) {
+async function renderImageToCanvas(wbCanvasImg, point) {
     if (wbCanvasImg && wbCanvasImg.size > 0) {
+        const picture = await downsizeImage(wbCanvasImg, wbImageMaxBytes);
         let reader = new FileReader();
         reader.onload = function (event) {
             let imgObj = new Image();
@@ -21531,7 +21586,7 @@ function renderImageToCanvas(wbCanvasImg, point) {
                 addWbCanvasObj(image, point);
             };
         };
-        reader.readAsDataURL(wbCanvasImg);
+        reader.readAsDataURL(picture);
     }
 }
 

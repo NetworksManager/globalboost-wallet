@@ -439,6 +439,8 @@ describe('client camera background integration', () => {
             videoFpsSelect: { selectedIndex: 0 },
             screenFpsSelect: { selectedIndex: 0 },
             logStreamSettingsInfo() {},
+            // [GlobalBoost] tested on its own in test-gbImageResize.js
+            downsizeImage: sinon.spy(async (file) => file),
             setTimeout,
             clearTimeout,
         });

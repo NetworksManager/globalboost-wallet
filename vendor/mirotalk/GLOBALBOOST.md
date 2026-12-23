@@ -173,6 +173,8 @@ npm test          # upstream suite plus the files below
 - `tests/test-gbIce.js`: the relay list (several TURN addresses, a login that expires in
   the form coturn checks, the secret never sent, published or logged, `/gb/info` saying
   whether a TCP relay is offered).
+- `tests/test-gbImageResize.js`: the picture resizer for the whiteboard and the camera
+  background (section 8).
 - `tests/test-chatMessageActions.js` (upstream) has one added case for the keep action.
 - Removed with the features they tested: `test-recordingAudioMix.js`,
   `test-recordingExit.js`, `test-whisper.js`.
@@ -191,6 +193,18 @@ built one fixed list in `server.js`. Two additions, both off unless configured:
 
 `/gb/info` gained `relay_tcp` and `relay_udp` (true or false, no addresses). The wallet
 repository's `deploy/room-server/` sets all of this up with coturn.
+
+## 8. Pictures are resized before they are used
+
+`downsizeImage()` in `public/js/client.js` draws a picture on a canvas in the browser with its
+longest side at 1800 pixels or less:
+
+- **Whiteboard**: also at most 450 KB. The server drops whiteboard messages over 2 MB, so a
+  phone photo used to appear only for the person who added it.
+- **Camera background**: a photo in full size was drawn behind every camera frame.
+
+Room backgrounds were already resized upstream (`roomBackground.js`). Files sent with file
+sharing are not touched: they arrive exactly as they were.
 
 ## Known gaps
 

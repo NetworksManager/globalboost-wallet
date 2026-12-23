@@ -373,7 +373,7 @@ What was run for this version, and what was not. Commands are in
 
 | What | Result |
 |---|---|
-| Room software (`vendor/mirotalk`, `npm test`): upstream's suite plus recording audit, no third parties, the wallet bridge, identity claims on the server and in the page, the relay list with expiring logins | 1,122 passing |
+| Room software (`vendor/mirotalk`, `npm test`): upstream's suite plus recording audit, no third parties, the wallet bridge, identity claims on the server and in the page, the relay list with expiring logins | 1,130 passing |
 | `bsty-rooms`: policy, CSP, launch script, the Windows web view's command line, invitation rules, proofs against fixed values computed independently | 41 passing |
 | Wallet backend: sessions verifying each other, invitations sealed with real private notes, room requests, the room window's capability file, serving the embedded client | 34 passing |
 | Wallet UI: start, join, invitations, payments, tips, kept messages, fallbacks | 107 passing (35 for rooms) |
