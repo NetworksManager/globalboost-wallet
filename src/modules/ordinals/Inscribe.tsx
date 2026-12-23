@@ -12,6 +12,7 @@ import { api, isTauri, pickFile, saveText } from '../../lib/api';
 import { decodeAddress } from '../../lib/bsty/address';
 import { PARAMS } from '../../lib/bsty/params';
 import { dateTime, formatAmount, formatBytes, shortId } from '../../lib/format';
+import { downsizeImage, imageSize, isStillPicture, MAX_SIDE } from '../../lib/image';
 import { useLoad } from '../../lib/useLoad';
 import type { InscribeDraft, InscribeItemRequest, InscribeRecord, InscriptionCard, Network } from '../../lib/types';
 import { Button, Callout, Chunked, CopyButton, Dialog, Empty, Field, Pill, QrCode, Segmented } from '../../ui';
@@ -20,6 +21,8 @@ import { InscriptionContent, kindFor } from './Viewer';
 
 /** Largest content one standard reveal holds (bsty_ordinals::inscribe::MAX_CONTENT_BYTES). */
 export const MAX_CONTENT = 390_000;
+/** Pictures are resized to this, so they also fit after they are padded and encrypted as a private note. */
+const RESIZED_CONTENT = 370_000;
 const TEXT_FORMATS = [
   { id: 'text/plain;charset=utf-8', label: 'Plain text' },
   { id: 'text/markdown;charset=utf-8', label: 'Markdown' },
@@ -35,13 +38,26 @@ const EXT_TYPES: Record<string, string> = {
   json: 'application/json', pdf: 'application/pdf', mp3: 'audio/mpeg', wav: 'audio/wav', mp4: 'video/mp4', webm: 'video/webm', glb: 'model/gltf-binary',
 };
 
+interface ItemFile { name: string; size: number; b64: string; url: string | null }
+
+/** A picture that was too big and got a smaller copy. */
+interface ResizedPicture {
+  using: 'smaller' | 'original';
+  smaller: { file: ItemFile; contentType: string };
+  /** Null when the original is over the limit of one inscription. */
+  original: { file: ItemFile; contentType: string } | null;
+  from: { width: number; height: number; size: number };
+  to: { width: number; height: number };
+}
+
 interface ItemState {
   key: number;
   kind: 'text' | 'file' | 'delegate';
   text: string;
   format: TextFormat;
-  file: { name: string; size: number; b64: string; url: string | null } | null;
+  file: ItemFile | null;
   contentType: string;
+  resized: ResizedPicture | null;
   delegate: string;
   destMode: 'mine' | 'other';
   destination: string;
@@ -58,7 +74,7 @@ interface ItemState {
 
 let nextKey = 1;
 const newItem = (): ItemState => ({
-  key: nextKey++, kind: 'text', text: '', format: 'text/plain;charset=utf-8', file: null, contentType: '', delegate: '',
+  key: nextKey++, kind: 'text', text: '', format: 'text/plain;charset=utf-8', file: null, contentType: '', resized: null, delegate: '',
   destMode: 'mine', destination: '', privacy: 'public', recipients: '', includeSelf: true, usePassphrase: false, passphrase: '', passphrase2: '', pad: true,
   metadata: '', metaprotocol: '',
 });
@@ -112,6 +128,40 @@ function itemErrors(it: ItemState, network: Network): Record<string, string> {
   return e;
 }
 
+const toBase64 = (blob: Blob) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => { const data = String(reader.result); resolve(data.slice(data.indexOf(',') + 1)); };
+  reader.onerror = () => reject(new Error('This file could not be read. Try again, or copy it somewhere else first.'));
+  reader.readAsDataURL(blob);
+});
+
+/**
+ * The chosen file, ready to inscribe. A photo that is over the limit of one inscription or
+ * larger than MAX_SIDE gets a smaller copy, which is used unless the user picks the original.
+ * Every other file is kept byte for byte.
+ */
+async function readItemFile(f: File): Promise<Pick<ItemState, 'file' | 'contentType' | 'resized'>> {
+  const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
+  const contentType = EXT_TYPES[ext] ?? (f.type || 'application/octet-stream');
+  const original = async () => ({ file: { name: f.name, size: f.size, b64: await toBase64(f), url: contentType.startsWith('image/') ? URL.createObjectURL(f) : null }, contentType });
+  try {
+    const picture = new Blob([f], { type: contentType });
+    const from = (await isStillPicture(f, contentType)) ? await imageSize(picture) : null;
+    if (from && (f.size > MAX_CONTENT || Math.max(from.width, from.height) > MAX_SIDE)) {
+      const small = await downsizeImage(picture, { maxBytes: RESIZED_CONTENT });
+      if (small.bytes < f.size) {
+        const smaller = { file: { name: f.name, size: small.bytes, b64: small.src.slice(small.src.indexOf(',') + 1), url: small.src }, contentType: small.type };
+        const resized: ResizedPicture = {
+          using: 'smaller', smaller, original: f.size <= MAX_CONTENT ? await original() : null,
+          from: { ...from, size: f.size }, to: { width: small.width, height: small.height },
+        };
+        return { ...smaller, resized };
+      }
+    }
+  } catch { /* This web view can't open the picture: keep the file as it is. */ }
+  return { ...(await original()), resized: null };
+}
+
 function toRequest(it: ItemState): InscribeItemRequest {
   const body = it.kind === 'text' ? base64.encode(utf8(it.text)) : it.kind === 'file' ? it.file?.b64 ?? null : null;
   return {
@@ -137,17 +187,23 @@ function ItemEditor({ it, n, total, network, onChange, onRemove, showErrors }: {
   if (it.destMode === 'other' && it.destination.trim()) {
     try { notTaproot = decodeAddress(it.destination.trim(), PARAMS[network]).kind !== 'p2tr'; } catch { /* shown as error */ }
   }
-  const readFile = (f: File) => {
-    const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
-    const reader = new FileReader();
-    reader.onload = () => {
-      const data = String(reader.result);
-      const b64 = data.slice(data.indexOf(',') + 1);
-      if (it.file?.url) URL.revokeObjectURL(it.file.url);
-      const ct = EXT_TYPES[ext] ?? (f.type || 'application/octet-stream');
-      onChange({ file: { name: f.name, size: f.size, b64, url: ct.startsWith('image/') ? URL.createObjectURL(f) : null }, contentType: ct });
-    };
-    reader.readAsDataURL(f);
+  const latest = useRef(0);
+  const [reading, setReading] = useState(false);
+  const [readErr, setReadErr] = useState<string | null>(null);
+  const readFile = async (f: File) => {
+    const mine = ++latest.current;
+    for (const old of [it.file, it.resized?.original?.file]) if (old?.url) URL.revokeObjectURL(old.url);
+    onChange({ file: null, contentType: '', resized: null });
+    setReading(true);
+    setReadErr(null);
+    try {
+      const read = await readItemFile(f);
+      if (mine === latest.current) onChange(read);
+    } catch (e) {
+      if (mine === latest.current) setReadErr((e as Error).message);
+    } finally {
+      if (mine === latest.current) setReading(false);
+    }
   };
   const bytes = itemBytes(it);
   const kind = it.kind === 'text' ? kindFor(it.format) : kindFor(it.contentType);
@@ -182,10 +238,30 @@ function ItemEditor({ it, n, total, network, onChange, onRemove, showErrors }: {
       {it.kind === 'file' && (
         <>
           <div className="row">
-            <input ref={fileInput} id={`${p}-file`} type="file" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ''; }} />
-            <Button icon={<FileUp aria-hidden="true" />} onClick={() => fileInput.current?.click()}>{it.file ? 'Choose another file' : 'Choose a file'}</Button>
-            {it.file ? <span><strong>{it.file.name}</strong> <span className="muted">({formatBytes(it.file.size)})</span></span> : <span className="muted">Images (PNG, WebP, GIF, SVG), text, HTML, JSON, PDF, audio, video or 3D models.</span>}
+            <input ref={fileInput} id={`${p}-file`} type="file" className="sr-only" aria-label="File to inscribe" onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ''; }} />
+            <Button icon={<FileUp aria-hidden="true" />} busy={reading} onClick={() => fileInput.current?.click()}>{it.file ? 'Choose another file' : 'Choose a file'}</Button>
+            {it.file ? <span><strong>{it.file.name}</strong> <span className="muted">({formatBytes(it.file.size)})</span></span> : <span className="muted">Images (PNG, JPG, WebP, GIF, SVG), text, HTML, JSON, PDF, audio, video or 3D models. Large photos are made smaller to fit; animations and SVG files are kept as they are.</span>}
+            <span aria-live="polite">{reading ? 'Reading the file...' : ''}</span>
           </div>
+          {it.resized && (
+            <Callout kind="info" title={it.resized.using === 'smaller' ? 'This picture was made smaller' : 'The original will be inscribed'}>
+              <p>
+                The original is {it.resized.from.width} × {it.resized.from.height} pixels ({formatBytes(it.resized.from.size)}). The smaller copy is {it.resized.to.width} × {it.resized.to.height} pixels ({formatBytes(it.resized.smaller.file.size)}).{' '}
+                {it.resized.original
+                  ? 'The smaller copy costs less to inscribe. It also leaves out hidden camera data, such as where a photo was taken. The original keeps it.'
+                  : `The original does not fit: one inscription holds at most ${formatBytes(MAX_CONTENT)}. The copy leaves out hidden camera data, such as where a photo was taken.`}
+              </p>
+              {it.resized.original && (
+                <Segmented
+                  label={`Version of the picture to inscribe${total > 1 ? ` as inscription ${n + 1}` : ''}`}
+                  value={it.resized.using}
+                  onChange={(using) => { const r = it.resized!; const v = using === 'original' ? r.original! : r.smaller; onChange({ ...v, resized: { ...r, using } }); }}
+                  options={[{ id: 'smaller', label: 'Smaller copy' }, { id: 'original', label: 'Original' }]}
+                />
+              )}
+            </Callout>
+          )}
+          {readErr && <div className="field"><div className="error" role="alert">{readErr}</div></div>}
           {(errs.file || errs.size) && <div className="field"><div className="error" role="alert">{errs.file ?? errs.size}</div></div>}
           {it.file && (
             <Field label="Content type" htmlFor={`${p}-ct`} error={errs.contentType} hint="How viewers show it. Detected from the file name; change it only if you know it is wrong.">

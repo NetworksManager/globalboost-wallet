@@ -64,6 +64,11 @@ Reveal, plain                         Reveal, with a parent
   (cursed before the jubilee); the review lists these risks.
 * Each reveal must stay under 400,000 weight units; the wallet allows up to 390,000 bytes
   of content per inscription and warns above 100 KB.
+* A photo (PNG, JPEG, WebP or AVIF) over that limit, or with a side over 1800 pixels, gets a
+  smaller copy (`src/lib/image.ts`): at most 1800 pixels and 370,000 bytes, so that it still
+  fits after padding and encryption as a private note. The form shows both sizes and inscribes
+  the copy unless the user picks the original, which is offered when it fits. The copy has no
+  EXIF data. Animations, GIF, SVG and every other file are inscribed byte for byte.
 
 ## 3. Review, sign, broadcast
 

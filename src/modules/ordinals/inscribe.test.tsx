@@ -2,13 +2,14 @@
 // the same checks and wording as src-tauri/src/commands/inscribe.rs. The mock wallet
 // starts locked. The transaction logic itself is tested against GlobalBoost Core in
 // crates/bsty-ordinals/tests/regtest.rs.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AppProvider } from '../../lib/appstate';
 import { App } from '../../App';
 import { invoke, MOCK_MESSAGING_KEY, resetMockInscribe } from '../../lib/mock';
 import type { PsbtView, Settings } from '../../lib/types';
 import { PsbtDetails } from '../wallet/PsbtDetails';
+import * as image from '../../lib/image';
 
 beforeEach(async () => {
   resetMockInscribe();
@@ -50,6 +51,66 @@ async function unlock() {
   fireEvent.change(within(d).getByLabelText('Wallet password'), { target: { value: 'secret password' } });
   await act(async () => fireEvent.click(within(d).getByRole('button', { name: 'Unlock for 5 minutes' })));
 }
+
+// jsdom's Blob has no arrayBuffer().
+Blob.prototype.arrayBuffer ??= function (this: Blob) {
+  return new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result as ArrayBuffer); r.readAsArrayBuffer(this); });
+};
+
+// The drawing needs a canvas, which jsdom does not have: see tools/e2e/image_resize.py.
+describe('pictures to inscribe', () => {
+  const small = { src: `data:image/jpeg;base64,${btoa('small copy')}`, type: 'image/jpeg' as const, bytes: 10, width: 1800, height: 1350 };
+  const chooseFile = async (f: File) => {
+    await choose('Image or file');
+    await act(async () => { fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [f] } }); });
+  };
+  beforeEach(() => {
+    URL.createObjectURL ??= () => 'blob:original';
+    URL.revokeObjectURL ??= () => {};
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('makes a large photo smaller, and the original can still be chosen', async () => {
+    vi.spyOn(image, 'imageSize').mockResolvedValue({ width: 4000, height: 3000 });
+    const downsize = vi.spyOn(image, 'downsizeImage').mockResolvedValue(small);
+    await openInscribe();
+    await chooseFile(new File([new Uint8Array(200_000)], 'photo.png', { type: 'image/png' }));
+    expect(await screen.findByText('This picture was made smaller')).toBeTruthy();
+    expect(screen.getByText(/The original is 4000 × 3000 pixels \(195\.3 KB\)\. The smaller copy is 1800 × 1350 pixels \(10 bytes\)/)).toBeTruthy();
+    expect((screen.getByLabelText('Content type') as HTMLInputElement).value).toBe('image/jpeg');
+    expect(downsize.mock.calls[0][1]!.maxBytes).toBeLessThan(390_000);
+
+    await choose('Original');
+    expect(screen.getByText('The original will be inscribed')).toBeTruthy();
+    expect((screen.getByLabelText('Content type') as HTMLInputElement).value).toBe('image/png');
+    expect(screen.getByText('(195.3 KB)', { selector: '.muted' })).toBeTruthy();
+    await choose('Smaller copy');
+    expect((screen.getByLabelText('Content type') as HTMLInputElement).value).toBe('image/jpeg');
+  });
+
+  it('does not offer an original that cannot fit in one inscription', async () => {
+    vi.spyOn(image, 'imageSize').mockResolvedValue({ width: 4000, height: 3000 });
+    vi.spyOn(image, 'downsizeImage').mockResolvedValue(small);
+    await openInscribe();
+    await chooseFile(new File([new Uint8Array(500_000)], 'photo.jpg', { type: 'image/jpeg' }));
+    expect(await screen.findByText(/The original does not fit/)).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'Original' })).toBeNull();
+  });
+
+  it('keeps small pictures, animations and SVG byte for byte', async () => {
+    vi.spyOn(image, 'imageSize').mockResolvedValue({ width: 600, height: 600 });
+    const downsize = vi.spyOn(image, 'downsizeImage').mockResolvedValue(small);
+    await openInscribe();
+    for (const [name, type] of [['art.jpg', 'image/jpeg'], ['dance.gif', 'image/gif'], ['logo.svg', 'image/svg+xml']]) {
+      await chooseFile(new File(['pixels'], name, { type }));
+      expect(await screen.findByText(name)).toBeTruthy();
+      expect((screen.getByLabelText('Content type') as HTMLInputElement).value).toBe(type);
+      expect(screen.getByText('(6 bytes)')).toBeTruthy();
+    }
+    expect(downsize).not.toHaveBeenCalled();
+    expect(screen.queryByText('This picture was made smaller')).toBeNull();
+  });
+});
 
 describe('inscribing', () => {
   it('text: prepare, review what becomes public, sign after unlocking, broadcast', async () => {

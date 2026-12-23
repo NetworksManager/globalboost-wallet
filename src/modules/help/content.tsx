@@ -238,7 +238,7 @@ export const ARTICLES: Article[] = [
         </ol>
         <h2>Creating an inscription</h2>
         <ol>
-          <li>Open <em>Ordinals &gt; Inscribe</em>. Write text, choose an image or any file, or point to an existing inscription (a delegate, which costs much less).</li>
+          <li>Open <em>Ordinals &gt; Inscribe</em>. Write text, choose an image or any file, or point to an existing inscription (a delegate, which costs much less). A large photo gets a smaller copy that fits and costs less; you can pick the original instead when it fits.</li>
           <li>Choose who receives it (this wallet by default) and whether it is public or a private note.</li>
           <li>Optionally pick a <em>parent</em> you own: the new inscriptions become its children, which proves who made them. Several inscriptions can be made at once.</li>
           <li><em>Prepare and review</em> shows the two kinds of transaction: the <strong>commit</strong>, paid by your wallet, and one <strong>reveal</strong> per inscription. You see every input and output, the fees, what becomes public, and where each inscription lands.</li>
@@ -269,6 +269,7 @@ export const ARTICLES: Article[] = [
         <ol>
           <li>For large amounts, disconnect the computer from the internet.</li>
           <li>Open <em>Paper wallet &gt; Print wallets</em>. Optionally protect each key with a passphrase (BIP38).</li>
+          <li>To print your own picture in place of the logo, select <em>Add art</em> or paste a picture. Large photos are made smaller for you, and the picture never leaves this computer.</li>
           <li>Select <em>Generate</em>, then <em>Print</em>. Print on a printer connected by cable, not a shared or cloud printer.</li>
           <li>Send a small amount to the address first and check it arrives.</li>
         </ol>
