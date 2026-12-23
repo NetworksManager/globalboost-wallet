@@ -35,14 +35,11 @@ the repository variable `RUN_NODE_AND_MINER_ON_GITHUB_SERVERS` is `true`. Leave 
 as on Bitbucket's cloud runners, and run those on your own computer or runner with the
 commands in this document. See [RELEASING.md](RELEASING.md).
 
-The same jobs can run on GitLab.com (`.gitlab-ci.yml`). The TypeScript, accessibility,
-Rust (Linux), regtest and Windows miner cross build run on every push; the node builds,
-Linux installers, minimum Rust version and the Windows runner jobs are manual, to save
-compute minutes. GitLab has no Free-tier macOS runners. Core and bsty-miner come from
-projects named `GlobalBoost-Y` and `bsty-miner` next to the wallet's project, through
-`tools/ci/fetch-repo.sh`; if those are private, add the wallet project to their job token
-allowlist (Settings > CI/CD > Job token permissions). With `MINER_ONLY=1` the smoke test
-checks only the miner.
+The copies on GitLab and Bitbucket follow the same rule on their own runners. Their
+pipelines (`.gitlab-ci.yml`, `bitbucket-pipelines.yml`) build installers with the ready-made
+node and miner and can run the TypeScript, accessibility and Rust checks, but they never
+compile or start the node or the miner, and they leave out the `bsty-miner` crate's tests.
+See [MIRRORS.md](MIRRORS.md).
 
 Start the regtest node for the integration test:
 

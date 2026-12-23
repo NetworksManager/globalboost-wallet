@@ -1,0 +1,97 @@
+name: Mirror to GitLab and Bitbucket
+
+# Keeps the GitLab and Bitbucket copies of this repository up to date. After every push to
+# main and every new tag, main and the tags are copied to both. It only runs git fetch and
+# git push (tools/mirror/push.sh): nothing is built, and the node and the miner are never
+# compiled or started.
+#
+# Set up once (docs/MIRRORS.md): add the repository secrets GITLAB_MIRROR_TOKEN and
+# BITBUCKET_MIRROR_TOKEN. A mirror without its token is skipped, and the run still succeeds.
+#
+# What it never does: delete anything on a mirror, change a tag that already exists there,
+# or rewrite main there. If a mirror's main holds commits this repository does not have, the
+# run fails and says so. To replace such a main, run this workflow by hand once with
+# "replace main" ticked: the old main is first kept there as a branch named
+# before-github-<date>.
+#
+# What the mirrors do with it (their own pipelines, .gitlab-ci.yml and
+# bitbucket-pipelines.yml): a version tag builds installers there, with the ready-made node
+# and miner. A push to main starts nothing there.
+#
+# Pushes to GitLab carry the push option ci.skip, which keeps a push from starting a
+# pipeline. The one exception is a tag whose commit holds tools/pipelines/build-installers.sh:
+# from that commit on, .gitlab-ci.yml only packages the ready-made node and miner. Older
+# commits (the v0.2.0 tag, and the old main that "replace main" keeps as a branch) carry a
+# .gitlab-ci.yml with jobs that build and run the node and the miner, so they must never
+# start a pipeline. Bitbucket needs no such option: those older commits hold no
+# bitbucket-pipelines.yml that would run for them.
+
+on:
+  push:
+    branches: [main]
+    tags: ['**']
+  pull_request:
+    paths:
+      - .github/workflows/mirror.yml
+      - tools/mirror/**
+  workflow_dispatch:
+    inputs:
+      replace_main:
+        description: 'One time: replace main on a mirror whose main holds other commits. The old main is kept there as the branch before-github-<date>.'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One at a time, in order, so an older run can never finish after a newer one.
+concurrency:
+  group: mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: ${{ matrix.name }}
+    # Forks have no mirrors of their own to keep.
+    if: github.repository == 'NetworksManager/globalboost-wallet'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: GitLab
+            host: gitlab.com
+            project: ${{ vars.GITLAB_MIRROR_PROJECT || 'globalboost-group/globalboost-wallet' }}
+            user: ${{ vars.GITLAB_MIRROR_USER || 'oauth2' }}
+            token: GITLAB_MIRROR_TOKEN
+            push_option: ci.skip
+            tag_pipelines_if: tools/pipelines/build-installers.sh
+          - name: Bitbucket
+            host: bitbucket.org
+            project: ${{ vars.BITBUCKET_MIRROR_PROJECT || 'globalboost/globalboost-wallet' }}
+            user: ${{ vars.BITBUCKET_MIRROR_USER || 'x-token-auth' }}
+            token: BITBUCKET_MIRROR_TOKEN
+            push_option: ''
+            tag_pipelines_if: ''
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The mirror script does what it says (throwaway repositories on this runner)
+        run: bash tools/mirror/test/push.sh
+      # Whatever started this run, what is copied is main as it is now, and every tag.
+      - name: Fetch main and the tags
+        if: github.event_name != 'pull_request'
+        run: git fetch --force --tags origin '+refs/heads/main:refs/remotes/origin/main'
+      - name: Copy main and the tags to ${{ matrix.name }}
+        if: github.event_name != 'pull_request'
+        env:
+          MIRROR_USER: ${{ matrix.user }}
+          MIRROR_TOKEN: ${{ secrets[matrix.token] }}
+          MIRROR_PUSH_OPTION: ${{ matrix.push_option }}
+          MIRROR_TAG_PIPELINES_IF: ${{ matrix.tag_pipelines_if }}
+          MIRROR_REPLACE_MAIN: ${{ github.event_name == 'workflow_dispatch' && inputs.replace_main }}
+          MIRROR_NAME: ${{ matrix.name }}
+          MIRROR_ADDRESS: https://${{ matrix.host }}/${{ matrix.project }}.git
+        run: bash tools/mirror/push.sh "$MIRROR_NAME" "$MIRROR_ADDRESS"

@@ -1,385 +1,114 @@
-# GitLab CI for the GlobalBoost wallet, for GitLab.com's hosted runners. It follows
-# .github/workflows: the same checks as CI, the node and miner builds as in "Node and
-# miner binaries", and Linux installers as in Release.
+# GlobalBoost Wallet installers and checks on GitLab.com's hosted runners.
 #
-# GlobalBoost Core (GlobalBoost-Y) and bsty-miner are fetched by tools/ci/fetch-repo.sh
-# from projects with those names next to this one on GitLab (same group or user), or
-# from the URLs in the CORE_REPO_URL and MINER_REPO_URL variables. If those projects
-# are private, add this project to their job token allowlist
-# (Settings > CI/CD > Job token permissions).
+# This project on GitLab is a copy of github.com/NetworksManager/globalboost-wallet, kept
+# up to date by that repository's "Mirror to GitLab and Bitbucket" workflow
+# (docs/MIRRORS.md). Changes are made and checked on GitHub. Here, the pipeline builds
+# installers:
+#   * the Windows installer (NSIS *_x64-setup.exe), cross-built with cargo-xwin
+#   * the Linux .deb, .rpm and .AppImage
+# The macOS app and the Windows .msi need macOS and Windows machines; they come from the
+# GitHub release workflow (.github/workflows/release.yml).
 #
-# GitLab.com Free namespaces get 400 compute minutes a month. The checks run on every
-# push; the heavier jobs are manual (press play on the pipeline page):
-#   rust:msrv, rust:windows, sidecars:linux, sidecars:windows, smoke:windows,
-#   miner:windows:check and installers:linux.
-# GitLab.com has no macOS runners on the Free tier, so the Mac builds stay on GitHub.
+# The installers carry GlobalBoost Core's node and the miner. Nothing in this file compiles
+# either program, and nothing starts them, not even on a test chain: the installer jobs
+# download the ready-made zip recorded in src-tauri/binaries/READY_MADE.json, check its
+# SHA-256 and copy the two programs into the installers (tools/sidecars/ready-made.sh).
+# Keep it that way: GitLab treats mining on its runners as abuse.
+#
+# When a pipeline starts:
+#   * a version tag (v0.2.1) arrives from GitHub: the installers are built
+#   * Build > Pipelines > New pipeline: the installers are built from that branch, and the
+#     four checks can be started by hand (press play)
+#   * a merge request: the four checks run
+# An ordinary push to a branch starts nothing, to save compute minutes (400 a month on the
+# Free tier): GitHub has already checked the same commit.
+#
+# The installers are kept for 30 days as job artifacts: open the pipeline, then the
+# "checksums" job, then Browse or Download.
 
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"
-      when: never
-    - if: $CI_COMMIT_BRANCH
-    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/
 
-stages: [check, build, package]
+stages: [check, installers, checksums]
+
+default:
+  image: ubuntu:24.04
 
 variables:
   CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  # No debug info in CI builds: faster, and the cached target directory stays small.
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_HOME: $CI_PROJECT_DIR/.cargo-home
-  npm_config_cache: $CI_PROJECT_DIR/.npm
   DEBIAN_FRONTEND: noninteractive
-  FF_USE_FASTZIP: "true"
-  CACHE_COMPRESSION_LEVEL: fast
-  GIT_DEPTH: "20"
-  GBW_REGTEST_DATADIR: /tmp/gb-regtest
-
-default:
-  interruptible: true
+  GIT_DEPTH: "1"
 
 # ---------------------------------------------------------------------------------
-# Shared pieces
+# The checks from .github/workflows/ci.yml (tools/pipelines/checks.sh). They never compile
+# GlobalBoost Core or start a node or a miner.
 
-.npm-cache: &npm-cache
-  key:
-    prefix: npm
-    files: [package-lock.json]
-  paths: [.npm/]
+.check:
+  stage: check
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "web"
+      when: manual
+      allow_failure: true
 
-.cargo-cache:
-  paths: &cargo-paths
-    - .cargo-home/registry/index/
-    - .cargo-home/registry/cache/
-    - .cargo-home/git/db/
-    - target/
-
-# System libraries Tauri 2 needs on Debian and Ubuntu (.github/actions/linux-deps).
-.tauri-deps:
+check:frontend:
+  extends: .check
   script:
-    - apt-get update -qq
-    - >-
-      apt-get install -y -qq --no-install-recommends build-essential file pkg-config patchelf
-      libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libssl-dev
-      libayatana-appindicator3-dev librsvg2-dev
+    - bash tools/pipelines/checks.sh frontend
 
-# Keeps the cache to dependencies: the workspace's own crates and test binaries are
-# rebuilt every time anyway.
-.trim-target:
-  after_script:
-    - rm -rf target/debug/deps/*globalboost* target/debug/deps/*bsty* target/debug/.fingerprint/globalboost* target/debug/.fingerprint/bsty* target/debug/build/globalboost* target/debug/build/bsty* target/debug/incremental || true
-
-.versions:
+check:accessibility:
+  extends: .check
   script:
-    - CORE_REF=$(tr -d ' \r\n' < src-tauri/binaries/CORE_REF)
-    - MINER_REF=$(tr -d ' \r\n' < src-tauri/binaries/MINER_REF)
-    - '[ -n "$CORE_REF" ] && [ -n "$MINER_REF" ] || { echo "CORE_REF or MINER_REF is empty"; exit 1; }'
-    - echo "GlobalBoost Core $CORE_REF, bsty-miner $MINER_REF"
+    - bash tools/pipelines/checks.sh a11y
 
-# Ubuntu 24.04, like the GitHub runners the release builds use.
-.sidecar-tools:
-  image: ubuntu:24.04
-  before_script:
-    - apt-get update -qq
-    - >-
-      apt-get install -y -qq --no-install-recommends build-essential libtool autotools-dev
-      automake pkg-config bsdmainutils python3 curl git ca-certificates binutils
+check:rust:
+  extends: .check
+  script:
+    - bash tools/pipelines/checks.sh rust
+
+check:msrv:
+  extends: .check
+  script:
+    - bash tools/pipelines/checks.sh msrv
 
 # ---------------------------------------------------------------------------------
-# Checks on every push
+# The installers, with the ready-made node and miner (downloaded and checked, never
+# compiled or started).
 
-frontend:
-  stage: check
-  image: node:22-bookworm
-  cache: *npm-cache
-  script:
-    - npm ci --prefer-offline --no-audit --no-fund
-    - npm run typecheck
-    - npm test
-    - npm run build
-    - |
-      if grep -l "__MOCK__" dist/assets/*.js; then
-        echo "__MOCK__ was not replaced at build time. Keep define.__MOCK__ in vite.config.ts."
-        exit 1
-      fi
-
-accessibility:
-  stage: check
-  image: node:22-bookworm
-  cache: *npm-cache
-  script:
-    - npm ci --prefer-offline --no-audit --no-fund
-    - npm run build:mock
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-venv
-    - python3 -m venv /opt/pw
-    - /opt/pw/bin/pip install -q playwright==1.63.0
-    - /opt/pw/bin/python -m playwright install --with-deps chromium
-    - npx vite preview --host 127.0.0.1 --port 4173 --strictPort > preview.log 2>&1 &
-    - for i in $(seq 1 30); do curl -fs http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
-    - /opt/pw/bin/python tools/e2e/a11y_audit.py
-
-rust:linux:
-  stage: check
-  image: rust:1-bookworm
-  extends: .trim-target
-  cache:
-    key:
-      prefix: rust-linux
-      files: [Cargo.lock]
-    paths: *cargo-paths
-  before_script:
-    - !reference [.tauri-deps, script]
-    - rustup component add clippy rustfmt
-    - rustc --version
-  script:
-    - cargo fmt --all -- --check
-    - cargo clippy --workspace --all-targets --locked -- -D warnings
-    - cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
-    - cargo test --workspace --locked
-
-# The wallet against a real GlobalBoost Core node on regtest, the built-in node manager,
-# and the miner supervisor against the real bsty-miner.
-regtest:
-  stage: check
-  image: rust:1-bookworm
-  extends: .trim-target
-  cache:
-    - key:
-        prefix: core-bookworm
-        files: [src-tauri/binaries/CORE_REF]
-      paths: [core-bin/]
-    - key:
-        prefix: rust-regtest
-        files: [Cargo.lock]
-      paths: *cargo-paths
-  before_script:
-    - !reference [.tauri-deps, script]
-    - apt-get install -y -qq --no-install-recommends libevent-dev libsqlite3-dev
-  script:
-    - !reference [.versions, script]
-    - |
-      if [ ! -x core-bin/globalboostd ]; then
-        apt-get install -y -qq --no-install-recommends libtool autotools-dev automake bsdmainutils python3 libboost-dev
-        bash tools/ci/fetch-repo.sh GlobalBoost-Y "$CORE_REF" core-src "${CORE_REPO_URL:-}"
-        cd core-src
-        ./autogen.sh
-        ./configure --disable-tests --disable-bench --without-gui --disable-zmq --without-miniupnpc \
-          --without-natpmp --disable-fuzz-binary --with-sqlite --without-bdb --disable-man --without-libs \
-          CXXFLAGS="-O1 -g0"
-        make -j"$(nproc)" -C src globalboostd globalboost-cli
-        cd ..
-        mkdir -p core-bin
-        cp core-src/src/globalboostd core-src/src/globalboost-cli core-bin/
-      fi
-    - core-bin/globalboostd --version | head -1
-    - mkdir -p "$GBW_REGTEST_DATADIR"
-    - core-bin/globalboostd -regtest -datadir="$GBW_REGTEST_DATADIR" -fallbackfee=0.0001 -txindex=1 -daemon
-    - core-bin/globalboost-cli -regtest -datadir="$GBW_REGTEST_DATADIR" -rpcwait -rpcwaittimeout=60 getblockchaininfo > /dev/null
-    # Create, mine, coin control, sign, broadcast, freeze, multisig
-    - cargo test -p bsty-rpc --test regtest --locked -- --nocapture
-    # Inscribing: commit/reveal, parents, delegates, recovery, private notes, reinscription
-    - cargo test -p bsty-ordinals --test regtest --locked -- --nocapture
-    # Inscribe commands: prepare, sign, Tor-only, schedule, broadcast, find, recover
-    - cargo test -p globalboost-wallet --no-default-features --locked inscribe_regtest -- --nocapture
-    # PayJoin: BIP78 sender against a receiver wallet, greedy receiver, no fallback
-    - cargo test -p globalboost-wallet --no-default-features --locked payjoin_on_regtest -- --nocapture
-    # Built-in node manager: start, take over, mine, stop, Tor proxy, notice exits
-    - GBW_GLOBALBOOSTD="$PWD/core-bin/globalboostd" cargo test -p bsty-node --test managed --locked -- --nocapture
-    # bsty-miner at MINER_REF: its self-test, then the supervisor against it
-    - bash tools/ci/fetch-repo.sh bsty-miner "$MINER_REF" miner-src "${MINER_REPO_URL:-}"
-    - make -C miner-src -j"$(nproc)" bsty-miner && make -C miner-src check
-    - GBW_BSTY_MINER="$PWD/miner-src/bsty-miner" cargo test -p bsty-miner --locked live_ -- --nocapture
-  after_script:
-    - '[ "$CI_JOB_STATUS" = success ] || tail -n 200 "$GBW_REGTEST_DATADIR/regtest/debug.log" || true'
-    - core-bin/globalboost-cli -regtest -datadir="$GBW_REGTEST_DATADIR" stop || true
-    - !reference [.trim-target, after_script]
-
-# The Windows miner, cross-built with MinGW-w64 (cheap, so it runs on every push).
-miner:windows:
-  stage: build
-  extends: .sidecar-tools
+.installers:
+  stage: installers
   needs: []
-  script:
-    - !reference [.versions, script]
-    - apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64
-    - update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
-    - bash tools/ci/fetch-repo.sh bsty-miner "$MINER_REF" miner-src "${MINER_REPO_URL:-}"
-    - bash tools/sidecars/build-miner.sh miner-src x86_64-pc-windows-msvc sidecars-miner
+  timeout: 2h
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_TAG
   artifacts:
-    paths: [sidecars-miner/]
-    expire_in: 2 weeks
+    paths: [installers/]
+    expire_in: 30 days
 
-# ---------------------------------------------------------------------------------
-# Manual jobs
-
-rust:msrv:
-  stage: check
-  image: rust:1-bookworm
-  when: manual
-  before_script:
-    - !reference [.tauri-deps, script]
-  script:
-    - MSRV=$(grep -m1 -Po '^rust-version = "\K[^"]+' Cargo.toml)
-    - rustup toolchain install "$MSRV" --profile minimal
-    - cargo +"$MSRV" check --workspace --all-targets --locked
-
-# Needs the Visual Studio C++ build tools on the hosted Windows image.
-rust:windows:
-  stage: check
-  tags: [saas-windows-medium-amd64]
-  when: manual
-  variables:
-    CARGO_HOME: $CI_PROJECT_DIR\.cargo-home
-  script:
-    - Invoke-WebRequest https://win.rustup.rs/x86_64 -OutFile rustup-init.exe
-    - .\rustup-init.exe -y --profile minimal --component clippy
-    - $env:Path = "$env:CARGO_HOME\bin;$env:Path"
-    - cargo clippy --workspace --all-targets --locked -- -D warnings
-    - cargo test --workspace --locked
-
-# The Windows miner on Windows: self-test, tuning options, topology and a bench sweep.
-miner:windows:check:
-  stage: package
-  tags: [saas-windows-medium-amd64]
-  when: manual
-  needs: [miner:windows]
-  variables:
-    MINER_ONLY: "1"
-    GIT_DEPTH: "1"
-  script:
-    - '& "C:\Program Files\Git\bin\bash.exe" tools/sidecars/smoke-test.sh sidecars-miner x86_64-pc-windows-msvc'
-
-# globalboostd and bsty-miner for Linux, as bundled in the installers, then the smoke test.
-sidecars:linux:
-  stage: build
-  extends: .sidecar-tools
-  when: manual
-  needs: []
-  variables:
-    TARGET: x86_64-unknown-linux-gnu
-  cache:
-    - key:
-        prefix: sidecars-node-x86_64-unknown-linux-gnu
-        files: [src-tauri/binaries/CORE_REF, tools/sidecars/build-core.sh]
-      paths: [sidecars-node/]
-    - key:
-        prefix: sidecars-miner-x86_64-unknown-linux-gnu
-        files: [src-tauri/binaries/MINER_REF, tools/sidecars/build-miner.sh]
-      paths: [sidecars-miner/]
-  script:
-    - !reference [.versions, script]
-    - |
-      if [ ! -f "sidecars-node/globalboostd-$TARGET" ]; then
-        bash tools/ci/fetch-repo.sh GlobalBoost-Y "$CORE_REF" core-src "${CORE_REPO_URL:-}"
-        bash tools/sidecars/build-core.sh core-src "$TARGET" sidecars-node
-      fi
-    - |
-      if [ ! -f "sidecars-miner/bsty-miner-$TARGET" ]; then
-        bash tools/ci/fetch-repo.sh bsty-miner "$MINER_REF" miner-src "${MINER_REPO_URL:-}"
-        bash tools/sidecars/build-miner.sh miner-src "$TARGET" sidecars-miner
-      fi
-    - mkdir -p sidecars && cp sidecars-node/globalboostd-* sidecars-miner/bsty-miner-* sidecars/ && ls -l sidecars
-    - bash tools/sidecars/smoke-test.sh sidecars "$TARGET"
-  artifacts:
-    paths: [sidecars/]
-    expire_in: 2 weeks
-
-# globalboostd for Windows (MinGW-w64 cross build through Core's depends), with the
-# miner from miner:windows.
-sidecars:windows:
-  stage: build
-  extends: .sidecar-tools
-  when: manual
-  needs: [miner:windows]
-  variables:
-    TARGET: x86_64-pc-windows-msvc
-  cache:
-    key:
-      prefix: sidecars-node-x86_64-pc-windows-msvc
-      files: [src-tauri/binaries/CORE_REF, tools/sidecars/build-core.sh]
-    paths: [sidecars-node/]
-  script:
-    - !reference [.versions, script]
-    - |
-      if [ ! -f "sidecars-node/globalboostd-$TARGET.exe" ]; then
-        apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix
-        update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
-        update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
-        bash tools/ci/fetch-repo.sh GlobalBoost-Y "$CORE_REF" core-src "${CORE_REPO_URL:-}"
-        bash tools/sidecars/build-core.sh core-src "$TARGET" sidecars-node
-      fi
-    - mkdir -p sidecars && cp sidecars-node/globalboostd-* sidecars-miner/bsty-miner-* sidecars/ && ls -l sidecars
-  artifacts:
-    paths: [sidecars/]
-    expire_in: 2 weeks
-
-# Node and miner on Windows: the full smoke test, including a regtest node mining blocks.
-smoke:windows:
-  stage: package
-  tags: [saas-windows-medium-amd64]
-  when: manual
-  needs: [sidecars:windows]
-  variables:
-    GIT_DEPTH: "1"
-  script:
-    - |
-      if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-        choco install python312 -y --no-progress
-        $env:Path = "C:\Python312;$env:Path"
-      }
-    - '& "C:\Program Files\Git\bin\bash.exe" tools/sidecars/smoke-test.sh sidecars x86_64-pc-windows-msvc'
-
-# Linux installers (.deb, .rpm, .AppImage) with the node and miner inside.
 installers:linux:
-  stage: package
-  image: ubuntu:24.04
-  when: manual
-  needs: [sidecars:linux]
-  variables:
-    APPIMAGE_EXTRACT_AND_RUN: "1"
-    NO_STRIP: "true"
-  cache:
-    - *npm-cache
-    - key:
-        prefix: rust-release
-        files: [Cargo.lock]
-      paths:
-        - .cargo-home/registry/index/
-        - .cargo-home/registry/cache/
-        - .cargo-home/git/db/
-  before_script:
-    - !reference [.tauri-deps, script]
-    - apt-get install -y -qq --no-install-recommends curl ca-certificates git rpm xdg-utils
-    - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
-    - apt-get install -y -qq nodejs
-    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-    - export PATH="$CARGO_HOME/bin:$PATH"
+  extends: .installers
   script:
-    - cp sidecars/globalboostd-* sidecars/bsty-miner-* src-tauri/binaries/
-    - chmod +x src-tauri/binaries/globalboostd-* src-tauri/binaries/bsty-miner-*
-    - npm ci --prefer-offline --no-audit --no-fund
-    - npm run tauri build -- --config src-tauri/tauri.sidecars.conf.json
-    - |
-      (
-      set -euo pipefail
-      shopt -s nullglob
-      has() { grep -q "$1" <<<"$2" || { echo "$3 is missing $1"; exit 1; }; }
-      for f in target/release/bundle/deb/*.deb; do l=$(dpkg -c "$f"); has globalboostd "$l" "$f"; has bsty-miner "$l" "$f"; done
-      for f in target/release/bundle/rpm/*.rpm; do l=$(rpm -qlp "$f"); has globalboostd "$l" "$f"; has bsty-miner "$l" "$f"; done
-      for f in target/release/bundle/appimage/*.AppImage; do
-        (cd /tmp && rm -rf squashfs-root && "$CI_PROJECT_DIR/$f" --appimage-extract >/dev/null)
-        l=$(find /tmp/squashfs-root -type f); has globalboostd "$l" "$f"; has bsty-miner "$l" "$f"
-      done
-      mkdir -p installers
-      for f in target/release/bundle/deb/*.deb target/release/bundle/rpm/*.rpm target/release/bundle/appimage/*.AppImage; do
-        cp "$f" "installers/$(basename "$f" | tr ' ' '-')"
-      done
-      ls -l installers
-      [ -n "$(ls installers)" ] || { echo "No installers were produced."; exit 1; }
-      (cd installers && sha256sum * > SHA256SUMS)
-      )
+    - bash tools/pipelines/build-installers.sh linux
+
+installers:windows:
+  extends: .installers
+  script:
+    - bash tools/pipelines/build-installers.sh windows
+
+# Every installer of this pipeline together with SHA256SUMS.txt.
+checksums:
+  stage: checksums
+  needs: ["installers:linux", "installers:windows"]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_COMMIT_TAG
+  script:
+    - bash tools/pipelines/checksums.sh
   artifacts:
+    name: GlobalBoost-Wallet-installers
     paths: [installers/]
     expire_in: 30 days

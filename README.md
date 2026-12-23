@@ -163,6 +163,7 @@ tools/             test vector generator, e2e scripts, video room browser tests,
 * [Security model](docs/SECURITY.md)
 * [Video rooms: architecture, privacy and running your own room server](docs/VIDEO_ROOMS.md)
 * [Releasing](docs/RELEASING.md)
+* [Mirrors on GitLab and Bitbucket](docs/MIRRORS.md)
 * In the app, *Help and guides*: *Using the built-in node*, *Mining with the included miner*
   and *Video rooms*
 
