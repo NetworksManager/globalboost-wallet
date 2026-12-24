@@ -2,7 +2,7 @@
 // view: see "Resizing" in docs/TESTING.md.
 import { describe, expect, it } from 'vitest';
 import { fitBudget, isAnimated, plan, resizedName } from './imageResize';
-import { addWebmDuration, handbrakeCommand, nextBitrate, pickRecorder, planBitrate, planGeometry, repairMp4 } from './videoResize';
+import { addWebmDuration, handbrakeCommand, nextTry, pickRecorder, planBitrate, planGeometry, repairMp4 } from './videoResize';
 
 const bytes = (...parts: (string | number[])[]) => new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...p].map((c) => c.charCodeAt(0)) : p)));
 
@@ -62,9 +62,11 @@ describe('video plan', () => {
     expect(planGeometry({ width: 200, height: 100 }, 5000, 24, 'h264')).toEqual({ width: 200, height: 100 });
   });
 
-  it('lowers the bitrate only when the result is over', () => {
-    expect(nextBitrate({ videoKbps: 300, gotBytes: 300_000, targetBytes: 380_000 })).toBeNull();
-    expect(nextBitrate({ videoKbps: 300, gotBytes: 760_000, targetBytes: 380_000 })).toBe(141);
+  it('lowers the bitrate when the result is over, and the picture too when it is far over', () => {
+    const size = { width: 960, height: 540 };
+    expect(nextTry({ size, videoKbps: 300, gotBytes: 300_000, targetBytes: 380_000 })).toBeNull();
+    expect(nextTry({ size, videoKbps: 300, gotBytes: 400_000, targetBytes: 380_000 })).toEqual({ size, videoKbps: 267 });
+    expect(nextTry({ size, videoKbps: 700, gotBytes: 1_300_000, targetBytes: 380_000 })).toEqual({ size: { width: 504, height: 284 }, videoKbps: 192 });
   });
 
   it('prefers the format that plays everywhere', () => {

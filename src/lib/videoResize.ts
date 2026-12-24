@@ -38,9 +38,17 @@ export function planGeometry(source: Size, videoKbps: number, fps: number, codec
   return fit(LADDER[LADDER.length - 1]);
 }
 
-/** New bitrate after a try that came out at `gotBytes`, or null when the result is good. */
-export function nextBitrate({ videoKbps, gotBytes, targetBytes }: { videoKbps: number; gotBytes: number; targetBytes: number }): number | null {
-  return gotBytes > targetBytes ? Math.max(8, Math.floor(videoKbps * (targetBytes / gotBytes) * 0.94)) : null;
+/**
+ * What to change after a try that came out at `gotBytes`, or null when it fits. Recorders
+ * follow the bitrate only roughly and will not go below a certain quality, so a result that
+ * is far over also gets a smaller picture.
+ */
+export function nextTry({ size, videoKbps, gotBytes, targetBytes }: { size: Size; videoKbps: number; gotBytes: number; targetBytes: number }): { size: Size; videoKbps: number } | null {
+  if (gotBytes <= targetBytes) return null;
+  const ratio = (targetBytes / gotBytes) * 0.94;
+  const shrink = ratio < 0.85 ? Math.sqrt(ratio) : 1;
+  const even = (n: number) => Math.max(2, Math.round((n * shrink) / 2) * 2);
+  return { size: { width: even(size.width), height: even(size.height) }, videoKbps: Math.max(30, Math.floor(videoKbps * ratio)) };
 }
 
 export interface Recorder { mime: string; type: 'video/mp4' | 'video/webm'; codec: Codec }
@@ -196,7 +204,7 @@ async function openOnce(file: Blob, patience: number): Promise<Opened> {
     // Asking for all of it at once makes WebKitGTK fail on files of a few megabytes.
     video.preload = 'metadata';
     video.src = url;
-    await once(video, 'loadeddata', patience);
+    await once(video, 'loadedmetadata', patience);
     if (!Number.isFinite(video.duration)) {
       // Recordings without a stored length report it after a seek past the end.
       const known = once(video, 'durationchange', 10_000);
@@ -253,6 +261,14 @@ async function record(file: Blob, o: VideoOptions, seconds: number, size: Size, 
     const ctx = canvas.getContext('2d')!;
     ctx.imageSmoothingQuality = 'high';
     const draw = () => ctx.drawImage(video, 0, 0, size.width, size.height);
+    if (video.readyState < 2) {
+      // Apple's web view loads no picture before the video has been started once.
+      const picture = once(video, 'loadeddata', 20_000);
+      video.preload = 'auto';
+      await video.play();
+      await picture;
+      video.pause();
+    }
     if (Math.abs(video.currentTime - o.start) > 0.01) {
       const there = once(video, 'seeked', 20_000);
       video.currentTime = o.start;
@@ -316,9 +332,9 @@ export async function resizeVideo(file: File, o: VideoOptions, onProgress: (p: {
   const seconds = Math.min(o.duration ?? Infinity, original.seconds - o.start);
   const budget = planBitrate({ targetBytes: o.maxBytes, seconds, audioKbps: o.sound ? SOUND_KBPS : 0 });
   if (!budget.feasible) throw new Error(`${Math.round(seconds)} seconds is too long for one inscription${o.sound ? ' with sound' : ''}. Keep a shorter part.`);
-  const size = planGeometry(original, budget.videoKbps, o.fps, rec.codec);
+  let size = planGeometry(original, budget.videoKbps, o.fps, rec.codec);
   let videoKbps = budget.videoKbps;
-  let best: Blob | null = null;
+  let best: { blob: Blob; size: Size } | null = null;
   // An inscription cannot be corrected later, so a recording has to open again to count.
   const check = async (blob: Blob) => {
     const back = await probeVideo(blob).catch(() => null);
@@ -328,15 +344,15 @@ export async function resizeVideo(file: File, o: VideoOptions, onProgress: (p: {
         : 'The recording could not be played back, so it was thrown away. Use HandBrake instead (below).');
     }
   };
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= 4; attempt++) {
     const blob = await record(file, o, seconds, size, videoKbps, rec, (t) => onProgress({ attempt, part: t / seconds }), signal);
     await check(blob);
-    if (!best || blob.size < best.size) best = blob;
-    const next = nextBitrate({ videoKbps, gotBytes: blob.size, targetBytes: o.maxBytes });
-    if (next === null) break;
-    videoKbps = next;
+    if (!best || blob.size < best.blob.size) best = { blob, size };
+    const next = nextTry({ size, videoKbps, gotBytes: blob.size, targetBytes: o.maxBytes });
+    if (!next) break;
+    ({ size, videoKbps } = next);
   }
-  return { name: resizedName(file.name, rec.type === 'video/mp4' ? 'mp4' : 'webm'), type: rec.type, blob: best!, ...size, original, originalBytes: file.size, seconds, sound: o.sound, fits: best!.size <= o.maxBytes };
+  return { name: resizedName(file.name, rec.type === 'video/mp4' ? 'mp4' : 'webm'), type: rec.type, blob: best!.blob, ...best!.size, original, originalBytes: file.size, seconds, sound: o.sound, fits: best!.blob.size <= o.maxBytes };
 }
 
 /** The command for Ordpool GlobalBoost's HandBrake resizer, for a better result on the user's own computer. */
