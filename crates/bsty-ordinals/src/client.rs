@@ -158,6 +158,11 @@ impl OrdpoolClient {
     /// Fetch an allowed path for the sandboxed `ordcontent://` protocol: inscription
     /// content and ord's recursive endpoints, nothing else.
     pub async fn proxy_path(&self, path: &str) -> Result<Content, OrdpoolError> {
+        self.proxy_path_capped(path, MAX_CONTENT_BYTES).await
+    }
+
+    /// [`Self::proxy_path`] with another size cap (saving a file too large to preview).
+    pub async fn proxy_path_capped(&self, path: &str, max_bytes: usize) -> Result<Content, OrdpoolError> {
         if !is_allowed_content_path(path) {
             return Err(OrdpoolError::Invalid("path not allowed".into()));
         }
@@ -180,7 +185,7 @@ impl OrdpoolClient {
         let mut stream = resp.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk?;
-            if bytes.len() + chunk.len() > MAX_CONTENT_BYTES {
+            if bytes.len() + chunk.len() > max_bytes {
                 truncated = true;
                 break;
             }

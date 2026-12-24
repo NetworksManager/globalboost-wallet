@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowRight, Gem, Images, ListChecks, PenTool, RefreshCw, Send as SendIcon, Share2, ShieldCheck, Wallet } from 'lucide-react';
+import { Activity, ArrowRight, Gem, Images, ListChecks, PenTool, RefreshCw, Send as SendIcon, Share2, ShieldCheck, Tag, Wallet } from 'lucide-react';
 import { useApp } from '../../lib/appstate';
 import { api } from '../../lib/api';
 import { decodeAddress } from '../../lib/bsty/address';
@@ -9,9 +9,10 @@ import { useLoad } from '../../lib/useLoad';
 import { SEALED_CONTENT_TYPE, type InscriptionCard, type Network, type TransferPlan } from '../../lib/types';
 import { Button, Callout, Chunked, CopyButton, Dialog, Empty, Field, PageHead, Pill, Segmented, TabPanel, Tabs } from '../../ui';
 import { InscriptionContent } from './Viewer';
+import { SellTab } from './Sell';
 import { CreatedTab, InscribeTab, UnsealPanel } from './Inscribe';
 
-type Tab = 'mine' | 'inscribe' | 'created' | 'gallery' | 'mempool';
+type Tab = 'mine' | 'inscribe' | 'created' | 'sell' | 'gallery' | 'mempool';
 
 const numberLabel = (c: InscriptionCard) => (c.local ? 'New' : `#${c.number.toLocaleString()}`);
 
@@ -104,7 +105,7 @@ function SendInscription({ card, onClose }: { card: InscriptionCard; onClose: ()
   );
 }
 
-function Detail({ card, mine, onClose }: { card: InscriptionCard; mine: boolean; onClose: () => void }) {
+function Detail({ card, mine, onClose, onSell }: { card: InscriptionCard; mine: boolean; onClose: () => void; onSell: (id: string) => void }) {
   const { settings } = useApp();
   const d = useLoad(() => (card.local ? Promise.resolve(null) : api.ordInscription(card.id)), [card.id]);
   const t = useLoad(() => (card.local ? Promise.resolve([]) : api.ordTransfers(card.id)), [card.id]);
@@ -116,6 +117,7 @@ function Detail({ card, mine, onClose }: { card: InscriptionCard; mine: boolean;
     <Dialog title={card.local ? 'New inscription' : `Inscription #${card.number.toLocaleString()}`} onClose={onClose} wide footer={
       <>
         <CopyButton text={link} label="Copy link" />
+        {mine && !sealed && <Button icon={<Tag aria-hidden="true" />} onClick={() => onSell(card.id)}>List for sale</Button>}
         {mine && <Button variant="primary" icon={<SendIcon aria-hidden="true" />} onClick={() => setSending(true)}>Send</Button>}
       </>
     }>
@@ -156,7 +158,7 @@ function Detail({ card, mine, onClose }: { card: InscriptionCard; mine: boolean;
       ) : <div className="skeleton" style={{ height: '3rem' }} />}
       {mine && (
         <Callout kind="info" title="Selling or trading">
-          <p>Share the link with a buyer and use Send once you have been paid, or have the buyer's wallet create a PSBT offer that you check and sign in the Transaction editor. Trustless one-step offers are on the roadmap.</p>
+          <p>Use <em>List for sale</em> to sign an offer for the Ordpool GlobalBoost marketplace: the buyer pays you and receives the inscription in one transaction. Or share the link and use Send once you have been paid.</p>
         </Callout>
       )}
     </Dialog>
@@ -234,6 +236,7 @@ export function Ordinals() {
   const [kind, setKind] = useState('');
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState<{ c: InscriptionCard; mine: boolean } | null>(null);
+  const [selling, setSelling] = useState<string | undefined>(undefined);
   const mine = useLoad(() => (wallet ? api.ordWalletInscriptions() : Promise.resolve(null)), [wallet?.name]);
   const gallery = useLoad(() => (tab === 'gallery' ? api.ordInscriptions(page, kind || undefined) : Promise.resolve(null)), [tab, page, kind]);
 
@@ -260,6 +263,7 @@ export function Ordinals() {
           { id: 'mine', label: 'My inscriptions', icon: <Wallet aria-hidden="true" /> },
           { id: 'inscribe', label: 'Inscribe', icon: <PenTool aria-hidden="true" /> },
           { id: 'created', label: 'Created by me', icon: <ListChecks aria-hidden="true" /> },
+          { id: 'sell', label: 'List for sale', icon: <Tag aria-hidden="true" /> },
           { id: 'gallery', label: 'Gallery', icon: <Images aria-hidden="true" /> },
           { id: 'mempool', label: 'Live mempool', icon: <Activity aria-hidden="true" /> },
         ]}
@@ -297,7 +301,7 @@ export function Ordinals() {
               label="Content type"
               value={kind}
               onChange={(k) => { setKind(k); setPage(0); }}
-              options={[{ id: '', label: 'All' }, { id: 'image', label: 'Images' }, { id: 'svg', label: 'SVG' }, { id: 'text', label: 'Text' }, { id: 'html', label: 'HTML' }, { id: 'json', label: 'JSON' }]}
+              options={[{ id: '', label: 'All' }, { id: 'image', label: 'Images' }, { id: 'svg', label: 'SVG' }, { id: 'text', label: 'Text' }, { id: 'html', label: 'HTML' }, { id: 'pdf', label: 'PDF' }, { id: 'json', label: 'JSON' }]}
             />
           </div>
           {gallery.error && <Callout kind="caution" title="Could not reach the Ordinals server"><p>{gallery.error.message}</p></Callout>}
@@ -324,8 +328,13 @@ export function Ordinals() {
           {!wallet ? <Callout kind="info"><p>Open a wallet to see what it created.</p></Callout> : <CreatedTab />}
         </TabPanel>
       )}
+      {tab === 'sell' && (
+        <TabPanel id="sell">
+          {!wallet ? <Callout kind="info"><p>Open the wallet that holds the inscription.</p></Callout> : <SellTab inscriptionId={selling} />}
+        </TabPanel>
+      )}
       {tab === 'mempool' && <TabPanel id="mempool"><Mempool /></TabPanel>}
-      {open && <Detail card={open.c} mine={open.mine} onClose={() => setOpen(null)} />}
+      {open && <Detail card={open.c} mine={open.mine} onClose={() => setOpen(null)} onSell={(id) => { setSelling(id); setOpen(null); setTab('sell'); }} />}
       <p className="small muted" style={{ marginTop: '1.5rem' }}><Share2 size={14} aria-hidden="true" /> Data from {settings?.ordinals.server_url}{settings?.tor.mode !== 'off' ? ' over Tor' : ''}. Run your own Ordpool GlobalBoost for full privacy.</p>
     </>
   );

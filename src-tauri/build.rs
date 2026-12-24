@@ -86,6 +86,10 @@ const COMMANDS: &[&str] = &[
     "ord_wallet_inscriptions",
     "ord_plan_transfer",
     "ord_build_transfer",
+    "market_review_offer",
+    "market_sign_offer",
+    "ord_content",
+    "ord_save_content",
     "ord_inscribe_prepare",
     "ord_inscribe_draft",
     "ord_inscribe_sign",
@@ -148,8 +152,48 @@ fn embed_room_client() {
     std::fs::write(out, code).expect("write the room asset table");
 }
 
+/// Put pdf.js (from node_modules) and our page script into one self-contained HTML file,
+/// `$OUT_DIR/pdfview.html`, served to the sandboxed PDF frame. Without `npm ci` the page
+/// only says that previews are missing from this build.
+fn build_pdf_viewer() {
+    use std::path::PathBuf;
+    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
+    let pdfjs = root.join("../node_modules/pdfjs-dist/legacy/build");
+    let scripts =
+        [pdfjs.join("pdf.min.mjs"), pdfjs.join("pdf.worker.min.mjs"), root.join("resources/pdfview/viewer.js")];
+    let mut html = String::from(
+        "<!doctype html><meta charset=utf-8><title>PDF</title><style>\
+         body{margin:0;background:#2b2f3a;color:#fff;font:14px system-ui}\
+         #status{padding:6px 10px}#pages{padding:0 8px 8px}\
+         .page{background:#fff;color:#000;margin:0 0 8px;aspect-ratio:1/1.4}\
+         canvas{width:100%;display:block}</style>\
+         <div id=status role=status>Loading PDF...</div><div id=pages></div>",
+    );
+    for path in &scripts {
+        println!("cargo:rerun-if-changed={}", path.display());
+        match std::fs::read_to_string(path) {
+            Ok(js) => {
+                assert!(!js.to_ascii_lowercase().contains("</script"), "{} cannot be inlined", path.display());
+                html.push_str("<script type=module>");
+                html.push_str(&js);
+                html.push_str("</script>");
+            }
+            Err(_) => {
+                println!("cargo:warning={} not found: this build has no PDF preview (run npm ci)", path.display());
+                html = String::from(
+                    "<!doctype html><meta charset=utf-8><p>PDF preview is not included in this build.</p>",
+                );
+                break;
+            }
+        }
+    }
+    let out = PathBuf::from(std::env::var("OUT_DIR").expect("set by cargo")).join("pdfview.html");
+    std::fs::write(out, html).expect("write the PDF viewer");
+}
+
 fn main() {
     embed_room_client();
+    build_pdf_viewer();
     tauri_build::try_build(
         tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
     )

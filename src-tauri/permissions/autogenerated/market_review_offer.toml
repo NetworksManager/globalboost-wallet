@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-market-review-offer"
+description = "Enables the market_review_offer command without any pre-configured scope."
+commands.allow = ["market_review_offer"]
+
+[[permission]]
+identifier = "deny-market-review-offer"
+description = "Denies the market_review_offer command without any pre-configured scope."
+commands.deny = ["market_review_offer"]

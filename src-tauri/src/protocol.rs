@@ -7,6 +7,7 @@
 //!   The policy's `sandbox` directive gives every document an opaque origin even if it
 //!   is opened outside the viewer's sandboxed iframe, and a Permissions-Policy turns
 //!   off camera, microphone, location and similar features.
+//!   `/viewer/pdf` is the wallet's own PDF page, shown in the same kind of frame.
 //!   Three local sources are served the same way, from memory and never from the
 //!   network: `/draft/<draft>/<n>` (preview before inscribing), `/unsealed/<token>`
 //!   (a private note opened on this computer) and `/content/<id>` of an inscription this
@@ -28,6 +29,24 @@ const CONTENT_CSP: &str =
 const PERMISSIONS: &str = "camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=(), \
      payment=(), clipboard-read=(), clipboard-write=(), display-capture=(), fullscreen=(), publickey-credentials-get=()";
 
+/// The wallet's own PDF page (see build.rs). Stricter than inscription content: it gets
+/// the bytes by message and may not load or connect to anything.
+static PDF_VIEWER: &str = include_str!(concat!(env!("OUT_DIR"), "/pdfview.html"));
+const PDF_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; \
+     img-src data: blob:; font-src data: blob:; form-action 'none'; base-uri 'none'; sandbox allow-scripts";
+
+fn pdf_viewer() -> Response<Vec<u8>> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("Content-Type", "text/html; charset=utf-8")
+        .header("Content-Security-Policy", PDF_CSP)
+        .header("Permissions-Policy", PERMISSIONS)
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Referrer-Policy", "no-referrer")
+        .body(PDF_VIEWER.as_bytes().to_vec())
+        .unwrap()
+}
+
 fn content(ct: String, body: Vec<u8>, cache: bool) -> Response<Vec<u8>> {
     // Never let content claim to be something the viewer would treat specially.
     let ct = if ct.len() > 200 || ct.contains(['\r', '\n']) { "application/octet-stream".to_string() } else { ct };
@@ -46,7 +65,7 @@ fn content(ct: String, body: Vec<u8>, cache: bool) -> Response<Vec<u8>> {
 
 /// Content held by this app: draft previews, opened private notes, and inscriptions
 /// this wallet created (read back from their signed reveals).
-fn local(state: &AppState, path: &str) -> Option<(String, Vec<u8>)> {
+pub(crate) fn local(state: &AppState, path: &str) -> Option<(String, Vec<u8>)> {
     if let Some(rest) = path.strip_prefix("/draft/") {
         let (id, n) = rest.split_once('/')?;
         let drafts = state.inscribe_drafts.lock().unwrap();
@@ -85,6 +104,10 @@ pub fn ordcontent<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec
         responder.respond(text(StatusCode::METHOD_NOT_ALLOWED, "GET only"));
         return;
     }
+    if path == "/viewer/pdf" {
+        responder.respond(pdf_viewer());
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
         let p = path.split('?').next().unwrap_or("").to_string();
@@ -102,6 +125,8 @@ pub fn ordcontent<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec
                 None => text(StatusCode::SERVICE_UNAVAILABLE, &e.message),
             },
             Ok(client) => match client.proxy_path(&path).await {
+                // Never show a cut-off file as if it were the whole one.
+                Ok(c) if c.truncated => text(StatusCode::PAYLOAD_TOO_LARGE, "too large to preview"),
                 Ok(c) => content(c.content_type, c.bytes, true),
                 Err(bsty_ordinals::OrdpoolError::Invalid(_)) => text(StatusCode::FORBIDDEN, "not allowed"),
                 Err(e) => match local(&state, &p) {

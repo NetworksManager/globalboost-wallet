@@ -236,6 +236,14 @@ export const ARTICLES: Article[] = [
           <li>Check the plan: the inscription goes to the recipient, your other coins pay the fee.</li>
           <li>Review, sign and broadcast as usual.</li>
         </ol>
+        <h2>Listing an inscription for sale</h2>
+        <ol>
+          <li>On the Ordpool GlobalBoost marketplace sell page, enter the inscription, your price and the address to be paid at.</li>
+          <li>In the wallet, open <em>Ordinals &gt; List for sale</em> and paste what the page gives you: the PSBT, or the whole <code>walletprocesspsbt</code> command. You do not need a console.</li>
+          <li><em>Review offer</em> shows the inscription, the price and the address that gets paid. Check all three.</li>
+          <li><em>Sign offer</em> (your wallet password may be asked), then <em>Copy signed offer</em> and paste it into the marketplace.</li>
+        </ol>
+        <p>Signing sends nothing. But anyone who has the signed offer can buy at that price until you move the inscription to another output; delisting it on the website does not cancel it.</p>
         <h2>Creating an inscription</h2>
         <ol>
           <li>Open <em>Ordinals &gt; Inscribe</em>. Write text, choose an image or any file, or point to an existing inscription (a delegate, which costs much less).</li>
@@ -252,7 +260,7 @@ export const ARTICLES: Article[] = [
         <h2>What becomes public</h2>
         <p>The coins that pay for an inscription and your change address are visible on chain, which links your wallet to it. With Tor on and the built-in node, your IP address stays hidden when it is broadcast; Settings &gt; Ordinals can refuse to broadcast without Tor. Broadcasting later also makes the time you made it less obvious.</p>
         <h2>Safe viewing</h2>
-        <p>Inscriptions are shown in a sealed viewer: images cannot run code, and interactive HTML runs in a box with no access to the internet, your files, the camera or microphone, or the wallet.</p>
+        <p>Inscriptions are shown in a sealed viewer: images cannot run code, and interactive HTML and PDF pages run in a box with no access to the internet, your files, the camera or microphone, or the wallet. Audio and video play in the wallet. Other types, and files over 8 MB, are not previewed; <em>Save a copy</em> keeps the file. Only open a saved file if you trust it.</p>
         <h2>Live mempool</h2>
         <p>The <em>Live mempool</em> tab shows waiting transactions, projected next blocks and current fees, from Ordpool GlobalBoost.</p>
       </>

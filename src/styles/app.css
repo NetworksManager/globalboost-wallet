@@ -242,6 +242,7 @@ table.table { width: 100%; border-collapse: collapse; }
 .ins-thumb pre { margin: 0; padding: var(--space-3); font-size: 0.8rem; white-space: pre-wrap; word-break: break-word; max-height: 100%; overflow: hidden; color: var(--text-muted); align-self: start; justify-self: start; }
 .ins-meta { padding: var(--space-3); display: grid; gap: 2px; }
 .ins-frame { width: 100%; aspect-ratio: 1; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--code-bg); display: block; }
+.ins-frame.tall { aspect-ratio: auto; height: 32rem; max-height: 70vh; }
 .ins-text { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-4); white-space: pre-wrap; word-break: break-word; max-height: 28rem; overflow: auto; margin: 0; }
 
 /* Mempool blocks */

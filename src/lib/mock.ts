@@ -5,7 +5,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { encodeSegwit, hash160, encodeBase58Address } from './bsty/address';
 import { PARAMS } from './bsty/params';
 import type * as T from './types';
-import { INSCRIPTION_IDS } from './mockContent';
+import { INSCRIPTION_IDS, mockContent } from './mockContent';
 export { mockContent } from './mockContent';
 
 const P = PARAMS.mainnet;
@@ -481,7 +481,37 @@ const inscribeHandlers: Record<string, (a: any) => unknown> = {
     return { content_type: 'text/plain;charset=utf-8', kind: 'text', path: `/unsealed/${token}`, size: body.length, text: body, metadata: null };
   },
   ord_unseal_close: () => { unsealed.clear(); },
+  ord_content: (a) => {
+    const [, root, one, two] = (a.path as string).split('/');
+    const found = root === 'content' ? mockContent(one) : root === 'draft' ? mockDrafts.get(one)?.previews[Number(two)] : unsealed.get(one);
+    if (!found) throw { code: 'not_found', message: 'That content is not available any more.' };
+    const bytes = new TextEncoder().encode(found.body);
+    return { content_type: found.type, body_base64: btoa(String.fromCharCode(...bytes)), size: bytes.length };
+  },
+  ord_save_content: () => undefined,
+  market_review_offer: (a) => mockSellOffer(a.text),
+  market_sign_offer: (a) => {
+    const offer = mockSellOffer(a.expected);
+    if (!offer.payout_mine && !a.allowExternalPayout) throw { code: 'sell_offer', message: 'The payment goes to an address outside this wallet. Confirm that this is what you want.' };
+    if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
+    return { psbt: MOCK_SIGNED_OFFER };
+  },
 };
+
+export const MOCK_SIGNED_OFFER = 'cHNidP8BAHSigned0fferMock==';
+/** A pretend marketplace offer. Add "external" to the pasted text to pay another wallet. */
+function mockSellOffer(text: string): T.SellOffer {
+  const psbt = /cHNidP8[A-Za-z0-9+/=]*/.exec(text)?.[0];
+  if (!psbt) throw { code: 'bad_psbt', message: 'That is not a PSBT. A PSBT in text form starts with cHNidP8.' };
+  const external = text.includes('external');
+  return {
+    psbt: text.includes('external') ? `${psbt} external` : psbt,
+    outpoint: 'ab'.repeat(32) + ':0', coin_value: 10_000, price: 2_500_000_000,
+    payout_address: external ? 'gb1qsomeoneelse0000000000000000000000000' : 'gb1qyourownaddress00000000000000000000000',
+    payout_mine: !external,
+    inscriptions: inscriptionCards().slice(0, 1),
+  };
+}
 
 const handlers: Record<string, (a: any) => unknown> = {
   app_info: () => ({ version: '0.1.0', tor_embedded: true, platform: 'linux', cpus: 8, miner_bundled: true, node_bundled: true }),

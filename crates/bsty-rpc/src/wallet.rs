@@ -328,6 +328,15 @@ impl RpcClient {
         self.wallet_call("walletprocesspsbt", json!([psbt, sign, "DEFAULT", true])).await
     }
 
+    /// Sign a marketplace sell offer: `SINGLE|ANYONECANPAY`, so the signature covers one
+    /// input and the output at the same position and a buyer can add the rest. Only call
+    /// this for a PSBT checked to have exactly that one input and output: on any other
+    /// input the wallet owns, this signature type would give the coin away.
+    /// No key derivation paths (the offer is published) and not finalised.
+    pub async fn wallet_sign_sell_offer(&self, psbt: &str) -> Result<ProcessedPsbt, RpcError> {
+        self.wallet_call("walletprocesspsbt", json!([psbt, true, "SINGLE|ANYONECANPAY", false, false])).await
+    }
+
     /// Sign a message with the key of a legacy address (deterministic, RFC 6979).
     pub async fn sign_message(&self, address: &str, message: &str) -> Result<String, RpcError> {
         self.wallet_call("signmessage", json!([address, message])).await
