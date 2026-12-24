@@ -165,6 +165,8 @@ export const ARTICLES: Article[] = [
     body: (
       <>
         <p>Every payment goes through the transaction editor before it is sent. It shows each coin being spent (inputs), each payment (outputs), the change coming back to you, the exact fee, and where any inscriptions go.</p>
+        <h2>Buying or selling on the marketplace</h2>
+        <p>Ordpool GlobalBoost gives you a command that starts with <code>walletprocesspsbt</code>. You do not need a console for it. Selling: paste it under <em>Ordinals &gt; List for sale</em>. Buying: paste it under <em>Ordinals &gt; Buy</em>. The editor reads these commands too, and takes you to the right place.</p>
         <h2>Steps</h2>
         <ol>
           <li>Check that each recipient and amount is right. Your own change is marked <em>Change back to you</em>.</li>
@@ -238,12 +240,20 @@ export const ARTICLES: Article[] = [
         </ol>
         <h2>Listing an inscription for sale</h2>
         <ol>
-          <li>On the Ordpool GlobalBoost marketplace sell page, enter the inscription, your price and the address to be paid at.</li>
-          <li>In the wallet, open <em>Ordinals &gt; List for sale</em> and paste what the page gives you: the PSBT, or the whole <code>walletprocesspsbt</code> command. You do not need a console.</li>
+          <li>Choose <em>List for sale</em> on the inscription. The wallet gives you a link to the marketplace's sell page with the inscription filled in. Enter your price there and the address to be paid at.</li>
+          <li>Back in the wallet, paste what the page gives you: the PSBT, or the whole <code>walletprocesspsbt</code> command. You do not need a console.</li>
           <li><em>Review offer</em> shows the inscription, the price and the address that gets paid. Check all three.</li>
           <li><em>Sign offer</em> (your wallet password may be asked), then <em>Copy signed offer</em> and paste it into the marketplace.</li>
         </ol>
         <p>Signing sends nothing. But anyone who has the signed offer can buy at that price until you move the inscription to another output; delisting it on the website does not cancel it.</p>
+        <h2>Buying an inscription</h2>
+        <ol>
+          <li>Open the listing on the marketplace. Enter an address of yours to pay from and a Taproot (gb1p...) address to receive the inscription. <em>Ordinals &gt; Buy &gt; Which addresses do I enter?</em> suggests both.</li>
+          <li>The marketplace needs three separate coins on the paying address: two line the inscription up and come straight back, the rest pays. If you have fewer, send that address two small amounts first and wait for a block.</li>
+          <li>Paste the command it gives you under <em>Ordinals &gt; Buy</em>. <em>Review purchase</em> shows the inscription, the price, the fee, which of your addresses the coins come from and where the inscription goes.</li>
+          <li><em>Sign purchase</em>, then <em>Copy signed purchase</em>, paste it back into the marketplace and choose <em>Broadcast</em> there. That is when you pay.</li>
+        </ol>
+        <p>The wallet signs nothing else here: it refuses a purchase that pays anyone besides the seller, spends an inscription or a frozen coin of yours, or does not deliver the inscription. If somebody else buys first, yours simply fails and your coins stay where they are.</p>
         <h2>Creating an inscription</h2>
         <ol>
           <li>Open <em>Ordinals &gt; Inscribe</em>. Write text, choose an image or any file, or point to an existing inscription (a delegate, which costs much less).</li>
@@ -252,6 +262,7 @@ export const ARTICLES: Article[] = [
           <li><em>Prepare and review</em> shows the two kinds of transaction: the <strong>commit</strong>, paid by your wallet, and one <strong>reveal</strong> per inscription. You see every input and output, the fees, what becomes public, and where each inscription lands.</li>
           <li><em>Sign</em> (your wallet password may be asked), then <em>Broadcast now</em> or <em>Broadcast later</em>.</li>
         </ol>
+        <p>One inscription holds about 380 KB. Pictures larger than 1800 pixels or too large to fit are resized when you choose them, and videos up to a minute long are too; you see the result and can change it. Videos play once while they are resized, so short clips of 5 to 15 seconds work best. Animations are left alone, because resizing would keep only the first frame.</p>
         <p>Your keys stay in GlobalBoost Core. Each reveal is signed by a one-time key that can only reveal that exact inscription and is erased straight after. If a reveal never confirms (for example after a fee bump of the commit), <em>Created by me &gt; Recover funds</em> sends the money back, signed by your wallet alone.</p>
         <p>Inscriptions are permanent: nobody can edit or delete them. Each one stays the first boost of its own reveal, so it is numbered normally (not "cursed") by ord-globalboost, children included.</p>
         <h2>Private notes</h2>
@@ -260,7 +271,7 @@ export const ARTICLES: Article[] = [
         <h2>What becomes public</h2>
         <p>The coins that pay for an inscription and your change address are visible on chain, which links your wallet to it. With Tor on and the built-in node, your IP address stays hidden when it is broadcast; Settings &gt; Ordinals can refuse to broadcast without Tor. Broadcasting later also makes the time you made it less obvious.</p>
         <h2>Safe viewing</h2>
-        <p>Inscriptions are shown in a sealed viewer: images cannot run code, and interactive HTML and PDF pages run in a box with no access to the internet, your files, the camera or microphone, or the wallet. Audio and video play in the wallet. Other types, and files over 8 MB, are not previewed; <em>Save a copy</em> keeps the file. Only open a saved file if you trust it.</p>
+        <p>Inscriptions are shown in a sealed viewer: images cannot run code, and interactive HTML and PDF pages run in a box with no access to the internet, your files, the camera or microphone, or the wallet. Pages built from other inscriptions get those from your Ordinals server; links to websites do nothing. Audio and video play in the wallet. Other types, and files over 8 MB, are not previewed; <em>Save a copy</em> keeps the file. Only open a saved file if you trust it.</p>
         <h2>Live mempool</h2>
         <p>The <em>Live mempool</em> tab shows waiting transactions, projected next blocks and current fees, from Ordpool GlobalBoost.</p>
       </>
@@ -280,6 +291,8 @@ export const ARTICLES: Article[] = [
           <li>Select <em>Generate</em>, then <em>Print</em>. Print on a printer connected by cable, not a shared or cloud printer.</li>
           <li>Send a small amount to the address first and check it arrives.</li>
         </ol>
+        <h2>Your own picture</h2>
+        <p><em>Print wallets &gt; Choose a picture</em> puts your art or photo on every printed wallet. Large pictures are reduced to 1800 pixels, which is plenty for paper. The picture never leaves this computer.</p>
         <h2>Spending a paper wallet</h2>
         <p>Open <em>Wallets &gt; Import a paper wallet</em>, paste the private key, and let the wallet search for its coins. Then send them to a new address. Keys printed for old GlobalBoost-Y versions (starting with 7, 8 or X) are accepted.</p>
         <h2>Other tools</h2>

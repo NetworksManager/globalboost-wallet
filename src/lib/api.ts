@@ -184,6 +184,8 @@ export const api = {
   ordSaveContent: (path: string, destination: string) => call<void>('ord_save_content', { path, destination }),
   // marketplace
   marketReviewOffer: (text: string) => call<T.SellOffer>('market_review_offer', { text }),
+  marketReviewPurchase: (text: string) => call<T.Purchase>('market_review_purchase', { text }),
+  marketSignPurchase: (expected: string, allowExternalReceive: boolean) => call<{ psbt: string }>('market_sign_purchase', { expected, allowExternalReceive }),
   marketSignOffer: (expected: string, allowExternalPayout: boolean) => call<{ psbt: string }>('market_sign_offer', { expected, allowExternalPayout }),
   // AI
   aiDiscover: () => call<T.AiEndpoint[]>('ai_discover'),

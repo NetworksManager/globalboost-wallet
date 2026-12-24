@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>A page built from other inscriptions</title>
+<style>.hero { height: 20px; background: url('https://ordpool.globalboost.ai/content/PICTURE') }</style>
+<script type="module">
+import { hello } from '/content/MODULE';
+window.fromModule = hello;
+</script>
+</head>
+<body>
+<h1>Dark text, no background set</h1>
+<div class="hero"></div>
+<img id="absolute" src="https://ordpool.globalboost.ai/content/PICTURE" alt="" width="60">
+<img id="relative" src="/content/PICTURE" alt="" width="60">
+<video id="video" muted playsinline width="160"><source src="https://ordpool.globalboost.ai/content/CLIP" type="video/mp4"></video>
+<audio id="audio" src="/content/SOUND"></audio>
+<a id="out" href="https://example.org/">a website</a>
+<script id="events" type="application/json">{"image": "https://ordpool.globalboost.ai/content/PICTURE"}</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const added = new Image();
+added.src = JSON.parse($('events').textContent).image;
+let height = null, network = null, wallet = 'blocked';
+fetch('/r/blockheight').then((r) => r.text()).then((t) => { height = t; }, (e) => { height = 'failed: ' + e; });
+fetch('https://example.org/').then(() => { network = 'open'; }, () => { network = 'blocked'; });
+try { wallet = parent.document.title; } catch { /* as it should be */ }
+if (window.__TAURI_INTERNALS__) wallet = 'commands reachable';
+const started = Date.now();
+const timer = setInterval(async () => {
+  const media = [$('video'), $('audio')];
+  const ready = media.every((m) => m.readyState >= 2) && $('absolute').naturalWidth && height && network && window.fromModule;
+  if (!ready && Date.now() - started < 20000) return;
+  clearInterval(timer);
+  $('out').click();
+  let played = 0;
+  try { await $('video').play(); await new Promise((r) => setTimeout(r, 1200)); played = $('video').currentTime; } catch (e) { played = String(e); }
+  parent.postMessage({ type: 'page', absolute: $('absolute').naturalWidth, relative: $('relative').naturalWidth, added: added.naturalWidth, video: $('video').readyState, audio: $('audio').readyState, played, height, network, wallet, module: window.fromModule || null, mode: document.compatMode }, '*');
+}, 250);
+</script>
+</body>
+</html>

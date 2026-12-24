@@ -90,6 +90,8 @@
     "allow-ord-build-transfer",
     "allow-market-review-offer",
     "allow-market-sign-offer",
+    "allow-market-review-purchase",
+    "allow-market-sign-purchase",
     "allow-ord-content",
     "allow-ord-save-content",
     "allow-ord-inscribe-prepare",

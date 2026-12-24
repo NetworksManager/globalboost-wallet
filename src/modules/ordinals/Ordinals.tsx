@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowRight, Gem, Images, ListChecks, PenTool, RefreshCw, Send as SendIcon, Share2, ShieldCheck, Tag, Wallet } from 'lucide-react';
-import { useApp } from '../../lib/appstate';
+import { Activity, ArrowRight, Gem, Images, ListChecks, PenTool, RefreshCw, Send as SendIcon, Share2, ShieldCheck, ShoppingCart, Tag, Wallet } from 'lucide-react';
+import { useApp, type MarketHandoff } from '../../lib/appstate';
 import { api } from '../../lib/api';
 import { decodeAddress } from '../../lib/bsty/address';
 import { PARAMS } from '../../lib/bsty/params';
@@ -9,15 +9,19 @@ import { useLoad } from '../../lib/useLoad';
 import { SEALED_CONTENT_TYPE, type InscriptionCard, type Network, type TransferPlan } from '../../lib/types';
 import { Button, Callout, Chunked, CopyButton, Dialog, Empty, Field, PageHead, Pill, Segmented, TabPanel, Tabs } from '../../ui';
 import { InscriptionContent } from './Viewer';
+import { BuyTab } from './Buy';
 import { SellTab } from './Sell';
 import { CreatedTab, InscribeTab, UnsealPanel } from './Inscribe';
 
-type Tab = 'mine' | 'inscribe' | 'created' | 'sell' | 'gallery' | 'mempool';
+type Tab = 'mine' | 'inscribe' | 'created' | 'sell' | 'buy' | 'gallery' | 'mempool';
 
 const numberLabel = (c: InscriptionCard) => (c.local ? 'New' : `#${c.number.toLocaleString()}`);
 
-function Card({ c, onOpen }: { c: InscriptionCard; onOpen: (c: InscriptionCard) => void }) {
-  return (
+/** Private notes are for the people who can open them, so they are not put up for sale. */
+const canSell = (c: InscriptionCard) => c.contentType !== SEALED_CONTENT_TYPE;
+
+function Card({ c, onOpen, onSell }: { c: InscriptionCard; onOpen: (c: InscriptionCard) => void; onSell?: (id: string) => void }) {
+  const open = (
     <button className="ins-card" onClick={() => onOpen(c)}>
       <div className="ins-thumb"><InscriptionContent id={c.id} kind={c.kind} number={c.number} contentLength={c.contentLength} contentType={c.contentType} compact /></div>
       <div className="ins-meta">
@@ -27,6 +31,13 @@ function Card({ c, onOpen }: { c: InscriptionCard; onOpen: (c: InscriptionCard) 
         {c.genesisTime && <span className="small faint">{timeAgo(c.genesisTime)}</span>}
       </div>
     </button>
+  );
+  if (!onSell || !canSell(c)) return open;
+  return (
+    <div className="ins-item">
+      {open}
+      <Button size="sm" icon={<Tag aria-hidden="true" />} aria-label={`List for sale: inscription ${numberLabel(c)}`} onClick={() => onSell(c.id)}>List for sale</Button>
+    </div>
   );
 }
 
@@ -117,11 +128,17 @@ function Detail({ card, mine, onClose, onSell }: { card: InscriptionCard; mine: 
     <Dialog title={card.local ? 'New inscription' : `Inscription #${card.number.toLocaleString()}`} onClose={onClose} wide footer={
       <>
         <CopyButton text={link} label="Copy link" />
-        {mine && !sealed && <Button icon={<Tag aria-hidden="true" />} onClick={() => onSell(card.id)}>List for sale</Button>}
-        {mine && <Button variant="primary" icon={<SendIcon aria-hidden="true" />} onClick={() => setSending(true)}>Send</Button>}
+        {mine && <Button variant={sealed ? 'primary' : 'secondary'} icon={<SendIcon aria-hidden="true" />} onClick={() => setSending(true)}>Send</Button>}
       </>
     }>
-      <div className="grid grid-2">
+      {/* First, where it is seen without scrolling. */}
+      {mine && !sealed && (
+        <div className="btn-row" style={{ marginBottom: '1rem' }}>
+          <Button variant="primary" icon={<Tag aria-hidden="true" />} onClick={() => onSell(card.id)}>List for sale</Button>
+        </div>
+      )}
+      {/* Pages get the full width; everything else sits next to its details. */}
+      <div className={!sealed && (card.kind === 'html' || card.kind === 'pdf') ? 'stack' : 'grid grid-2'}>
         <div>
           {sealed ? <UnsealPanel id={card.id} /> : (
             <div style={{ border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden', background: 'var(--code-bg)', minHeight: 240, display: 'grid', placeItems: 'center' }}>
@@ -227,7 +244,7 @@ function Mempool() {
 }
 
 export function Ordinals() {
-  const { navigate, settings, wallet, toast, refreshWallet, bumpData, inscribeHandoffPending } = useApp();
+  const { navigate, settings, wallet, toast, refreshWallet, bumpData, inscribeHandoffPending, takeMarketHandoff, marketHandoffPending } = useApp();
   const [tab, setTab] = useState<Tab>('mine');
   // Another screen filled in the Inscribe form (a room invitation, a pinned chat message).
   useEffect(() => {
@@ -236,7 +253,19 @@ export function Ordinals() {
   const [kind, setKind] = useState('');
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState<{ c: InscriptionCard; mine: boolean } | null>(null);
-  const [selling, setSelling] = useState<string | undefined>(undefined);
+  // What the two marketplace tabs start with; `n` makes each start a fresh form.
+  const [market, setMarket] = useState<Partial<MarketHandoff> & { n: number }>({ n: 0 });
+  const startMarket = (h: MarketHandoff) => {
+    setMarket((m) => ({ ...h, n: m.n + 1 }));
+    setOpen(null);
+    setTab(h.side);
+  };
+  const sell = (id?: string) => startMarket({ side: 'sell', inscriptionId: id });
+  useEffect(() => {
+    if (!marketHandoffPending) return;
+    const h = takeMarketHandoff();
+    if (h) startMarket(h);
+  }, [marketHandoffPending, takeMarketHandoff]);
   const mine = useLoad(() => (wallet ? api.ordWalletInscriptions() : Promise.resolve(null)), [wallet?.name]);
   const gallery = useLoad(() => (tab === 'gallery' ? api.ordInscriptions(page, kind || undefined) : Promise.resolve(null)), [tab, page, kind]);
 
@@ -264,6 +293,7 @@ export function Ordinals() {
           { id: 'inscribe', label: 'Inscribe', icon: <PenTool aria-hidden="true" /> },
           { id: 'created', label: 'Created by me', icon: <ListChecks aria-hidden="true" /> },
           { id: 'sell', label: 'List for sale', icon: <Tag aria-hidden="true" /> },
+          { id: 'buy', label: 'Buy', icon: <ShoppingCart aria-hidden="true" /> },
           { id: 'gallery', label: 'Gallery', icon: <Images aria-hidden="true" /> },
           { id: 'mempool', label: 'Live mempool', icon: <Activity aria-hidden="true" /> },
         ]}
@@ -284,11 +314,12 @@ export function Ordinals() {
                 <span className="muted">{mine.data.server_error ? '' : `Checked ${mine.data.addresses_checked} addresses with coins. `}{mine.data.found_locally ? `${mine.data.found_locally} found by the wallet itself. ` : ''}{settings?.ordinals.protect_inscriptions ? 'Coins holding inscriptions are frozen automatically.' : ''}</span>
                 <span className="spacer" />
                 <Button size="sm" icon={<RefreshCw aria-hidden="true" />} onClick={() => mine.reload()}>Check again</Button>
+                {mine.data.inscriptions.some(canSell) && <Button size="sm" variant="primary" icon={<Tag aria-hidden="true" />} onClick={() => sell()}>List for sale</Button>}
               </div>
               {mine.data.inscriptions.length === 0 ? (
                 <Empty icon={<Gem size={32} />} title="No inscriptions in this wallet">Create one on the Inscribe tab, or receive inscriptions on a Taproot (gb1p) address from the Receive screen.</Empty>
               ) : (
-                <div className="gallery">{mine.data.inscriptions.map((c) => <Card key={c.id} c={c} onOpen={(x) => setOpen({ c: x, mine: true })} />)}</div>
+                <div className="gallery">{mine.data.inscriptions.map((c) => <Card key={c.id} c={c} onOpen={(x) => setOpen({ c: x, mine: true })} onSell={sell} />)}</div>
               )}
             </>
           )}
@@ -303,12 +334,17 @@ export function Ordinals() {
               onChange={(k) => { setKind(k); setPage(0); }}
               options={[{ id: '', label: 'All' }, { id: 'image', label: 'Images' }, { id: 'svg', label: 'SVG' }, { id: 'text', label: 'Text' }, { id: 'html', label: 'HTML' }, { id: 'pdf', label: 'PDF' }, { id: 'json', label: 'JSON' }]}
             />
+            <span className="spacer" />
+            {wallet && <Button size="sm" icon={<Tag aria-hidden="true" />} onClick={() => sell()}>List one of mine for sale</Button>}
           </div>
           {gallery.error && <Callout kind="caution" title="Could not reach the Ordinals server"><p>{gallery.error.message}</p></Callout>}
           {gallery.data && (
             <>
               <p className="muted">{gallery.data.total.toLocaleString()} inscriptions, newest first.</p>
-              <div className="gallery">{gallery.data.inscriptions.map((c) => <Card key={c.id} c={c} onOpen={(x) => setOpen({ c: x, mine: (mine.data?.inscriptions ?? []).some((m) => m.id === x.id) })} />)}</div>
+              <div className="gallery">{gallery.data.inscriptions.map((c) => {
+                const own = (mine.data?.inscriptions ?? []).some((m) => m.id === c.id);
+                return <Card key={c.id} c={c} onOpen={(x) => setOpen({ c: x, mine: own })} onSell={own ? sell : undefined} />;
+              })}</div>
               <div className="btn-row" style={{ marginTop: '1rem' }}>
                 <Button disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</Button>
                 <span>Page {page + 1}</span>
@@ -330,11 +366,16 @@ export function Ordinals() {
       )}
       {tab === 'sell' && (
         <TabPanel id="sell">
-          {!wallet ? <Callout kind="info"><p>Open the wallet that holds the inscription.</p></Callout> : <SellTab inscriptionId={selling} />}
+          {!wallet ? <Callout kind="info"><p>Open the wallet that holds the inscription.</p></Callout> : <SellTab key={market.n} inscriptionId={market.side === 'sell' ? market.inscriptionId : undefined} text={market.side === 'sell' ? market.text : undefined} mine={mine.data?.inscriptions ?? []} />}
+        </TabPanel>
+      )}
+      {tab === 'buy' && (
+        <TabPanel id="buy">
+          {!wallet ? <Callout kind="info"><p>Open the wallet you want to pay from.</p></Callout> : <BuyTab key={market.n} text={market.side === 'buy' ? market.text : undefined} />}
         </TabPanel>
       )}
       {tab === 'mempool' && <TabPanel id="mempool"><Mempool /></TabPanel>}
-      {open && <Detail card={open.c} mine={open.mine} onClose={() => setOpen(null)} onSell={(id) => { setSelling(id); setOpen(null); setTab('sell'); }} />}
+      {open && <Detail card={open.c} mine={open.mine} onClose={() => setOpen(null)} onSell={sell} />}
       <p className="small muted" style={{ marginTop: '1.5rem' }}><Share2 size={14} aria-hidden="true" /> Data from {settings?.ordinals.server_url}{settings?.tor.mode !== 'off' ? ' over Tor' : ''}. Run your own Ordpool GlobalBoost for full privacy.</p>
     </>
   );

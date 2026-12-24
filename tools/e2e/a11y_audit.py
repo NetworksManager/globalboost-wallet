@@ -3,7 +3,7 @@
 npm run build:mock && npx vite preview --port 4173 &
 python3 tools/e2e/a11y_audit.py      # exits non-zero on violations or uncaught script errors
 """
-import asyncio, json, re
+import asyncio, base64, json, re
 from playwright.async_api import async_playwright
 import os
 AXE = open(os.path.join(os.path.dirname(__file__), '../../node_modules/axe-core/axe.min.js')).read()
@@ -85,6 +85,43 @@ async def main():
             await page.wait_for_timeout(500)
             await audit("Private note dialog")
             await page.keyboard.press("Escape")
+            # Buying and selling: the lists with their buttons, both flows up to the review.
+            await audit("My inscriptions")
+            await page.get_by_role("button", name=re.compile("^List for sale: inscription #")).first.click()
+            await page.get_by_label("Offer from the marketplace").fill('walletprocesspsbt "cHNidP8BAA==" true "SINGLE|ANYONECANPAY"')
+            await page.get_by_role("button", name="Review offer").click()
+            await page.get_by_role("heading", name="What you are selling").wait_for()
+            await audit("List for sale review")
+            await page.get_by_role("tab", name="Buy").click()
+            await page.get_by_label("Purchase from the marketplace").fill('walletprocesspsbt "cHNidP8BAA=="')
+            await page.get_by_role("button", name="Review purchase").click()
+            await page.get_by_role("heading", name="What you are buying").wait_for()
+            await page.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+            await page.wait_for_timeout(500)
+            await audit("Buy review")
+            await page.get_by_role("tab", name="Gallery").click()
+            await page.locator(".ins-still").first.wait_for()
+            await audit("Gallery")
+            await page.get_by_role("button", name=re.compile("Open inscription #2,150")).click()
+            await page.locator("[role=dialog] iframe.page").wait_for()
+            await audit("HTML inscription")
+            await page.keyboard.press("Escape")
+            # A picture that is resized when chosen, for an inscription and for paper wallets.
+            big = base64.b64decode(await page.evaluate("""() => { const c = document.createElement('canvas'); c.width = 2400; c.height = 1200; const x = c.getContext('2d'); for (let i = 0; i < 4000; i++) { x.fillStyle = `hsl(${i * 47 % 360} 80% 50%)`; x.fillRect(i * 97 % 2400, i * 61 % 1200, 40, 30); } return c.toDataURL('image/png').split(',')[1]; }"""))
+            photo = {"name": "photo.png", "mimeType": "image/png", "buffer": big}
+            await page.get_by_role("tab", name="Inscribe").click()
+            await page.get_by_role("radio", name="Image or file").click()
+            await page.locator("[role=tabpanel] input[type=file]").set_input_files(photo)
+            await page.get_by_text("Resized to fit").wait_for()
+            await page.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
+            await page.wait_for_timeout(300)
+            await audit("Resized picture")
+            await page.locator("nav.nav").get_by_role("button", name=re.compile("^Paper wallet")).click()
+            await page.get_by_role("tab", name="Print wallets").click()
+            await page.get_by_label("Picture for the paper wallet").set_input_files(photo)
+            await page.get_by_role("button", name="Generate").click()
+            await page.locator(".paper-preview img.art").first.wait_for()
+            await audit("Paper wallet with a picture")
             # Video rooms inside the wallet: an opened invitation that asks for a payment, the
             # open room with its invitation form and the list of invited people, and the two
             # questions the room window can raise (a tip, a chat message to keep).

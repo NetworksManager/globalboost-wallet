@@ -4,7 +4,9 @@
 // <iframe sandbox="allow-scripts"> served by the ordcontent:// scheme, whose policy
 // blocks every network request except other inscriptions, repeats the sandbox as a CSP
 // directive (so the document keeps an opaque origin even outside this iframe), and turns
-// off camera, microphone, location and similar features. Text is shown as text. PDFs are
+// off camera, microphone, location and similar features. Pages that use pictures or video
+// from other inscriptions get them the same way (src-tauri/src/htmlview.rs); lists show a
+// still of the page with scripts off. Text is shown as text. PDFs are
 // drawn by the wallet's own pdf.js page inside the same kind of frame, so an untrusted PDF
 // is never parsed in the wallet window. Audio and video play from bytes held in memory.
 //
@@ -155,7 +157,8 @@ function MediaView({ id, path, alt, contentType, size, video }: ByteProps & { vi
   }, [data, video]);
   if (error || failed) return <Fallback title={`This ${video ? 'video' : 'audio'} cannot be played here`} detail={error} id={id} path={path} contentType={contentType} size={size} />;
   if (!url) return <span className="muted">Loading...</span>;
-  const props = { controls: true, src: url, style: { width: '100%' }, 'aria-label': alt, onError: () => setFailed(true) };
+  // Linux web views often fail on larger files when asked to load all of it at once.
+  const props = { controls: true, preload: 'metadata', src: url, style: { width: '100%' }, 'aria-label': alt, onError: () => setFailed(true) };
   return video ? <video {...props} /> : <audio {...props} />;
 }
 
@@ -217,16 +220,22 @@ export function InscriptionContent({
     );
   }
   if (kind === 'html') {
-    if (compact) return <span className="muted" style={{ padding: '1rem', textAlign: 'center' }}>Interactive HTML<br /><small>Open to view safely</small></span>;
     const mockDoc = mock ? mock.body : isMock() && localText !== undefined ? localText : null;
+    if (compact) {
+      // A still picture of the page: no scripts, nothing to click or focus.
+      return (
+        <span className="ins-still">
+          <iframe title={alt} sandbox="" tabIndex={-1} aria-hidden="true" allow={FRAME_ALLOW} referrerPolicy="no-referrer" loading="lazy" scrolling="no" {...(mockDoc !== null ? { srcDoc: mockDoc } : { src })} />
+        </span>
+      );
+    }
     return (
       <iframe
-        className="ins-frame"
+        className="ins-frame tall page"
         title={alt}
         sandbox="allow-scripts"
         allow={FRAME_ALLOW}
         referrerPolicy="no-referrer"
-        loading="lazy"
         {...(mockDoc !== null ? { srcDoc: mockDoc } : { src })}
       />
     );

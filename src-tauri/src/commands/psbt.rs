@@ -93,6 +93,8 @@ pub struct PsbtView {
     pub sending_total: Amount,
     /// The receiver offered PayJoin for this payment (from its payment link).
     pub payjoin: Option<PayjoinView>,
+    /// A marketplace sale waiting for this side: "sell" or "buy" (see `market.rs`).
+    pub market: Option<&'static str>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -154,7 +156,7 @@ pub async fn analyze(state: &AppState, psbt: &str) -> AppResult<PsbtView> {
     let psbt = psbt.trim();
     let node = state.node()?;
     let wallet = state.wallet_rpc().ok();
-    let (decoded, _raw) = node.decode_psbt(psbt).await?;
+    let (decoded, raw) = node.decode_psbt(psbt).await?;
     let analysis = node.analyze_psbt(psbt).await.ok();
 
     // Inscriptions on our outputs, by outpoint.
@@ -375,6 +377,7 @@ pub async fn analyze(state: &AppState, psbt: &str) -> AppResult<PsbtView> {
         warnings,
         sending_total,
         payjoin: payjoin_view(state, &decoded.tx.txid),
+        market: crate::commands::market::market_side(&raw),
     })
 }
 
@@ -386,7 +389,8 @@ fn payjoin_view(state: &AppState, txid: &str) -> Option<PayjoinView> {
 
 #[tauri::command]
 pub async fn analyze_psbt(state: State<'_, AppState>, psbt: String) -> AppResult<PsbtView> {
-    let psbt = normalize_psbt_text(&psbt)?;
+    // Marketplaces show a whole command to copy; its PSBT is what matters here.
+    let psbt = crate::commands::market::parse_pasted(&psbt)?.psbt;
     analyze(&state, &psbt).await
 }
 
