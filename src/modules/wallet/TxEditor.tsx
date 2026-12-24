@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { base64 } from '@scure/base';
 import {
-  ArrowRight, Download, FileUp, Merge, Pause, PenLine, Play, QrCode as QrIcon, Radio, RefreshCw, SkipForward, Trash2,
+  ArrowRight, Download, FileUp, Merge, Pause, PenLine, Play, QrCode as QrIcon, Radio, RefreshCw, ShoppingCart, SkipForward, Tag, Trash2,
 } from 'lucide-react';
 import { useApp, withUnlock } from '../../lib/appstate';
 import { api, isTauri, pickFile, pickSavePath, saveText } from '../../lib/api';
@@ -42,6 +42,29 @@ function AnimatedQr({ psbt }: { psbt: string }) {
   );
 }
 
+/** Practical steps first: most people who land here were sent by a website. */
+function MarketGuide() {
+  const { openMarket } = useApp();
+  return (
+    <section className="card stack" aria-labelledby="guide-h">
+      <h2 id="guide-h">What do you want to do?</h2>
+      <div className="grid grid-2">
+        <div className="stack">
+          <h3 style={{ margin: 0 }}>Sell on the marketplace</h3>
+          <p style={{ margin: 0 }}>You entered a price on Ordpool GlobalBoost and it gave you a command to run. Copy it, paste it into <em>List for sale</em>, check the price, sign, and paste the result back into the website.</p>
+          <div><Button icon={<Tag aria-hidden="true" />} onClick={() => openMarket({ side: 'sell' })}>Open List for sale</Button></div>
+        </div>
+        <div className="stack">
+          <h3 style={{ margin: 0 }}>Buy on the marketplace</h3>
+          <p style={{ margin: 0 }}>You prepared a purchase on Ordpool GlobalBoost and it gave you a command to run. Copy it, paste it into <em>Buy</em>, check what you get and pay, sign, and paste the result back into the website.</p>
+          <div><Button icon={<ShoppingCart aria-hidden="true" />} onClick={() => openMarket({ side: 'buy' })}>Open Buy</Button></div>
+        </div>
+      </div>
+      <p className="muted" style={{ margin: 0 }}>For anything else (a cosigner's transaction, a hardware wallet, a file from another wallet), or just to look before you sign, paste it below. Nothing is signed or sent by opening it.</p>
+    </section>
+  );
+}
+
 function Loader({ onLoaded }: { onLoaded: (v: PsbtView) => void }) {
   const { toast } = useApp();
   const [text, setText] = useState('');
@@ -61,8 +84,13 @@ function Loader({ onLoaded }: { onLoaded: (v: PsbtView) => void }) {
   return (
     <section className="card stack" aria-labelledby="load-h">
       <h2 id="load-h">Open a transaction</h2>
-      <p className="muted">Paste a PSBT (partially signed transaction) from another wallet, a cosigner or a hardware wallet, or open a .psbt file from an SD card.</p>
-      <Field label="PSBT text" htmlFor="psbt-in" error={err} hint="Base64 (starts with cHNidP8) or hex (starts with 70736274ff).">
+      <ol className="how">
+        <li><strong>Paste it</strong>, or open a .psbt file from an SD card. From Ordpool GlobalBoost you can paste either the PSBT text or the whole line, for example <span className="mono small" style={{ overflowWrap: 'anywhere' }}>walletprocesspsbt "cHNidP8..." true "SINGLE|ANYONECANPAY"</span>.</li>
+        <li><strong>Inspect it.</strong> You see who pays whom, the fee, and where inscriptions go.</li>
+        <li><strong>Sign only if it does what you expect</strong>, then copy, save or broadcast it.</li>
+      </ol>
+      <p className="muted" style={{ margin: 0 }}>A PSBT is a partially signed transaction: a transaction that still needs one or more signatures.</p>
+      <Field label="PSBT text" htmlFor="psbt-in" error={err} hint="Base64 (starts with cHNidP8), hex (starts with 70736274ff) or a walletprocesspsbt command.">
         <textarea id="psbt-in" className="textarea mono" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
       </Field>
       <div className="btn-row">
@@ -78,7 +106,7 @@ function Loader({ onLoaded }: { onLoaded: (v: PsbtView) => void }) {
 }
 
 export function TxEditor() {
-  const { editorPsbt, openEditor, unit, toast, navigate, requestUnlock, refreshWallet, bumpData, settings } = useApp();
+  const { editorPsbt, openEditor, openMarket, unit, toast, navigate, requestUnlock, refreshWallet, bumpData, settings } = useApp();
   const [view, setView] = useState<PsbtView | null>(editorPsbt);
   const [busy, setBusy] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
@@ -115,7 +143,10 @@ export function TxEditor() {
     return (
       <>
         <PageHead title="Transaction editor" intro="Inspect any transaction before it is signed or sent: every input, every output, the fee, and where inscriptions go." helpTopic="psbt" onHelp={(t) => navigate('help', { helpTopic: t })} />
-        <Loader onLoaded={(v) => { setView(v); openEditor(v); }} />
+        <div className="stack">
+          <MarketGuide />
+          <Loader onLoaded={(v) => { setView(v); openEditor(v); }} />
+        </div>
       </>
     );
   }
@@ -170,13 +201,27 @@ export function TxEditor() {
         actions={<Button variant="ghost" icon={<Trash2 aria-hidden="true" />} onClick={() => { openEditor(null); setView(null); }}>Discard</Button>}
       />
 
+      {view.market && (
+        <div style={{ marginBottom: '1.25rem' }}>
+          <Callout kind="info" title={view.market === 'sell' ? 'This is a marketplace sell offer' : 'This is a marketplace purchase'}>
+            <p>{view.market === 'sell'
+              ? 'Sign it under List for sale: it needs a special signature type, and that screen checks the inscription, the price and where you are paid.'
+              : 'Sign it under Buy: that screen shows which inscription you get, what you pay and which of your addresses the coins come from.'}</p>
+            <div className="btn-row">
+              <Button variant="primary" icon={view.market === 'sell' ? <Tag aria-hidden="true" /> : <ShoppingCart aria-hidden="true" />} onClick={() => { const text = view.psbt; const side = view.market!; openEditor(null); setView(null); openMarket({ side, text }); }}>
+                {view.market === 'sell' ? 'Continue in List for sale' : 'Continue in Buy'}
+              </Button>
+            </div>
+          </Callout>
+        </div>
+      )}
       <PsbtDetails view={view} unit={unit} />
 
       <section className="card" style={{ marginTop: '1.25rem' }} aria-labelledby="act-h">
         <h2 id="act-h">Next steps</h2>
         <div className="btn-row">
-          {!view.complete && (
-            <Button variant="primary" size="lg" icon={<PenLine aria-hidden="true" />} busy={busy === 'sign'} onClick={() => run('sign', () => api.signPsbt(view.psbt))} tip="Sign with this wallet's keys or its hardware wallet. Asks for your password if the wallet is locked.">
+          {!view.complete && view.market !== 'sell' && (
+            <Button variant={view.market ? 'secondary' : 'primary'} size="lg" icon={<PenLine aria-hidden="true" />} busy={busy === 'sign'} onClick={() => run('sign', () => api.signPsbt(view.psbt))} tip="Sign with this wallet's keys or its hardware wallet. Asks for your password if the wallet is locked.">
               Sign
             </Button>
           )}

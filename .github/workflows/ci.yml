@@ -157,6 +157,48 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked ${{ vars.RUN_NODE_AND_MINER_ON_GITHUB_SERVERS != 'true' && '--exclude bsty-miner' || '' }}
 
+  # Each system brings its own web view. This starts the real app in it, opens an
+  # inscription of every kind and resizes a picture and a video. It uses no node, no miner
+  # and no internet: src-tauri/src/viewer_smoke.rs answers for them.
+  viewer:
+    name: Inscription viewer (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/linux-deps
+      - if: runner.os == 'Linux'
+        name: Display and media support
+        run: >
+          sudo apt-get install -y --no-install-recommends xvfb
+          gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the app with the check
+        run: cargo build -p globalboost-wallet --locked --no-default-features --features custom-protocol,viewer-smoke
+      - name: Open every kind of inscription
+        shell: bash
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a -s "-screen 0 1400x1000x24"' || '' }} target/debug/globalboost-wallet${{ runner.os == 'Windows' && '.exe' || '' }}
+
   msrv:
     name: Rust minimum version
     runs-on: ubuntu-24.04

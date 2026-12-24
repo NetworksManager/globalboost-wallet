@@ -430,6 +430,8 @@ export interface PsbtView {
   sending_total: Boosts;
   /** The receiver offered PayJoin for this payment. */
   payjoin?: { host: string; onion: boolean; address: string } | null;
+  /** A marketplace sale waiting for this side. */
+  market?: 'sell' | 'buy' | null;
 }
 
 export interface PayjoinOutcome {
@@ -720,6 +722,24 @@ export interface SellOffer {
   payout_address: string;
   payout_mine: boolean;
   inscriptions: InscriptionCard[];
+}
+
+/** A checked purchase, waiting for this wallet's signature (see src-tauri/src/commands/market.rs). */
+export interface Purchase {
+  psbt: string;
+  inscriptions: InscriptionCard[];
+  price: Boosts;
+  seller_address: string;
+  paid_from: { address: string; amount: Boosts; coins: number }[];
+  receive_address: string;
+  receive_mine: boolean;
+  receive_taproot: boolean;
+  fee: Boosts;
+  /** What leaves this wallet for good: the price and the fee. */
+  total: Boosts;
+  returned: Boosts;
+  own_listing: boolean;
+  view: PsbtView;
 }
 
 // ---- Inscribing ----

@@ -212,3 +212,21 @@ recovery. Never keys.
   *Ordinals > List for sale*. Signing is `walletprocesspsbt` with
   `SINGLE|ANYONECANPAY`, `finalize=false` and no derivation paths. See the checks in
   [SECURITY.md](SECURITY.md).
+* `market_review_purchase(text)` and `market_sign_purchase(expected, allow_external_receive)`
+  back *Ordinals > Buy*. Signing is `walletprocesspsbt` with `DEFAULT`, finalised, without
+  derivation paths.
+
+## Resizing
+
+`src/lib/imageResize.ts` comes from the BSTY Paper Wallet's art loader and Ordpool
+GlobalBoost's resizer: longest side 1800 px, high-quality canvas smoothing, then quality and
+size are lowered until the file fits 380,000 bytes. WebP is written where the web view can
+(Windows), else JPEG, or PNG for transparency. Pictures that already fit, SVG and
+animations are not touched.
+
+`src/lib/videoResize.ts` plans like Ordpool GlobalBoost's `tools/video-resizer` (bitrate from
+the size limit, then the largest picture it can carry), but records with the web view's own
+`MediaRecorder` instead of HandBrake, so nothing has to be installed. It runs in real time.
+Every recording has to open again before it can be used. Linux recordings are repaired
+(`repairMp4`), and Linux cannot record sound with the picture. HandBrake makes sharper
+files; the Inscribe screen shows the command for it.

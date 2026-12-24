@@ -7,7 +7,9 @@
 //!   The policy's `sandbox` directive gives every document an opaque origin even if it
 //!   is opened outside the viewer's sandboxed iframe, and a Permissions-Policy turns
 //!   off camera, microphone, location and similar features.
-//!   `/viewer/pdf` is the wallet's own PDF page, shown in the same kind of frame.
+//!   HTML documents are adjusted for the viewer (see `htmlview`).
+//!   `/viewer/pdf` is the wallet's own PDF page, shown in the same kind of frame, and
+//!   `/viewer/page.js` the small script added to HTML inscriptions.
 //!   Three local sources are served the same way, from memory and never from the
 //!   network: `/draft/<draft>/<n>` (preview before inscribing), `/unsealed/<token>`
 //!   (a private note opened on this computer) and `/content/<id>` of an inscription this
@@ -17,6 +19,7 @@
 //!   to wallet commands (see capabilities/).
 
 use crate::commands::ordinals::ord_client;
+use crate::htmlview;
 use crate::state::AppState;
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
@@ -47,19 +50,50 @@ fn pdf_viewer() -> Response<Vec<u8>> {
         .unwrap()
 }
 
-fn content(ct: String, body: Vec<u8>, cache: bool) -> Response<Vec<u8>> {
+/// Who may use a response from inside a sealed frame.
+#[derive(Clone, Copy, PartialEq)]
+enum Reach {
+    /// What is on the chain, readable by anyone. HTML inscriptions are built from other
+    /// inscriptions, and a sealed page has an origin of its own ("null"), so it can only
+    /// load them when the answer allows every origin. The explorer sends the same headers.
+    OnChain,
+    /// Drafts and opened private notes: shown in their own frame, never handed to a page.
+    Private,
+}
+
+fn content(state: &AppState, ct: String, body: Vec<u8>, reach: Reach) -> Response<Vec<u8>> {
     // Never let content claim to be something the viewer would treat specially.
     let ct = if ct.len() > 200 || ct.contains(['\r', '\n']) { "application/octet-stream".to_string() } else { ct };
-    Response::builder()
+    let body = if htmlview::is_html(&ct) { htmlview::page(body, &state.settings().ordinals.server_url) } else { body };
+    let answer = Response::builder()
         .status(StatusCode::OK)
         .header("Content-Type", ct)
         .header("Content-Security-Policy", CONTENT_CSP)
         .header("Permissions-Policy", PERMISSIONS)
         .header("X-Content-Type-Options", "nosniff")
-        .header("Cross-Origin-Resource-Policy", "same-origin")
-        .header("Referrer-Policy", "no-referrer")
-        .header("Cache-Control", if cache { "max-age=3600" } else { "no-store" })
-        .body(body)
+        .header("Referrer-Policy", "no-referrer");
+    match reach {
+        Reach::OnChain => answer
+            .header("Access-Control-Allow-Origin", "*")
+            .header("Cross-Origin-Resource-Policy", "cross-origin")
+            .header("Cache-Control", "max-age=3600"),
+        Reach::Private => {
+            answer.header("Cross-Origin-Resource-Policy", "same-origin").header("Cache-Control", "no-store")
+        }
+    }
+    .body(body)
+    .unwrap()
+}
+
+/// The wallet's own script for HTML inscriptions.
+fn page_script() -> Response<Vec<u8>> {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("Content-Type", "text/javascript; charset=utf-8")
+        .header("Content-Security-Policy", "default-src 'none'")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Cross-Origin-Resource-Policy", "cross-origin")
+        .body(htmlview::SCRIPT.as_bytes().to_vec())
         .unwrap()
 }
 
@@ -108,12 +142,16 @@ pub fn ordcontent<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec
         responder.respond(pdf_viewer());
         return;
     }
+    if path == htmlview::SCRIPT_PATH {
+        responder.respond(page_script());
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
         let p = path.split('?').next().unwrap_or("").to_string();
         if p.starts_with("/draft/") || p.starts_with("/unsealed/") {
             let resp = match local(&state, &p) {
-                Some((ct, body)) => content(ct, body, false),
+                Some((ct, body)) => content(&state, ct, body, Reach::Private),
                 None => text(StatusCode::NOT_FOUND, "not found"),
             };
             responder.respond(resp);
@@ -121,16 +159,16 @@ pub fn ordcontent<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec
         }
         let resp = match ord_client(&state) {
             Err(e) => match local(&state, &p) {
-                Some((ct, body)) => content(ct, body, false),
+                Some((ct, body)) => content(&state, ct, body, Reach::OnChain),
                 None => text(StatusCode::SERVICE_UNAVAILABLE, &e.message),
             },
             Ok(client) => match client.proxy_path(&path).await {
                 // Never show a cut-off file as if it were the whole one.
                 Ok(c) if c.truncated => text(StatusCode::PAYLOAD_TOO_LARGE, "too large to preview"),
-                Ok(c) => content(c.content_type, c.bytes, true),
+                Ok(c) => content(&state, c.content_type, c.bytes, Reach::OnChain),
                 Err(bsty_ordinals::OrdpoolError::Invalid(_)) => text(StatusCode::FORBIDDEN, "not allowed"),
                 Err(e) => match local(&state, &p) {
-                    Some((ct, body)) => content(ct, body, false),
+                    Some((ct, body)) => content(&state, ct, body, Reach::OnChain),
                     None if matches!(e, bsty_ordinals::OrdpoolError::NotFound) => {
                         text(StatusCode::NOT_FOUND, "not found")
                     }

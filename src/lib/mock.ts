@@ -496,7 +496,35 @@ const inscribeHandlers: Record<string, (a: any) => unknown> = {
     if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
     return { psbt: MOCK_SIGNED_OFFER };
   },
+  market_review_purchase: (a) => mockPurchase(a.text),
+  market_sign_purchase: (a) => {
+    const p = mockPurchase(a.expected);
+    if (!p.receive_mine && !a.allowExternalReceive) throw { code: 'purchase', message: 'The inscription goes to an address outside this wallet. Confirm that this is what you want.' };
+    if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };
+    return { psbt: MOCK_SIGNED_PURCHASE };
+  },
 };
+
+export const MOCK_SIGNED_PURCHASE = 'cHNidP8BAHSignedPurchaseMock==';
+/** A pretend purchase of an inscription from someone else. "external" sends it to another wallet. */
+function mockPurchase(text: string): T.Purchase {
+  const psbt = /cHNidP8[A-Za-z0-9+/=]*/.exec(text)?.[0];
+  if (!psbt) throw { code: 'bad_psbt', message: 'That is not a PSBT. A PSBT in text form starts with cHNidP8.' };
+  if (text.includes('ANYONECANPAY')) throw { code: 'purchase', message: "This is a seller's offer, not a purchase. If you are selling, use the List for sale tab." };
+  const external = text.includes('external');
+  const price = 25 * COIN;
+  const seller = addr('bech32', 'seller');
+  const view = demoPsbt({ recipients: [{ address: seller, amount_boosts: price, subtract_fee: false }], inputs: [], fee_rate: 2 } as unknown as T.SendRequest, false);
+  const fee = view.fee ?? 0;
+  const amount = view.inputs.reduce((a, i) => a + (i.amount ?? 0), 0);
+  return {
+    psbt: external ? `${psbt} external` : psbt,
+    inscriptions: inscriptionCards().slice(2, 3), price, seller_address: seller,
+    paid_from: [{ address: view.inputs[0].address ?? '', amount, coins: 3 }],
+    receive_address: external ? addr('bech32m', 'elsewhere') : addr('bech32m', 'receive'), receive_mine: !external, receive_taproot: true,
+    fee, total: price + fee, returned: amount - price - fee, own_listing: false, view: { ...view, market: 'buy' },
+  };
+}
 
 export const MOCK_SIGNED_OFFER = 'cHNidP8BAHSigned0fferMock==';
 /** A pretend marketplace offer. Add "external" to the pasted text to pay another wallet. */
@@ -596,7 +624,11 @@ const handlers: Record<string, (a: any) => unknown> = {
   import_paper_wallet: () => ({ address: addr('legacy', 'paper'), legacy_format: false, rescanning: true }),
   estimate_fees: () => ({ fast: 4, normal: 2, slow: 1, source: 'Your node' }),
   create_psbt: (a) => { const view = demoPsbt(a.req, false); lastPsbt = { req: a.req, view }; return view; },
-  analyze_psbt: () => lastPsbt?.view ?? demoPsbt(null, false),
+  analyze_psbt: (a) => {
+    const text = String(a.psbt ?? '');
+    if (text.includes('ANYONECANPAY')) return { ...demoPsbt(null, false), psbt: /cHNidP8[A-Za-z0-9+/=]*/.exec(text)?.[0] ?? '', market: 'sell' };
+    return lastPsbt?.view ?? demoPsbt(null, false);
+  },
   update_psbt: () => lastPsbt?.view ?? demoPsbt(null, false),
   sign_psbt: () => {
     if (locked) throw { code: 'rpc_-13', message: 'Your wallet is locked. Enter your wallet password to continue.' };

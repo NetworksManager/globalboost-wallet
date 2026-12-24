@@ -133,6 +133,38 @@ impl OrdpoolClient {
         self.get(&format!("/api/v1/address/{address}/inscriptions?limit=200")).await
     }
 
+    /// Ids of the inscriptions on one transaction output, lowest number first, with their
+    /// offset in it. Asked by output, so it also works for an address holding very many.
+    pub async fn output_inscriptions(&self, txid: &str, vout: u32) -> Result<Vec<(String, u64)>, OrdpoolError> {
+        if txid.len() != 64 || !txid.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(OrdpoolError::Invalid("bad transaction id".into()));
+        }
+        #[derive(serde::Deserialize)]
+        struct Held {
+            id: String,
+            offset: Option<u64>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Out {
+            n: u32,
+            #[serde(default)]
+            inscriptions: Vec<Held>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Tx {
+            vout: Vec<Out>,
+        }
+        let tx: Tx = self.get(&format!("/api/v1/tx/{txid}")).await?;
+        Ok(tx
+            .vout
+            .into_iter()
+            .filter(|o| o.n == vout)
+            .flat_map(|o| o.inscriptions)
+            .filter(|h| valid_inscription_id(&h.id))
+            .map(|h| (h.id, h.offset.unwrap_or(0)))
+            .collect())
+    }
+
     pub async fn mempool(&self) -> Result<MempoolSummary, OrdpoolError> {
         self.get("/api/v1/mempool").await
     }

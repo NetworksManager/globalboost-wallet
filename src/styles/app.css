@@ -240,10 +240,22 @@ table.table { width: 100%; border-collapse: collapse; }
 .ins-thumb { aspect-ratio: 1; background: var(--code-bg); display: grid; place-items: center; overflow: hidden; border-bottom: 1px solid var(--border); }
 .ins-thumb img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .ins-thumb pre { margin: 0; padding: var(--space-3); font-size: 0.8rem; white-space: pre-wrap; word-break: break-word; max-height: 100%; overflow: hidden; color: var(--text-muted); align-self: start; justify-self: start; }
+.ins-item { display: flex; flex-direction: column; gap: var(--space-2); }
+.ins-item .ins-card { flex: 1; width: 100%; }
+.ins-item .btn { justify-content: center; }
+.ins-thumb .ins-still { position: relative; width: 100%; height: 100%; overflow: hidden; background: #fff; }
+.ins-still iframe { width: 250%; height: 250%; border: 0; transform: scale(0.4); transform-origin: 0 0; pointer-events: none; }
 .ins-meta { padding: var(--space-3); display: grid; gap: 2px; }
 .ins-frame { width: 100%; aspect-ratio: 1; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--code-bg); display: block; }
 .ins-frame.tall { aspect-ratio: auto; height: 32rem; max-height: 70vh; }
+/* Web pages assume white paper. The color scheme is part of it: in the dark theme, web views
+   would otherwise paint a dark page behind text that is black by default. */
+.ins-frame.page, .ins-still iframe { background: #fff; color-scheme: light; }
+.ins-thumb .ins-frame.tall { height: 100%; }
 .ins-text { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-4); white-space: pre-wrap; word-break: break-word; max-height: 28rem; overflow: auto; margin: 0; }
+
+/* Numbered instructions */
+.how { margin: 0; padding-left: 1.5rem; display: grid; gap: var(--space-3); }
 
 /* Mempool blocks */
 .blocks { display: flex; gap: var(--space-4); overflow-x: auto; padding-bottom: var(--space-2); }

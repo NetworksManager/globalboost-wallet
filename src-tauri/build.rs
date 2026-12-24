@@ -88,6 +88,8 @@ const COMMANDS: &[&str] = &[
     "ord_build_transfer",
     "market_review_offer",
     "market_sign_offer",
+    "market_review_purchase",
+    "market_sign_purchase",
     "ord_content",
     "ord_save_content",
     "ord_inscribe_prepare",

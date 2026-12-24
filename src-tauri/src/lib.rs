@@ -2,6 +2,7 @@
 
 mod commands;
 mod error;
+mod htmlview;
 #[cfg(test)]
 mod inscribe_regtest;
 mod inscriptions;
@@ -15,6 +16,8 @@ mod protocol;
 mod rooms;
 mod settings;
 mod state;
+#[cfg(feature = "viewer-smoke")]
+mod viewer_smoke;
 
 use crate::settings::Settings;
 use crate::state::{AppState, Paths, TorRuntime};
@@ -90,6 +93,8 @@ pub fn run() {
                 bin_dir: std::env::current_exe()?.parent().map(|p| p.to_path_buf()).unwrap_or_default(),
                 home: app.path().home_dir().ok(),
             };
+            #[cfg(feature = "viewer-smoke")]
+            let paths = viewer_smoke::paths(paths);
             init_logging(&paths.log_dir);
             tracing::info!("GlobalBoost Wallet {} starting", env!("CARGO_PKG_VERSION"));
             let settings = Settings::load(&paths.settings_file).clamp();
@@ -131,6 +136,8 @@ pub fn run() {
             app.manage(state);
             #[cfg(feature = "rooms-smoke")]
             rooms_smoke(app.handle().clone());
+            #[cfg(feature = "viewer-smoke")]
+            viewer_smoke::start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -245,6 +252,8 @@ pub fn run() {
             commands::ordinals::ord_build_transfer,
             commands::market::market_review_offer,
             commands::market::market_sign_offer,
+            commands::market::market_review_purchase,
+            commands::market::market_sign_purchase,
             commands::content::ord_content,
             commands::content::ord_save_content,
             commands::inscribe::ord_inscribe_prepare,

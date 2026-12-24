@@ -1,6 +1,8 @@
 //! A marketplace sale against a real GlobalBoost Core node in regtest mode: inscribe,
-//! sign the sell offer through the app's commands, complete it as a buyer would, broadcast
-//! and check that the inscription moved and the seller was paid.
+//! sign the sell offer through the app's commands, complete it like the marketplace does,
+//! sign the purchase through the app's commands as a second wallet, broadcast, and check
+//! that the inscription moved and the seller was paid. A small stand-in answers for the
+//! Ordinals server.
 //!
 //! Skipped unless `GBW_REGTEST_DATADIR` is set (see inscribe_regtest.rs):
 //!
@@ -13,11 +15,41 @@ use crate::commands::{content, market, ordinals};
 use crate::inscribe_regtest::{mine, node, state};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use bsty_ordinals::bitcoin::Psbt;
+use bsty_ordinals::bitcoin::{Amount, Psbt, TxOut};
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 const PASS: &str = "market regtest password";
+
+type Pages = Arc<Mutex<HashMap<String, Value>>>;
+
+/// Answers GET requests from `pages` (404 for the rest). Returns its address.
+async fn ordinals_server(pages: Pages) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = vec![0; 8192];
+            let n = stream.read(&mut buf).await.unwrap_or(0);
+            let head = String::from_utf8_lossy(&buf[..n]).to_string();
+            let path = head.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let page = pages.lock().unwrap().get(&path).cloned();
+            let (status, body) = match page {
+                Some(v) => ("200 OK", v.to_string()),
+                None => ("404 Not Found", "{}".into()),
+            };
+            let answer = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(answer.as_bytes()).await;
+        }
+    });
+    url
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn market_regtest_sale() {
@@ -30,7 +62,7 @@ async fn market_regtest_sale() {
     let _: Value = node.call("createwallet", json!([name, false, false, PASS, false, true])).await.unwrap();
     let seller = node.for_wallet(&name);
     let buyer_name = format!("market-buyer-{stamp}");
-    let _: Value = node.call("createwallet", json!([buyer_name, false, false, "", false, true])).await.unwrap();
+    let _: Value = node.call("createwallet", json!([buyer_name, false, false, PASS, false, true])).await.unwrap();
     let buyer = node.for_wallet(&buyer_name);
     mine(&node, &seller, 2).await;
     mine(&node, &buyer, 101).await;
@@ -131,6 +163,7 @@ async fn market_regtest_sale() {
 
     // The buyer: two small coins to line up, the seller's input third, then the payment.
     let pad_to = buyer.get_new_address("pad", "bech32").await.unwrap();
+    buyer.wallet_passphrase(PASS, 600).await.unwrap();
     for _ in 0..2 {
         let _: Value = buyer.wallet_call("sendtoaddress", json!([pad_to, "0.00001000"])).await.unwrap();
     }
@@ -156,10 +189,124 @@ async fn market_regtest_sale() {
     let mut whole = parse(&whole);
     let offered = parse(&signed);
     whole.inputs[2] = offered.inputs[0].clone();
-    let done = buyer.wallet_process_psbt(&B64.encode(whole.serialize()), true).await.unwrap();
-    let fin = node.finalize_psbt(&done.psbt).await.unwrap();
+    buyer.wallet_lock().await.unwrap();
+    let purchase = B64.encode(whole.serialize());
+    println!("PURCHASE={purchase}");
+
+    // The buyer's wallet, in an app of its own, with the Ordinals server it asks.
+    let pages: Pages = Default::default();
+    let server = ordinals_server(pages.clone()).await;
+    let buyer_dir = std::env::temp_dir().join(format!("gbw-market-buyer-{stamp}"));
+    let buyer_app = tauri::test::mock_app();
+    buyer_app.manage(state(node.clone(), &buyer_name, &buyer_dir));
+    let bt = || buyer_app.state::<crate::state::AppState>();
+    let command = format!("walletprocesspsbt \"{purchase}\"");
+    let refused = |text: String| {
+        let bt = bt();
+        async move { market::market_review_purchase(bt, text).await.err().expect("refused").message }
+    };
+    let e = refused(command.clone()).await;
+    assert!(e.contains("could not check which inscription"), "no server: {e}");
+    bt().settings.write().unwrap().ordinals.server_url = server;
+    let tx_page = format!("/api/v1/tx/{coin_txid}");
+    let empty = json!({"vout": [{"n": 0, "inscriptions": []}, {"n": 1, "inscriptions": []}]});
+    pages.lock().unwrap().insert(tx_page.clone(), empty);
+    let e = refused(command.clone()).await;
+    assert!(e.contains("no inscription on the seller's coin"), "{e}");
+    let held = json!({"vout": [{"n": sp.vout, "inscriptions": [{"id": id, "number": 7, "offset": sp.offset}]}]});
+    pages.lock().unwrap().insert(tx_page, held);
+    pages.lock().unwrap().insert(
+        format!("/api/v1/inscription/{id}"),
+        json!({
+            "id": id, "number": 7, "contentType": "application/pdf", "contentEncoding": null, "contentLength": pdf.len(),
+            "kind": "pdf", "contentAvailable": true, "genesis": {"txid": coin_txid, "height": 1, "time": 1, "fee": 1, "input": 0},
+            "location": null, "lost": false, "address": null, "outputValue": 10_000, "sat": null, "satInfo": null,
+            "metaprotocol": null, "delegate": null, "pointer": null, "rune": null, "brc20": null, "transferCount": 0,
+            "confirmations": 1, "previous": null, "next": null
+        }),
+    );
+
+    let p = market::market_review_purchase(bt(), command).await.unwrap();
+    assert_eq!((p.inscriptions[0].id.as_str(), p.inscriptions[0].number), (id.as_str(), 7));
+    assert_eq!((p.price.to_boost(), p.fee.to_boost(), p.total.to_boost()), (PRICE, 10_000, PRICE + 10_000));
+    assert_eq!((p.seller_address.as_str(), p.receive_address.as_str()), (payout.as_str(), receive.as_str()));
+    assert!(p.receive_mine && p.receive_taproot && !p.own_listing);
+    assert_eq!(p.returned.to_boost(), 2_000 + change_boosts);
+    assert_eq!(p.paid_from.iter().map(|f| f.coins).sum::<usize>(), 3);
+    assert_eq!(p.view.market, Some("buy"));
+
+    // Traps. Each is a small change to the purchase the marketplace would prepare.
+    let twist = |change: &dyn Fn(&mut Psbt)| {
+        let mut p = parse(&purchase);
+        change(&mut p);
+        B64.encode(p.serialize())
+    };
+    let thief = seller.get_new_address("thief", "bech32").await.unwrap();
+    let info: Value = node.call("validateaddress", json!([thief])).await.unwrap();
+    let thief = bsty_ordinals::bitcoin::ScriptBuf::from_hex(info["scriptPubKey"].as_str().unwrap()).unwrap();
+    let e = refused(twist(&|p| {
+        p.unsigned_tx.output[3].value -= Amount::from_sat(1_000_000);
+        p.unsigned_tx.output.push(TxOut { value: Amount::from_sat(1_000_000), script_pubkey: thief.clone() });
+        p.outputs.push(Default::default());
+    }))
+    .await;
+    assert!(e.contains("not part of the purchase"), "an extra payment: {e}");
+    let e = refused(twist(&|p| p.unsigned_tx.output[3].script_pubkey = thief.clone())).await;
+    assert!(e.contains("not part of the purchase"), "somebody else's change: {e}");
+    let e = refused(twist(&|p| p.unsigned_tx.output[0].value += Amount::from_sat(20_000))).await;
+    assert!(e.contains("does not hold what was"), "the inscription lands elsewhere: {e}");
+    let e = refused(twist(&|p| p.unsigned_tx.output.swap(1, 2))).await;
+    assert!(e.contains("does not hold what was") || e.contains("stay with the seller"), "swapped outputs: {e}");
+    let e = refused(twist(&|p| {
+        p.inputs[3].sighash_type = Some(bsty_ordinals::bitcoin::psbt::PsbtSighashType::from_u32(0x83));
+    }))
+    .await;
+    assert!(e.contains("give them away"), "signing away the buyer's coin: {e}");
+    let e = refused(twist(&|p| p.inputs[2].tap_key_sig = None)).await;
+    assert!(e.contains("signed by the seller"), "no offer in it: {e}");
+    // The marketplace records the signature type in its offers.
+    let mut marked = parse(&unsigned);
+    marked.inputs[0].sighash_type = Some(bsty_ordinals::bitcoin::psbt::PsbtSighashType::from_u32(0x83));
+    let e = refused(B64.encode(marked.serialize())).await;
+    assert!(e.contains("List for sale"), "a sell offer: {e}");
+    let e = refused(twist(&|p| p.inputs[3].witness_utxo.as_mut().unwrap().value -= Amount::from_sat(5))).await;
+    assert!(e.contains("describes a coin wrongly"), "a wrong amount: {e}");
+    let frozen =
+        [bsty_rpc::OutPoint { txid: pay["txid"].as_str().unwrap().into(), vout: pay["vout"].as_u64().unwrap() as u32 }];
+    buyer.lock_unspent(false, &frozen, false).await.unwrap();
+    let e = refused(purchase.clone()).await;
+    assert!(e.contains("frozen"), "{e}");
+    buyer.lock_unspent(true, &frozen, false).await.unwrap();
+    // The seller's app cannot pay with the buyer's coins.
+    let e = market::market_review_purchase(st(), purchase.clone()).await.err().expect("not this wallet's coins");
+    assert!(e.message.contains("not in this wallet"), "{}", e.message);
+    // An inscription address outside the wallet needs a yes.
+    let away = twist(&|p| p.unsigned_tx.output[1].script_pubkey = thief.clone());
+    let e = market::market_sign_purchase(bt(), away, false).await.err().expect("needs a yes");
+    assert!(e.message.contains("outside this wallet"), "{}", e.message);
+    // A price below what the seller signed for: the network would refuse it.
+    let cheap = twist(&|p| {
+        p.unsigned_tx.output[2].value -= Amount::from_sat(100_000);
+        p.unsigned_tx.output[3].value += Amount::from_sat(100_000);
+    });
+
+    let e = market::market_sign_purchase(bt(), purchase.clone(), false).await.err().expect("locked");
+    assert_eq!(e.code, "rpc_-13", "{}", e.message);
+    buyer.wallet_passphrase(PASS, 600).await.unwrap();
+    let e = market::market_sign_purchase(bt(), cheap, false).await.err().expect("the seller did not sign this price");
+    assert!(e.message.contains("does not fit this purchase"), "{}", e.message);
+    let bought = market::market_sign_purchase(bt(), purchase.clone(), false).await.unwrap().psbt;
+    let (_, raw) = node.decode_psbt(&bought).await.unwrap();
+    assert!(raw["inputs"].as_array().unwrap().iter().all(|i| i["bip32_derivs"].is_null()), "no key paths to a website");
+    let e = refused(bought.clone()).await;
+    assert!(e.contains("already signed"), "{e}");
+    println!("SIGNED_PURCHASE={bought}");
+
+    let fin = node.finalize_psbt(&bought).await.unwrap();
     assert!(fin.complete, "the seller's signature holds inside the finished sale");
     let txid = node.send_raw_transaction(&fin.hex.unwrap()).await.unwrap();
+    let e = refused(purchase).await;
+    assert!(e.contains("already been spent") || e.contains("sold or moved"), "{e}");
     mine(&node, &buyer, 1).await;
 
     let received: Value = node.call("gettxout", json!([txid, 1, true])).await.unwrap();
@@ -170,4 +317,5 @@ async fn market_regtest_sale() {
     let e = market::market_review_offer(st(), unsigned).await.err().expect("the coin is gone");
     assert!(e.message.contains("spent or moved"), "{}", e.message);
     std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&buyer_dir).ok();
 }

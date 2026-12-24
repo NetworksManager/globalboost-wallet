@@ -1,8 +1,8 @@
 // Offline paper wallet generator (port of the BSTY Paper Wallet features).
 // Everything here runs locally: no backend call, no network request. Keys come from
 // the operating system's random number generator and are never stored.
-import { useMemo, useState } from 'react';
-import { Brain, Download, Eye, EyeOff, KeyRound, Layers, Printer, Puzzle, RefreshCw, Search, Sparkles, WifiOff } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Brain, Download, Eye, EyeOff, ImagePlus, KeyRound, Layers, Printer, Puzzle, RefreshCw, Search, Sparkles, WifiOff } from 'lucide-react';
 import { hexToBytes } from '@noble/hashes/utils';
 import { useApp } from '../../lib/appstate';
 import { saveText } from '../../lib/api';
@@ -11,7 +11,9 @@ import { bip38Decrypt, bip38Encrypt } from '../../lib/bsty/bip38';
 import { brainWalletKey, combineKeyParts, decodeWif, encodeWif, generateKeyPair, isValidSecret, passphraseBits, walletFromKey, type WalletKeys } from '../../lib/bsty/keys';
 import { combine, formatShare, parseShare, split } from '../../lib/bsty/shamir';
 import type { Network } from '../../lib/types';
-import { Button, Callout, Chunked, CopyButton, Field, PageHead, Pill, QrCode, TabPanel, Tabs } from '../../ui';
+import { DEFAULT_OPTIONS, FORMAT_LABEL, MAX_EDGE, resizeImage, type ResizeResult } from '../../lib/imageResize';
+import { formatBytes } from '../../lib/format';
+import { Button, Callout, Chunked, CopyButton, Field, PageHead, Pill, QrCode, Segmented, TabPanel, Tabs } from '../../ui';
 
 type Tab = 'single' | 'paper' | 'bulk' | 'brain' | 'vanity' | 'split' | 'details';
 
@@ -44,7 +46,49 @@ function WalletView({ w, secretLabel = 'Private key (keep secret)', secretValue 
   );
 }
 
-function PrintableWallet({ w, secret, bip38 }: { w: WalletKeys; secret: string; bip38: boolean }) {
+/** The user's own picture on the printed wallet, as on the BSTY Paper Wallet. */
+interface Art { url: string; fit: 'cover' | 'contain' }
+
+function PaperFace({ art }: { art: Art | null }) {
+  return art ? <img className="art" src={art.url} alt="" style={{ objectFit: art.fit }} /> : <img src="/brand/globalboost-icon.png" alt="" />;
+}
+
+function ArtPicker({ art, onChange }: { art: Art | null; onChange: (a: Art | null) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<ResizeResult | null>(null);
+  const choose = async (f: File) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      if (f.type && !f.type.startsWith('image/')) throw new Error('That file is not a picture. PNG, JPG, WebP, GIF and SVG files work.');
+      // Printing needs detail and no size limit: only the paper wallet's 1800 px applies.
+      const r = await resizeImage(f, f.name, { ...DEFAULT_OPTIONS, quality: 0.92, maxBytes: null });
+      setDone(r);
+      onChange({ url: URL.createObjectURL(r.blob), fit: art?.fit ?? 'cover' });
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="field">
+      <span className="label" id="art-l">Your picture (optional)</span>
+      <div className="row" role="group" aria-labelledby="art-l">
+        <input ref={input} type="file" accept="image/*" className="sr-only" aria-label="Picture for the paper wallet" onChange={(e) => { const f = e.target.files?.[0]; if (f) void choose(f); e.target.value = ''; }} />
+        <Button icon={<ImagePlus aria-hidden="true" />} busy={busy} onClick={() => input.current?.click()}>{art ? 'Choose another picture' : 'Choose a picture'}</Button>
+        {art && <Segmented label="How the picture fills its space" value={art.fit} onChange={(fit) => onChange({ ...art, fit })} options={[{ id: 'cover', label: 'Fill (crops the edges)' }, { id: 'contain', label: 'Show all of it' }]} />}
+        {art && <Button variant="ghost" onClick={() => { setDone(null); onChange(null); }}>Remove</Button>}
+      </div>
+      {err ? <div className="error" role="alert">{err}</div>
+        : <div className="hint">{done && art ? done.width === done.original.width ? `${done.width}×${done.height}, printed as it is.` : `${done.original.width}×${done.original.height}, ${formatBytes(done.originalBytes)} to ${done.width}×${done.height} ${FORMAT_LABEL[done.type]}, ${formatBytes(done.blob.size)}.` : `Printed on every wallet. Large pictures are reduced to ${MAX_EDGE} px. It never leaves this computer.`}</div>}
+    </div>
+  );
+}
+
+function PrintableWallet({ w, secret, bip38, art }: { w: WalletKeys; secret: string; bip38: boolean; art: Art | null }) {
   return (
     <div className="paper">
       <div className="side">
@@ -53,7 +97,7 @@ function PrintableWallet({ w, secret, bip38 }: { w: WalletKeys; secret: string; 
         <div className="val">{w.address}</div>
       </div>
       <div className="mid">
-        <img src="/brand/globalboost-icon.png" alt="" />
+        <PaperFace art={art} />
         <div style={{ fontWeight: 700 }}>GlobalBoost (BSTY)</div>
         <div className="warn">{bip38 ? 'BIP38 encrypted: you need the passphrase to spend.' : 'Anyone with the private key can spend. Keep it secret.'}</div>
       </div>
@@ -82,6 +126,9 @@ export function PaperWallet() {
   const [pass2, setPass2] = useState('');
   const [sheet, setSheet] = useState<{ w: WalletKeys; secret: string }[]>([]);
   const [progress, setProgress] = useState<number | null>(null);
+  const [art, setArt] = useState<Art | null>(null);
+  const artUrl = art?.url;
+  useEffect(() => () => { if (artUrl) URL.revokeObjectURL(artUrl); }, [artUrl]);
 
   // Bulk
   const [bulkN, setBulkN] = useState(10);
@@ -140,9 +187,11 @@ export function PaperWallet() {
         onHelp={(t) => navigate('help', { helpTopic: t })}
         actions={<Pill kind="ok" icon={<WifiOff aria-hidden="true" />} tip="This screen never uses the network. For large amounts, disconnect from the internet before generating.">Offline</Pill>}
       />
-      <Callout kind="caution" title="Private keys control the coins">
-        <p>Anyone who sees a private key can take the coins. Generate keys with nobody watching, print on a printer you trust, and never photograph or email them. For large amounts, unplug the network cable first.</p>
-      </Callout>
+      <div className="no-print">
+        <Callout kind="caution" title="Private keys control the coins">
+          <p>Anyone who sees a private key can take the coins. Generate keys with nobody watching, print on a printer you trust, and never photograph or email them. For large amounts, unplug the network cable first.</p>
+        </Callout>
+      </div>
       <div style={{ height: '1rem' }} />
       <Tabs<Tab>
         label="Paper wallet tools"
@@ -183,6 +232,7 @@ export function PaperWallet() {
                 <Field label="Passphrase again" htmlFor="pw-p2" error={pass2 && pass !== pass2 ? 'Passphrases differ.' : null}><input id="pw-p2" type="password" className="input" value={pass2} onChange={(e) => setPass2(e.target.value)} /></Field>
               </div>
             )}
+            <ArtPicker art={art} onChange={setArt} />
             <div className="btn-row">
               <Button variant="primary" icon={<Sparkles aria-hidden="true" />} busy={progress !== null} onClick={makeSheet}>Generate</Button>
               {sheet.length > 0 && <Button icon={<Printer aria-hidden="true" />} onClick={() => window.print()}>Print</Button>}
@@ -195,15 +245,15 @@ export function PaperWallet() {
               {sheet.slice(0, 3).map((s) => (
                 <div key={s.w.address} className="paper-preview">
                   <div className="side"><div className="label">Address</div><QrCode value={s.w.address} size={130} label={`Address ${s.w.address}`} /><div className="val">{s.w.address}</div></div>
-                  <div className="mid"><img src="/brand/globalboost-icon.png" alt="" /><strong>GlobalBoost (BSTY)</strong></div>
-                  <div className="side"><div className="label">{useBip38 ? 'Encrypted key' : 'Private key'}</div><div className="qr" style={{ width: 158, height: 158, display: 'grid', placeItems: 'center', color: '#333' }}>Shown when printed</div><div className="val">{'•'.repeat(20)}</div></div>
+                  <div className="mid"><PaperFace art={art} /><strong>GlobalBoost (BSTY)</strong></div>
+                  <div className="side"><div className="label">{useBip38 ? 'Encrypted key' : 'Private key'}</div><div className="qr" style={{ width: 158, height: 158, display: 'grid', placeItems: 'center', color: '#333', lineHeight: 1.4 }}>Shown when printed</div><div className="val">{'•'.repeat(20)}</div></div>
                 </div>
               ))}
               {sheet.length > 3 && <p className="muted">and {sheet.length - 3} more on the printout.</p>}
             </div>
           )}
           <div className="print-only print-sheet">
-            {sheet.map((s) => <PrintableWallet key={s.w.address} w={s.w} secret={s.secret} bip38={useBip38} />)}
+            {sheet.map((s) => <PrintableWallet key={s.w.address} w={s.w} secret={s.secret} bip38={useBip38} art={art} />)}
           </div>
         </TabPanel>
       )}

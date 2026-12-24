@@ -48,6 +48,15 @@ export interface SendHandoff {
   label?: string;
 }
 
+/** Opens Ordinals > List for sale or > Buy, with what is already known filled in. */
+export interface MarketHandoff {
+  side: 'sell' | 'buy';
+  /** The inscription to sell. */
+  inscriptionId?: string;
+  /** The marketplace's PSBT or command, as pasted elsewhere. */
+  text?: string;
+}
+
 /** Where a room opens: in the wallet's own room window, or in the system web browser. */
 export type MeetWhere = 'wallet' | 'browser';
 
@@ -122,6 +131,10 @@ interface Ctx {
   handToSend: (handoff: SendHandoff) => void;
   takeSendHandoff: () => SendHandoff | null;
   sendHandoffPending: boolean;
+  /** Go to the marketplace flow of Ordinals; the user reviews and signs there. */
+  openMarket: (handoff: MarketHandoff) => void;
+  takeMarketHandoff: () => MarketHandoff | null;
+  marketHandoffPending: boolean;
   /** What the room window asked the wallet to show (a tip, a chat message to keep), until the user answers. */
   roomRequest: T.RoomRequest | null;
   dismissRoomRequest: () => void;
@@ -169,6 +182,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [inscribeHandoffPending, setInscribeHandoffPending] = useState(false);
   const sendHandoff = useRef<SendHandoff | null>(null);
   const [sendHandoffPending, setSendHandoffPending] = useState(false);
+  const marketHandoff = useRef<MarketHandoff | null>(null);
+  const [marketHandoffPending, setMarketHandoffPending] = useState(false);
   const [roomRequest, setRoomRequest] = useState<T.RoomRequest | null>(null);
   const [rooms, setRoomsState] = useState<T.RoomsOverview | null>(null);
   const roomsRef = useRef<T.RoomsOverview | null>(null);
@@ -345,6 +360,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return handoff;
   }, []);
 
+  const openMarket = useCallback((handoff: MarketHandoff) => {
+    marketHandoff.current = handoff;
+    setMarketHandoffPending(true);
+    navigate('ordinals');
+  }, [navigate]);
+  const takeMarketHandoff = useCallback(() => {
+    const h = marketHandoff.current;
+    marketHandoff.current = null;
+    setMarketHandoffPending(false);
+    return h;
+  }, []);
   const handToSend = useCallback((handoff: SendHandoff) => {
     sendHandoff.current = handoff;
     setSendHandoffPending(true);
@@ -433,9 +459,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, bumpData: () => setDataVersion((v) => v + 1),
       requestMeet, meetTarget, closeMeet, launchMeet, rooms, refreshRooms, closeRoom,
       roomInvites, addRoomInvites, removeRoomInvite, handToInscribe, takeInscribeHandoff, inscribeHandoffPending,
-      handToSend, takeSendHandoff, sendHandoffPending, roomRequest, dismissRoomRequest,
+      handToSend, takeSendHandoff, sendHandoffPending, openMarket, takeMarketHandoff, marketHandoffPending, roomRequest, dismissRoomRequest,
     }),
-    [info, settings, saveSettings, setAppearance, node, refreshNode, reconnect, wallet, refreshWallet, tor, route, navigate, helpTopic, toasts, toast, dismissToast, requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, requestMeet, meetTarget, closeMeet, launchMeet, rooms, refreshRooms, closeRoom, roomInvites, addRoomInvites, removeRoomInvite, handToInscribe, takeInscribeHandoff, inscribeHandoffPending, handToSend, takeSendHandoff, sendHandoffPending, roomRequest, dismissRoomRequest],
+    [info, settings, saveSettings, setAppearance, node, refreshNode, reconnect, wallet, refreshWallet, tor, route, navigate, helpTopic, toasts, toast, dismissToast, requestUnlock, unlockPrompt, editorPsbt, openEditor, dataVersion, requestMeet, meetTarget, closeMeet, launchMeet, rooms, refreshRooms, closeRoom, roomInvites, addRoomInvites, removeRoomInvite, handToInscribe, takeInscribeHandoff, inscribeHandoffPending, handToSend, takeSendHandoff, sendHandoffPending, openMarket, takeMarketHandoff, marketHandoffPending, roomRequest, dismissRoomRequest],
   );
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

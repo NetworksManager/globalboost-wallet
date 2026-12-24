@@ -16,6 +16,7 @@ import { useLoad } from '../../lib/useLoad';
 import type { InscribeDraft, InscribeItemRequest, InscribeRecord, InscriptionCard, Network } from '../../lib/types';
 import { Button, Callout, Chunked, CopyButton, Dialog, Empty, Field, Pill, QrCode, Segmented } from '../../ui';
 import { PsbtDetails } from '../wallet/PsbtDetails';
+import { isRaster, isVideo, MediaPrep, type ReadyFile } from './MediaPrep';
 import { InscriptionContent, kindFor } from './Viewer';
 
 /** Largest content one standard reveal holds (bsty_ordinals::inscribe::MAX_CONTENT_BYTES). */
@@ -32,7 +33,7 @@ type TextFormat = (typeof TEXT_FORMATS)[number]['id'];
 const EXT_TYPES: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml',
   txt: 'text/plain;charset=utf-8', md: 'text/markdown;charset=utf-8', html: 'text/html;charset=utf-8', htm: 'text/html;charset=utf-8',
-  json: 'application/json', pdf: 'application/pdf', mp3: 'audio/mpeg', wav: 'audio/wav', mp4: 'video/mp4', webm: 'video/webm', glb: 'model/gltf-binary',
+  json: 'application/json', pdf: 'application/pdf', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', glb: 'model/gltf-binary',
 };
 
 interface ItemState {
@@ -41,6 +42,10 @@ interface ItemState {
   text: string;
   format: TextFormat;
   file: { name: string; size: number; b64: string; url: string | null } | null;
+  /** The picture or video as chosen, before any resizing, and its type. */
+  media: { file: File; type: string; key: number } | null;
+  /** A picture or video is still being resized. */
+  resizing: boolean;
   contentType: string;
   delegate: string;
   destMode: 'mine' | 'other';
@@ -58,7 +63,7 @@ interface ItemState {
 
 let nextKey = 1;
 const newItem = (): ItemState => ({
-  key: nextKey++, kind: 'text', text: '', format: 'text/plain;charset=utf-8', file: null, contentType: '', delegate: '',
+  key: nextKey++, kind: 'text', text: '', format: 'text/plain;charset=utf-8', file: null, media: null, resizing: false, contentType: '', delegate: '',
   destMode: 'mine', destination: '', privacy: 'public', recipients: '', includeSelf: true, usePassphrase: false, passphrase: '', passphrase2: '', pad: true,
   metadata: '', metaprotocol: '',
 });
@@ -87,7 +92,8 @@ function itemErrors(it: ItemState, network: Network): Record<string, string> {
   if (it.kind === 'text' && it.format === 'application/json' && it.text.trim()) {
     try { JSON.parse(it.text); } catch { e.text = 'This is not valid JSON.'; }
   }
-  if (it.kind === 'file' && !it.file) e.file = 'Choose a file.';
+  if (it.kind === 'file' && it.resizing) e.file = 'Wait until it has been resized.';
+  else if (it.kind === 'file' && !it.file) e.file = it.media ? 'This file is too large to inscribe as it is. Resize it first, or choose another.' : 'Choose a file.';
   if (it.kind === 'file' && it.file && !/^[\x21-\x7e]+\/[\x20-\x7e]+$/.test(it.contentType.trim())) e.contentType = 'Choose a content type such as image/png.';
   if (it.kind === 'delegate' && !/^[0-9a-f]{64}i\d+$/.test(it.delegate.trim())) e.delegate = 'An inscription id looks like <64 hex characters>i0.';
   if (itemBytes(it) > MAX_CONTENT) e.size = `This is ${formatBytes(itemBytes(it))}; one inscription holds at most ${formatBytes(MAX_CONTENT)}.`;
@@ -137,17 +143,29 @@ function ItemEditor({ it, n, total, network, onChange, onRemove, showErrors }: {
   if (it.destMode === 'other' && it.destination.trim()) {
     try { notTaproot = decodeAddress(it.destination.trim(), PARAMS[network]).kind !== 'p2tr'; } catch { /* shown as error */ }
   }
-  const readFile = (f: File) => {
-    const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
+  // The file that will be inscribed: the one chosen, or a resized copy of it.
+  const reading = useRef(0);
+  const take = (f: ReadyFile, more: Partial<ItemState> = {}) => {
+    const turn = ++reading.current;
     const reader = new FileReader();
     reader.onload = () => {
+      if (turn !== reading.current) return;
       const data = String(reader.result);
-      const b64 = data.slice(data.indexOf(',') + 1);
       if (it.file?.url) URL.revokeObjectURL(it.file.url);
-      const ct = EXT_TYPES[ext] ?? (f.type || 'application/octet-stream');
-      onChange({ file: { name: f.name, size: f.size, b64, url: ct.startsWith('image/') ? URL.createObjectURL(f) : null }, contentType: ct });
+      onChange({ file: { name: f.name, size: f.blob.size, b64: data.slice(data.indexOf(',') + 1), url: f.type.startsWith('image/') ? URL.createObjectURL(f.blob) : null }, contentType: f.type, ...more });
     };
-    reader.readAsDataURL(f);
+    reader.readAsDataURL(f.blob);
+  };
+  const choose = (f: File) => {
+    const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
+    const type = EXT_TYPES[ext] ?? (f.type || 'application/octet-stream');
+    const media = isRaster(type) || isVideo(type) ? { file: f, type, key: nextKey++ } : null;
+    // Too large as it is: wait for the resized copy instead of holding all of it here.
+    if (media && f.size > MAX_CONTENT) {
+      reading.current++;
+      if (it.file?.url) URL.revokeObjectURL(it.file.url);
+      onChange({ file: null, contentType: type, media, resizing: false });
+    } else take({ name: f.name, type, blob: f }, { media, resizing: false });
   };
   const bytes = itemBytes(it);
   const kind = it.kind === 'text' ? kindFor(it.format) : kindFor(it.contentType);
@@ -182,10 +200,11 @@ function ItemEditor({ it, n, total, network, onChange, onRemove, showErrors }: {
       {it.kind === 'file' && (
         <>
           <div className="row">
-            <input ref={fileInput} id={`${p}-file`} type="file" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); e.target.value = ''; }} />
-            <Button icon={<FileUp aria-hidden="true" />} onClick={() => fileInput.current?.click()}>{it.file ? 'Choose another file' : 'Choose a file'}</Button>
-            {it.file ? <span><strong>{it.file.name}</strong> <span className="muted">({formatBytes(it.file.size)})</span></span> : <span className="muted">Images (PNG, WebP, GIF, SVG), text, HTML, JSON, PDF, audio, video or 3D models.</span>}
+            <input ref={fileInput} id={`${p}-file`} type="file" className="sr-only" aria-label="File to inscribe" onChange={(e) => { const f = e.target.files?.[0]; if (f) choose(f); e.target.value = ''; }} />
+            <Button icon={<FileUp aria-hidden="true" />} onClick={() => fileInput.current?.click()}>{it.file || it.media ? 'Choose another file' : 'Choose a file'}</Button>
+            {it.file ? <span><strong>{it.file.name}</strong> <span className="muted">({formatBytes(it.file.size)})</span></span> : it.media ? <span><strong>{it.media.file.name}</strong> <span className="muted">({formatBytes(it.media.file.size)}, too large as it is)</span></span> : <span className="muted">Images (PNG, WebP, GIF, SVG), text, HTML, JSON, PDF, audio, video or 3D models. Large pictures and videos are resized to fit.</span>}
           </div>
+          {it.media && <MediaPrep key={it.media.key} id={`${p}-media`} original={it.media.file} type={it.media.type} limit={MAX_CONTENT} onReady={take} onBusy={(resizing) => onChange({ resizing })} />}
           {(errs.file || errs.size) && <div className="field"><div className="error" role="alert">{errs.file ?? errs.size}</div></div>}
           {it.file && (
             <Field label="Content type" htmlFor={`${p}-ct`} error={errs.contentType} hint="How viewers show it. Detected from the file name; change it only if you know it is wrong.">
@@ -197,7 +216,7 @@ function ItemEditor({ it, n, total, network, onChange, onRemove, showErrors }: {
               <InscriptionContent id="preview" kind={kind} number={0} localImage={it.file.url} label={`Preview of ${it.file.name}`} compact />
             </div>
           )}
-          {bytes > 100_000 && bytes <= MAX_CONTENT && <Callout kind="caution"><p>Large files cost more to inscribe. Consider compressing the image or using a delegate.</p></Callout>}
+          {!it.media && bytes > 100_000 && bytes <= MAX_CONTENT && <Callout kind="caution"><p>Large files cost more to inscribe. Consider a smaller file or a delegate.</p></Callout>}
         </>
       )}
       {it.kind === 'delegate' && (

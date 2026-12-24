@@ -337,6 +337,13 @@ impl RpcClient {
         self.wallet_call("walletprocesspsbt", json!([psbt, true, "SINGLE|ANYONECANPAY", false, false])).await
     }
 
+    /// Sign this wallet's inputs of a marketplace purchase, covering the whole transaction
+    /// (`DEFAULT`: every input and output). Finalised like the marketplace's own command
+    /// does, and without key derivation paths, because the result is pasted into a website.
+    pub async fn wallet_sign_purchase(&self, psbt: &str) -> Result<ProcessedPsbt, RpcError> {
+        self.wallet_call("walletprocesspsbt", json!([psbt, true, "DEFAULT", false, true])).await
+    }
+
     /// Sign a message with the key of a legacy address (deterministic, RFC 6979).
     pub async fn sign_message(&self, address: &str, message: &str) -> Result<String, RpcError> {
         self.wallet_call("signmessage", json!([address, message])).await

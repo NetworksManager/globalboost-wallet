@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-market-sign-purchase"
+description = "Enables the market_sign_purchase command without any pre-configured scope."
+commands.allow = ["market_sign_purchase"]
+
+[[permission]]
+identifier = "deny-market-sign-purchase"
+description = "Denies the market_sign_purchase command without any pre-configured scope."
+commands.deny = ["market_sign_purchase"]

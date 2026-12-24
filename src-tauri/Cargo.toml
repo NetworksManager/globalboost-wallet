@@ -31,6 +31,9 @@ rooms-macos-proxy = ["tauri/macos-proxy"]
 # Developers only: `GBW_ROOMS_SMOKE=<room>` opens a room window at start-up and prints what
 # the room reports, to check a system's web view (docs/VIDEO_ROOMS.md, "Tested"). Never in releases.
 rooms-smoke = []
+# Developers and CI only: opens one inscription of each kind in this system's web view,
+# prints what was seen and exits (src/viewer_smoke.rs). Never in releases.
+viewer-smoke = []
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -55,6 +58,7 @@ base64.workspace = true
 hex.workspace = true
 ciborium.workspace = true
 open = "5"
+regex = "1"
 
 [dev-dependencies]
 # Mock runtime for the regtest test of the inscribe commands (src/inscribe_regtest.rs).
