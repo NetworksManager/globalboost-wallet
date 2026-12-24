@@ -64,9 +64,10 @@ describe('video plan', () => {
 
   it('lowers the bitrate when the result is over, and the picture too when it is far over', () => {
     const size = { width: 960, height: 540 };
-    expect(nextTry({ size, videoKbps: 300, gotBytes: 300_000, targetBytes: 380_000 })).toBeNull();
-    expect(nextTry({ size, videoKbps: 300, gotBytes: 400_000, targetBytes: 380_000 })).toEqual({ size, videoKbps: 267 });
-    expect(nextTry({ size, videoKbps: 700, gotBytes: 1_300_000, targetBytes: 380_000 })).toEqual({ size: { width: 504, height: 284 }, videoKbps: 192 });
+    expect(nextTry({ attempt: 1, size, videoKbps: 300, gotBytes: 300_000, targetBytes: 380_000 })).toBeNull();
+    expect(nextTry({ attempt: 1, size, videoKbps: 300, gotBytes: 400_000, targetBytes: 380_000 })).toEqual({ size, videoKbps: 267 });
+    expect(nextTry({ attempt: 1, size, videoKbps: 700, gotBytes: 1_300_000, targetBytes: 380_000 })).toEqual({ size: { width: 504, height: 284 }, videoKbps: 192 });
+    expect(nextTry({ attempt: 2, size, videoKbps: 300, gotBytes: 390_000, targetBytes: 380_000 })!.size).toEqual({ width: 816, height: 460 });
   });
 
   it('prefers the format that plays everywhere', () => {

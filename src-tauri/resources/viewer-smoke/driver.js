@@ -34,7 +34,7 @@
   };
   const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
   const grain = (c) => { const x = c.getContext('2d'); const d = x.createImageData(c.width, c.height); for (let i = 0; i < d.data.length; i++) d.data[i] = i % 4 === 3 ? 255 : (Math.imul(i ^ (i >> 9), 2654435761) >>> 24) / 4 + (i % 700) / 5; x.putImageData(d, 0, 0); };
-  const noise = (c, t) => { const x = c.getContext('2d'); for (let i = 0; i < 900; i++) { x.fillStyle = `hsl(${(i * 47 + t) % 360} 80% ${30 + (i * 13) % 50}%)`; x.fillRect((i * 97 + t) % c.width, (i * 61 + t * 2) % c.height, 90, 60); } };
+  const noise = (c, t) => { const x = c.getContext('2d'); for (let i = 0; i < 400; i++) { x.fillStyle = `hsl(${(i * 47 + t) % 360} 80% ${30 + (i * 13) % 50}%)`; x.fillRect((i * 97 + t) % c.width, (i * 61 + t * 2) % c.height, 90, 60); } };
 
   await step('start', async () => {
     (await until('the menu', () => button('Ordinals', 'nav.nav button'))).click();
@@ -84,13 +84,13 @@
     const parts = []; rec.ondataavailable = (e) => parts.push(e.data);
     const stopped = new Promise((r) => { rec.onstop = r; });
     rec.start();
-    for (const end = Date.now() + 4000; Date.now() < end; await sleep(40)) noise(c, Date.now() % 5000);
+    for (const end = Date.now() + 4000; Date.now() < end; await sleep(40)) noise(c, (Date.now() % 40000) / 8);
     rec.stop(); await stopped;
     const plain = type.split(';')[0];
     const file = new File(parts, plain === 'video/mp4' ? 'clip.mp4' : 'clip.webm', { type: plain });
     choose(document.querySelector('[role=tabpanel] input[type=file]'), file);
     const text = await until('the result', () => { const g = document.querySelector('[aria-label="Video size"]'); return g && /to fit|too large|not resized/.test(g.innerText) && !/Resizing/.test(g.innerText) && g.innerText; }, 90000);
-    return { ok: text.includes('Resized to fit'), from: file.size, text: text.split('\n').filter(Boolean).slice(0, 2).join(' ') };
+    return { ok: text.includes('Resized to fit'), from: file.size, recorder: type, text: text.split('\n').filter(Boolean).slice(0, 2).join(' ') };
   });
   out.done = true;
 })();

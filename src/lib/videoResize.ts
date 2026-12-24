@@ -41,12 +41,13 @@ export function planGeometry(source: Size, videoKbps: number, fps: number, codec
 /**
  * What to change after a try that came out at `gotBytes`, or null when it fits. Recorders
  * follow the bitrate only roughly and will not go below a certain quality, so a result that
- * is far over also gets a smaller picture.
+ * is far over, or still over on a later try, also gets a smaller picture. Busy footage gets
+ * harder to compress as it shrinks, so later tries take bigger steps.
  */
-export function nextTry({ size, videoKbps, gotBytes, targetBytes }: { size: Size; videoKbps: number; gotBytes: number; targetBytes: number }): { size: Size; videoKbps: number } | null {
+export function nextTry({ attempt, size, videoKbps, gotBytes, targetBytes }: { attempt: number; size: Size; videoKbps: number; gotBytes: number; targetBytes: number }): { size: Size; videoKbps: number } | null {
   if (gotBytes <= targetBytes) return null;
   const ratio = (targetBytes / gotBytes) * 0.94;
-  const shrink = ratio < 0.85 ? Math.sqrt(ratio) : 1;
+  const shrink = attempt > 1 ? Math.min(0.85, ratio ** 0.8) : ratio < 0.85 ? Math.sqrt(ratio) : 1;
   const even = (n: number) => Math.max(2, Math.round((n * shrink) / 2) * 2);
   return { size: { width: even(size.width), height: even(size.height) }, videoKbps: Math.max(30, Math.floor(videoKbps * ratio)) };
 }
@@ -344,11 +345,11 @@ export async function resizeVideo(file: File, o: VideoOptions, onProgress: (p: {
         : 'The recording could not be played back, so it was thrown away. Use HandBrake instead (below).');
     }
   };
-  for (let attempt = 1; attempt <= 4; attempt++) {
+  for (let attempt = 1; attempt <= 6; attempt++) {
     const blob = await record(file, o, seconds, size, videoKbps, rec, (t) => onProgress({ attempt, part: t / seconds }), signal);
     await check(blob);
     if (!best || blob.size < best.blob.size) best = { blob, size };
-    const next = nextTry({ size, videoKbps, gotBytes: blob.size, targetBytes: o.maxBytes });
+    const next = nextTry({ attempt, size, videoKbps, gotBytes: blob.size, targetBytes: o.maxBytes });
     if (!next) break;
     ({ size, videoKbps } = next);
   }
