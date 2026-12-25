@@ -320,7 +320,7 @@ pub async fn analyze(state: &AppState, psbt: &str) -> AppResult<PsbtView> {
     if let Some(r) = fee_rate {
         if r > 200.0 {
             warnings.push(Warning {
-                level: "danger",
+                level: "caution",
                 message: format!("The fee rate is very high ({r:.1} boost/vB). Check the fee before signing."),
             });
         } else if r < 1.0 {
