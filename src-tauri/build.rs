@@ -194,6 +194,9 @@ fn build_pdf_viewer() {
 }
 
 fn main() {
+    // Ensure frontend assets are re-embedded whenever dist/ changes
+    println!("cargo:rerun-if-changed=../dist");
+
     embed_room_client();
     build_pdf_viewer();
     tauri_build::try_build(
