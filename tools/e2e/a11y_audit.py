@@ -107,12 +107,14 @@ async def main():
             await audit("HTML inscription")
             await page.keyboard.press("Escape")
             # A picture that is resized when chosen, for an inscription and for paper wallets.
-            big = base64.b64decode(await page.evaluate("""() => { const c = document.createElement('canvas'); c.width = 2400; c.height = 1200; const x = c.getContext('2d'); for (let i = 0; i < 4000; i++) { x.fillStyle = `hsl(${i * 47 % 360} 80% 50%)`; x.fillRect(i * 97 % 2400, i * 61 % 1200, 40, 30); } return c.toDataURL('image/png').split(',')[1]; }"""))
+            # It has grain like a photo: flat colours make a small PNG, which is kept as it is.
+            big = base64.b64decode(await page.evaluate("""() => { const c = document.createElement('canvas'); c.width = 2400; c.height = 1200; const x = c.getContext('2d'); for (let i = 0; i < 4000; i++) { x.fillStyle = `hsl(${i * 47 % 360} 80% 50%)`; x.fillRect(i * 97 % 2400, i * 61 % 1200, 40, 30); } const d = x.getImageData(0, 0, 2400, 1200); let r = 1; for (let i = 0; i < d.data.length; i++) { if (i % 4 === 3) continue; r = Math.imul(r, 1103515245) + 12345 | 0; d.data[i] += (r >>> 16) % 24 - 12; } x.putImageData(d, 0, 0); return c.toDataURL('image/png').split(',')[1]; }"""))
             photo = {"name": "photo.png", "mimeType": "image/png", "buffer": big}
             await page.get_by_role("tab", name="Inscribe").click()
             await page.get_by_role("radio", name="Image or file").click()
             await page.locator("[role=tabpanel] input[type=file]").set_input_files(photo)
-            await page.get_by_text("Resized to fit").wait_for()
+            # Exact, because the hint beside the button also says "resized to fit" for a moment.
+            await page.get_by_role("group", name="Picture size").get_by_text("Resized to fit", exact=True).wait_for()
             await page.evaluate("document.querySelectorAll('details').forEach(d => d.open = true)")
             await page.wait_for_timeout(300)
             await audit("Resized picture")
