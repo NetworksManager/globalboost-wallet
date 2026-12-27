@@ -193,10 +193,19 @@ fn build_pdf_viewer() {
     std::fs::write(out, html).expect("write the PDF viewer");
 }
 
-fn main() {
-    // Ensure frontend assets are re-embedded whenever dist/ changes
-    println!("cargo:rerun-if-changed=../dist");
+/// Embed the UI again when anything in `dist/` changes. Tauri already tracks the files it
+/// embedded last time, but not a file that is new. Without `npm run build` there is no
+/// `dist/`, and naming a missing path would make cargo rebuild the app on every command.
+fn rerun_when_frontend_changes() {
+    let root = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
+    let dist = root.join("..").join("dist");
+    if dist.exists() {
+        println!("cargo:rerun-if-changed={}", dist.display());
+    }
+}
 
+fn main() {
+    rerun_when_frontend_changes();
     embed_room_client();
     build_pdf_viewer();
     tauri_build::try_build(

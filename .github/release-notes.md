@@ -1,3 +1,39 @@
+## What is new in 0.2.1
+
+**Sell and buy on the Ordpool marketplace, without a console**
+
+- **Ordinals > List for sale**: choose *List for sale* on one of your inscriptions and the
+  wallet gives you a link to the marketplace's sell page with the inscription filled in.
+  Paste back what the marketplace shows, check the inscription, the price and the address
+  that gets paid, then sign and copy the offer. Your keys stay in your wallet.
+- **Ordinals > Buy**: paste the marketplace's purchase, check the inscription, the price, the
+  fee and which of your addresses pay, then sign. You pay when you choose *Broadcast* on the
+  marketplace.
+- A signed offer stays valid until you move the inscription to another output. Delisting it on
+  the website does not cancel it.
+
+**See more kinds of inscription**
+
+- PDF, audio and video open in the sealed viewer, and other file types can be saved as a copy.
+- HTML pages built from other inscriptions now show their pictures and videos, and pages
+  without a background are shown on white.
+
+**Pictures and videos that fit**
+
+- Large pictures and short videos are resized when you choose them for an inscription. You see
+  the result first and can change it.
+- Paper wallets can carry your own picture.
+
+**Smaller changes**
+
+- The transaction editor reads whole `walletprocesspsbt` commands and takes marketplace
+  transactions to the right screen.
+- A very high fee rate (over 200 boost/vB) is now a caution and no longer blocks sending or
+  buying. Check the fee before you sign.
+- Release builds now stop if the app does not carry the newest screens.
+
+The 0.2.0 installers were made before these features and do not have them.
+
 ## Download
 
 | System | File |
