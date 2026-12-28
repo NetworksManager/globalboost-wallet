@@ -423,6 +423,23 @@
             ]
         },
         {
+            "name": "@fontsource/atkinson-hyperlegible",
+            "version": "5.3.1",
+            "license": "OFL-1.1",
+            "files": [
+                {
+                    "path": "fonts/atkinson-hyperlegible-latin-400-normal.woff2",
+                    "sha256": "d64ba838ef5472bba248620ec4fd8b5aa7cf0db2908e0bb230600caf279ba7bc",
+                    "bytes": 17208
+                },
+                {
+                    "path": "fonts/atkinson-hyperlegible-latin-700-normal.woff2",
+                    "sha256": "140e2bd25a7315c8a062508391426b0d8c3297400c947b8d847be28f73a199f0",
+                    "bytes": 17524
+                }
+            ]
+        },
+        {
             "name": "(generated)",
             "version": "-",
             "license": "MIT",
@@ -446,6 +463,11 @@
                     "path": "fonts/ibm-plex-sans.css",
                     "sha256": "0f1504b35e468ff470f52ed9315fd9acb10d00579aaaa15cc8c3e52f9ca67069",
                     "bytes": 461
+                },
+                {
+                    "path": "fonts/atkinson-hyperlegible.css",
+                    "sha256": "8a35c9394fd8fc074e61e0405274799ad5fc423f3514099fbbae67bb2741ade5",
+                    "bytes": 493
                 }
             ]
         }

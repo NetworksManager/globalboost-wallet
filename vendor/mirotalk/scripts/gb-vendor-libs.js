@@ -95,6 +95,11 @@ const PACKAGES = {
         `files/ibm-plex-sans-latin-${w}-normal.woff2`,
         `fonts/ibm-plex-sans-latin-${w}-normal.woff2`,
     ]),
+    // The GlobalBoost Wallet's own font, for the page that starts a room (newcall.html).
+    '@fontsource/atkinson-hyperlegible@5.3.1': [400, 700].map((w) => [
+        `files/atkinson-hyperlegible-latin-${w}-normal.woff2`,
+        `fonts/atkinson-hyperlegible-latin-${w}-normal.woff2`,
+    ]),
 };
 
 // Written by this script: @font-face rules for the fonts above (Latin subset).
@@ -105,6 +110,9 @@ const FONT_CSS = {
     'fonts/fira-sans.css': [face('Fira Sans', 600, 'fira-sans-latin-600-normal.woff2')],
     'fonts/lato.css': [400, 700].map((w) => face('Lato', w, `lato-latin-${w}-normal.woff2`)),
     'fonts/ibm-plex-sans.css': [400, 600].map((w) => face('IBM Plex Sans', w, `ibm-plex-sans-latin-${w}-normal.woff2`)),
+    'fonts/atkinson-hyperlegible.css': [400, 700].map((w) =>
+        face('Atkinson Hyperlegible', w, `atkinson-hyperlegible-latin-${w}-normal.woff2`)
+    ),
 };
 
 function face(family, weight, file) {

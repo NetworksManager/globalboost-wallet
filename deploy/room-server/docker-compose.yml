@@ -77,8 +77,8 @@ services:
       WIDGET_ENABLED: "false"
 
       # Names on the pages a web browser sees. The wallet shows its own.
-      APP_NAME: GlobalBoost Rooms
-      OG_SITE_NAME: GlobalBoost Rooms
+      APP_NAME: Boostr
+      OG_SITE_NAME: GlobalBoost
       OG_URL: https://${ROOMS_DOMAIN}
       OG_IMAGE_URL: https://${ROOMS_DOMAIN}/images/preview.png
       SHOW_TOP_SPONSORS: "false"

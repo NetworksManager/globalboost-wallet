@@ -3,7 +3,7 @@
 --------------------------------------------------------------*/
 
 .editor-room {
-    --editor-accent: var(--room-switch-accent, #4678f9);
+    --editor-accent: var(--room-switch-accent, #8fb4ff);
     --editor-surface: rgba(18, 18, 21, 0.88);
     z-index: 13;
     position: fixed;

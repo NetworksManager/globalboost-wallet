@@ -3,7 +3,7 @@
 --------------------------------------------------------------*/
 
 .poll-room {
-    --poll-accent: var(--room-switch-accent, #4678f9);
+    --poll-accent: var(--room-switch-accent, #8fb4ff);
     --poll-surface: rgba(18, 18, 21, 0.88);
     z-index: 13;
     position: fixed;

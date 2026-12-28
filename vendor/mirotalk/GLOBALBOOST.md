@@ -173,6 +173,8 @@ npm test          # upstream suite plus the files below
 - `tests/test-gbIce.js`: the relay list (several TURN addresses, a login that expires in
   the form coturn checks, the secret never sent, published or logged, `/gb/info` saying
   whether a TCP relay is offered).
+- `tests/test-gbBrand.js`: no upstream name, logo or link in the pages and the defaults, the
+  source code link on every page, and the license notice in the About box.
 - `tests/test-chatMessageActions.js` (upstream) has one added case for the keep action.
 - Removed with the features they tested: `test-recordingAudioMix.js`,
   `test-recordingExit.js`, `test-whisper.js`.
@@ -192,12 +194,39 @@ built one fixed list in `server.js`. Two additions, both off unless configured:
 `/gb/info` gained `relay_tcp` and `relay_udp` (true or false, no addresses). The wallet
 repository's `deploy/room-server/` sets all of this up with coturn.
 
+## 8. GlobalBoost's look and name
+
+What people see is GlobalBoost's (Boostr video rooms), in the GlobalBoost Wallet's dark theme:
+
+- **Pages around a room** (`newcall.html`, `waitingRoom.html`, `login.html`, `404.html`) are
+  rewritten with one style sheet, `public/css/gbPages.css`. `customizeRoom.html` keeps its form
+  and has its own colors in `customizeRoom.css`. No upstream name, logo, footer, social or
+  sponsor links. Element ids and the scripts behind them are upstream's.
+- **The room** (`client.html`, `client.js`, `client.css`): title, logo, invitation, e-mail and
+  calendar texts. The default theme (`dark` in the settings, shown as "GlobalBoost") is the
+  wallet's palette. The other themes are unchanged.
+- **Defaults** in `config.template.js`, `.env.template` and `brand.js`, so a server without
+  brand settings is GlobalBoost's too. Link previews use this server's own address (`HOST`).
+- **App icons and the link preview image** (`public/images/pwa/`, `preview.png`,
+  `globalboost-icon.png`). The font is Atkinson Hyperlegible, served from `public/vendor/`.
+- **Links that led to upstream or others** are gone: the survey after leaving a room (off, no
+  address), `/about` (upstream's documentation), the camera help link, a sponsor in `common.js`.
+
+**Source code and license notice.** Each page links to the source code, and the room does in
+_About_, which also keeps the author's copyright and the license notice. The AGPL asks for
+both. If you run your own changes, point these links at your own source:
+`grep -rl github.com/NetworksManager/globalboost-wallet public app`.
+
+`newcall.html` does not load `brand.js`, which would replace its title, headings and button
+labels with the server's settings. So `NEW_CALL_TITLE`, `NEW_ROOM_TITLE`, `NEW_ROOM_DESC` and
+the `JOIN_*` labels have no effect on it: edit the HTML.
+
 ## Known gaps
 
 - The landing page (`/`) still carries upstream's marketing text and sponsor logos. Point
   `/` at `/newcall` (the Caddy site in the wallet repository's `deploy/room-server/` does),
-  or replace `public/views/landing.html`, before going public. The other pages a web
-  browser sees keep upstream's footer links.
+  or replace `public/views/landing.html`, before going public. `/privacy` still has
+  upstream's text and footer; no page links to it. Write your own before you point to it.
 - Signaling messages (offers, answers, the whiteboard, polls, file names) are readable by
   the server, as upstream. Identity claims make tampering with a verified connection
   detectable; they do not hide signaling. Encrypting signaling between host and guest

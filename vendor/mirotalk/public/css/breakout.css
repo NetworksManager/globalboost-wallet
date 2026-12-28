@@ -21,8 +21,8 @@
     font-variant-numeric: tabular-nums;
     border-radius: 9px;
     color: #fff;
-    background: color-mix(in srgb, var(--poll-accent, #4678f9) 30%, transparent);
-    border: 1px solid color-mix(in srgb, var(--poll-accent, #4678f9) 60%, transparent);
+    background: color-mix(in srgb, var(--poll-accent, #8fb4ff) 30%, transparent);
+    border: 1px solid color-mix(in srgb, var(--poll-accent, #8fb4ff) 60%, transparent);
 }
 
 .breakout-select,
@@ -238,7 +238,7 @@ body:has(#roomTimeLimit:not(.hidden)) .breakout-banner {
 }
 
 .breakout-banner > i {
-    color: #66beff;
+    color: #8fb4ff;
 }
 
 .breakout-banner-name {

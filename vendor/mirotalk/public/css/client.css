@@ -1,4 +1,4 @@
-@import url('../vendor/fonts/montserrat.css');
+@import url('../vendor/fonts/atkinson-hyperlegible.css');
 
 /*--------------------------------------------------------------
 # Root settings
@@ -42,22 +42,22 @@
     --bottom-btns-flex-direction: row;
 
     /* dark theme fallback (default) */
-    --body-bg: radial-gradient(#2a2a2e, #121214);
-    --msger-bg: radial-gradient(#2a2a2e, #121214);
-    --msger-private-bg: radial-gradient(#2a2a2e, #121214);
-    --wb-bg: radial-gradient(#2a2a2e, #121214);
-    --navbar-bg: rgba(18, 18, 20, 0.85);
-    --elem-border-color: 1px solid rgba(255, 255, 255, 0.08);
-    --select-bg: #333338;
-    --tab-btn-active: #3d3d42;
+    --body-bg: #0a1226;
+    --msger-bg: #111d38;
+    --msger-private-bg: #111d38;
+    --wb-bg: #0a1226;
+    --navbar-bg: rgba(17, 29, 56, 0.92);
+    --elem-border-color: 1px solid #3a4b75;
+    --select-bg: #17264a;
+    --tab-btn-active: #23376b;
     --box-shadow: 0px 4px 12px 0px rgba(0, 0, 0, 0.5);
-    --left-msg-bg: #2c2c30;
-    --right-msg-bg: #3a3a40;
-    --private-msg-bg: #252528;
-    --btn-bar-bg-color: #e8e8ec;
-    --btn-bar-color: #121214;
-    --btns-bg-color: rgba(18, 18, 20, 0.75);
-    --dd-color: #e8e8ec;
+    --left-msg-bg: #17264a;
+    --right-msg-bg: #23376b;
+    --private-msg-bg: #1e3060;
+    --btn-bar-bg-color: #f3f6fc;
+    --btn-bar-color: #0a1226;
+    --btns-bg-color: rgba(17, 29, 56, 0.85);
+    --dd-color: #8fb4ff;
     --toggle-off-bg: #000000;
     --toggle-on-bg: green;
     --toggle-off-ink: #ffffff;
@@ -710,7 +710,7 @@ body {
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    scrollbar-color: #4678f9 transparent;
+    scrollbar-color: #8fb4ff transparent;
 }
 
 /* Landing page scrollbar colors, kept thin for the compact picker */
@@ -723,13 +723,13 @@ body {
 }
 
 #initBackgroundImageGrid::-webkit-scrollbar-thumb {
-    background: #4678f9;
+    background: #8fb4ff;
     border-radius: 6px;
     cursor: pointer;
 }
 
 #initBackgroundImageGrid::-webkit-scrollbar-thumb:hover {
-    background-color: #376df9;
+    background-color: #c6cfe2;
 }
 
 .init-background-picker #initBackgroundImageGrid .camera-bg-card {
@@ -816,8 +816,8 @@ body {
 
 .init-user select:focus {
     outline: none;
-    border-color: rgba(70, 120, 249, 0.7);
-    box-shadow: 0 0 0 3px rgba(70, 120, 249, 0.28);
+    border-color: rgba(143, 180, 255, 0.7);
+    box-shadow: 0 0 0 3px rgba(143, 180, 255, 0.28);
 }
 
 .init-user select:disabled {
@@ -905,8 +905,8 @@ body {
 /* Screen sharing active, auto framing on */
 .init-user button.fa-stop-circle,
 .init-user #initAutoFramingBtn[aria-pressed='true'] {
-    border-color: rgba(70, 120, 249, 0.55);
-    background-color: rgba(70, 120, 249, 0.18);
+    border-color: rgba(143, 180, 255, 0.55);
+    background-color: rgba(143, 180, 255, 0.18);
 }
 
 .init-user #initExitBtn:hover {
@@ -1030,8 +1030,8 @@ body {
 }
 
 .init-modal-size #usernameInput:focus {
-    border-color: rgba(70, 120, 249, 0.7) !important;
-    box-shadow: 0 0 0 3px rgba(70, 120, 249, 0.28) !important;
+    border-color: rgba(143, 180, 255, 0.7) !important;
+    box-shadow: 0 0 0 3px rgba(143, 180, 255, 0.28) !important;
 }
 
 /* No camera available (any screen size): compact card with the preview stacked above the controls. */
@@ -1452,13 +1452,13 @@ body {
 /* Active state for chat / participants toolbar buttons (theme-aware) */
 #bottomButtons #chatRoomBtn.is-active,
 #bottomButtons #participantsBtn.is-active {
-    background: color-mix(in srgb, var(--dd-color, #4678f9) 18%, var(--btns-bg-color)) !important;
-    box-shadow: inset 0 0 0 1px var(--dd-color, #4678f9);
-    color: var(--dd-color, #4678f9) !important;
+    background: color-mix(in srgb, var(--dd-color, #8fb4ff) 18%, var(--btns-bg-color)) !important;
+    box-shadow: inset 0 0 0 1px var(--dd-color, #8fb4ff);
+    color: var(--dd-color, #8fb4ff) !important;
 }
 #bottomButtons #chatRoomBtn.is-active:hover,
 #bottomButtons #participantsBtn.is-active:hover {
-    background: color-mix(in srgb, var(--dd-color, #4678f9) 28%, var(--btns-bg-color)) !important;
+    background: color-mix(in srgb, var(--dd-color, #8fb4ff) 28%, var(--btns-bg-color)) !important;
 }
 
 /* Muted mic / camera off: tint the whole button (like the pre-join screen), not only the icon. */
@@ -1898,7 +1898,7 @@ body {
 }
 
 #bottomButtons button:focus-visible {
-    outline: 2px solid var(--dd-color, #4678f9);
+    outline: 2px solid var(--dd-color, #8fb4ff);
     outline-offset: 2px;
 }
 
@@ -2172,7 +2172,7 @@ body {
 
 #speechRecognitionStart {
     color: var(--swal-confirm-ink, #fff);
-    background: var(--swal-confirm-bg, #315bd6);
+    background: var(--swal-confirm-bg, #d4001a);
     --caption-button-hover: var(--swal-confirm-hover, rgba(0, 0, 0, 0.1));
 }
 
@@ -2190,7 +2190,7 @@ body {
 
 #speechRecognitionStart:focus-visible,
 #speechRecognitionStop:focus-visible {
-    outline: 2px solid var(--swal-confirm-bg, #315bd6);
+    outline: 2px solid var(--swal-confirm-bg, #d4001a);
     outline-offset: 3px;
 }
 
@@ -3513,7 +3513,7 @@ button {
 
 .msger-peer-inputwrap .msger-input:focus {
     outline: none;
-    border-color: #66beff;
+    border-color: #8fb4ff;
 }
 
 .msger-peer-inputarea .dropdown-menu-custom {
@@ -4098,7 +4098,7 @@ button {
 }
 
 .chat-gif-search:focus-visible {
-    outline: 2px solid var(--dd-color, #4678f9);
+    outline: 2px solid var(--dd-color, #8fb4ff);
     outline-offset: 1px;
 }
 
@@ -4123,7 +4123,7 @@ button {
 
 .chat-gif-item:hover,
 .chat-gif-item:focus-visible {
-    outline: 2px solid var(--dd-color, #4678f9);
+    outline: 2px solid var(--dd-color, #8fb4ff);
     outline-offset: -2px;
 }
 
@@ -4261,7 +4261,7 @@ button {
 /* Emoji Picker (Room) */
 
 .roomEmoji {
-    --room-emoji-accent: var(--room-switch-accent, var(--dd-color, #4678f9));
+    --room-emoji-accent: var(--room-switch-accent, var(--dd-color, #8fb4ff));
     --room-emoji-toolbar-surface: rgba(18, 18, 21, 0.88);
     --room-emoji-control-surface: rgba(255, 255, 255, 0.06);
     z-index: 18;
@@ -4960,8 +4960,8 @@ button {
 
 #mySettings select:focus {
     outline: none;
-    border-color: rgba(70, 120, 249, 0.6);
-    box-shadow: 0 0 0 2px rgba(70, 120, 249, 0.15);
+    border-color: rgba(143, 180, 255, 0.6);
+    box-shadow: 0 0 0 2px rgba(143, 180, 255, 0.15);
 }
 
 /* Layout selects: the selected option's layout icon sits inside the select, on its leading edge */
@@ -5107,13 +5107,13 @@ button {
 }
 
 .theme-card.active {
-    border-color: var(--dd-color, #66beff);
+    border-color: var(--dd-color, #8fb4ff);
     background: rgba(255, 255, 255, 0.1);
-    box-shadow: 0 0 12px rgba(102, 190, 255, 0.2);
+    box-shadow: 0 0 12px rgba(143, 180, 255, 0.2);
 }
 
 .theme-card.active i {
-    color: var(--dd-color, #66beff);
+    color: var(--dd-color, #8fb4ff);
 }
 
 .theme-card.active span {
@@ -5239,7 +5239,7 @@ body.room-bg-active #videoMediaContainer.mouse-light {
 }
 
 .room-bg-grid.drag-over {
-    border-color: var(--dd-color, #66beff);
+    border-color: var(--dd-color, #8fb4ff);
 }
 
 .room-bg-subtitle {
@@ -5305,10 +5305,10 @@ body.room-bg-active #videoMediaContainer.mouse-light {
 }
 
 #mySettings .room-bg-card.active {
-    border-color: var(--dd-color, #66beff);
+    border-color: var(--dd-color, #8fb4ff);
     background-color: rgba(255, 255, 255, 0.1);
-    box-shadow: 0 0 12px rgba(102, 190, 255, 0.25);
-    color: var(--dd-color, #66beff);
+    box-shadow: 0 0 12px rgba(143, 180, 255, 0.25);
+    color: var(--dd-color, #8fb4ff);
 }
 
 #themeColorPicker {
@@ -5335,8 +5335,8 @@ body.room-bg-active #videoMediaContainer.mouse-light {
 
 #themeColorPicker:focus {
     outline: none;
-    border-color: rgba(70, 120, 249, 0.6);
-    box-shadow: 0 0 0 2px rgba(70, 120, 249, 0.15);
+    border-color: rgba(143, 180, 255, 0.6);
+    box-shadow: 0 0 0 2px rgba(143, 180, 255, 0.15);
 }
 
 .buttons {
@@ -6021,7 +6021,7 @@ body.room-bg-active #videoMediaContainer.mouse-light {
 }
 
 .camera-bg-grid.drag-over {
-    outline-color: var(--dd-color, #66beff);
+    outline-color: var(--dd-color, #8fb4ff);
 }
 
 .camera-bg-grid[hidden],
@@ -6079,7 +6079,7 @@ body.room-bg-active #videoMediaContainer.mouse-light {
 }
 
 :is(#initBackgroundImageGrid, #backgroundEffectsSection, #videoMenu) .camera-bg-card.active::after {
-    border-color: var(--dd-color, #66beff);
+    border-color: var(--dd-color, #8fb4ff);
 }
 
 :is(#initBackgroundImageGrid, #backgroundEffectsSection, #videoMenu) .camera-bg-card.active::before {
@@ -6093,7 +6093,7 @@ body.room-bg-active #videoMediaContainer.mouse-light {
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: var(--dd-color, #66beff);
+    background: var(--dd-color, #8fb4ff);
     color: #101314;
     font-family: 'Font Awesome 6 Free';
     font-size: 0.55rem;
@@ -6144,8 +6144,8 @@ body.room-bg-active #videoMediaContainer.mouse-light {
 #initBackgroundImageGrid .camera-bg-card.active,
 #mySettings #backgroundEffectsSection .camera-bg-card.active,
 #bottomButtons #videoMenu .camera-bg-card.active {
-    color: var(--dd-color, #66beff);
-    box-shadow: 0 0 10px rgba(102, 190, 255, 0.3);
+    color: var(--dd-color, #8fb4ff);
+    box-shadow: 0 0 10px rgba(143, 180, 255, 0.3);
 }
 
 #initBackgroundImageGrid .camera-bg-card:disabled,
@@ -6913,7 +6913,7 @@ html body.swal2-toast-shown .swal2-container.swal2-top-end > .swal2-popup {
 
 .swal2-popup .swal2-actions .swal2-styled.init-join-button {
     color: #fff !important;
-    background: var(--swal-join-bg, #294da8) !important;
+    background: var(--swal-join-bg, #d4001a) !important;
     border: var(--border) !important;
     box-sizing: border-box;
     min-height: 48px;
@@ -6924,7 +6924,7 @@ html body.swal2-toast-shown .swal2-container.swal2-top-end > .swal2-popup {
 
 .swal2-popup .swal2-actions .swal2-styled.init-join-button:not([disabled]):hover,
 .swal2-popup .swal2-actions .swal2-styled.init-join-button:not([disabled]):active {
-    background: var(--swal-join-hover-bg, #345dbc) !important;
+    background: var(--swal-join-hover-bg, #b30016) !important;
 }
 
 .swal2-popup:not(.swal2-toast) .swal2-actions {
@@ -7226,8 +7226,8 @@ html body.swal2-toast-shown .swal2-container.swal2-top-end > .swal2-popup {
 
 .mirotalk-file-dropzone.has-file {
     border-style: solid;
-    border-color: rgba(102, 190, 255, 0.5);
-    background: radial-gradient(circle at top, rgba(102, 190, 255, 0.14), transparent 55%), rgba(255, 255, 255, 0.05);
+    border-color: rgba(143, 180, 255, 0.5);
+    background: radial-gradient(circle at top, rgba(143, 180, 255, 0.14), transparent 55%), rgba(255, 255, 255, 0.05);
 }
 
 .mirotalk-file-dropzone-icon {
@@ -7560,7 +7560,8 @@ html body.swal2-toast-shown .swal2-container.swal2-top-end > .swal2-popup {
 }
 
 .img-about {
-    margin: 0 !important;
+    width: 96px;
+    margin: 28px auto 0 !important;
 }
 
 /*--------------------------------------------------------------
@@ -8005,7 +8006,7 @@ html body.swal2-toast-shown .swal2-container.swal2-top-end > .swal2-popup {
     border: 1px solid rgba(255, 255, 255, 0.2);
     border-radius: 8px;
     color: #ffffff;
-    background: #376df9;
+    background: #d4001a;
     font-size: 1rem;
     font-weight: 600;
     transition:
@@ -8016,7 +8017,7 @@ html body.swal2-toast-shown .swal2-container.swal2-top-end > .swal2-popup {
 }
 
 .about-primary-action:hover {
-    background: #2859dc;
+    background: #b30016;
     transform: translateY(-1px);
     box-shadow: 0 6px 16px rgba(0, 0, 0, 0.24);
 }
@@ -8033,7 +8034,7 @@ html body.swal2-toast-shown .swal2-container.swal2-top-end > .swal2-popup {
     border: none;
     border-radius: 8px;
     color: #ffffff;
-    background: linear-gradient(65deg, #376df9 0, #ff5fa0 100%);
+    background: #d4001a;
     font-size: 1.2rem;
     transition: background 0.23s;
     cursor: pointer;
@@ -8042,7 +8043,6 @@ html body.swal2-toast-shown .swal2-container.swal2-top-end > .swal2-popup {
 #about button:hover {
     filter: brightness(1.1) saturate(1.2);
     transform: scale(1.05);
-    box-shadow: 0 6px 20px rgba(255, 0, 166, 0.4);
 }
 
 .about-details {
@@ -8079,9 +8079,9 @@ html body.swal2-toast-shown .swal2-container.swal2-top-end > .swal2-popup {
 }
 
 .about-footer {
-    color: rgba(255, 255, 255, 0.58);
-    font-size: 0.78rem;
-    line-height: 1.4;
+    color: #c6cfe2;
+    font-size: 0.9rem;
+    line-height: 1.5;
 }
 
 /*--------------------------------------------------------------
@@ -8139,8 +8139,8 @@ html body.swal2-toast-shown .swal2-container.swal2-top-end > .swal2-popup {
 #recognitionDialect:focus,
 #recognitionLanguage:focus {
     outline: none;
-    border-color: rgba(70, 120, 249, 0.6);
-    box-shadow: 0 0 0 2px rgba(70, 120, 249, 0.15);
+    border-color: rgba(143, 180, 255, 0.6);
+    box-shadow: 0 0 0 2px rgba(143, 180, 255, 0.15);
 }
 
 /*--------------------------------------------------------------
@@ -8184,8 +8184,8 @@ select:hover {
 
 select:focus {
     outline: none;
-    border-color: rgba(70, 120, 249, 0.6);
-    box-shadow: 0 0 0 2px rgba(70, 120, 249, 0.15);
+    border-color: rgba(143, 180, 255, 0.6);
+    box-shadow: 0 0 0 2px rgba(143, 180, 255, 0.15);
 }
 
 select option {
@@ -8343,7 +8343,7 @@ hr {
 --------------------------------------------------------------*/
 
 /* .fas.fa-bars {
-    color: #66beff !important;
+    color: #8fb4ff !important;
 } */
 
 /* General container for the dropdown */
@@ -9002,7 +9002,7 @@ body {
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     box-shadow: var(--box-shadow);
-    color: #66beff;
+    color: #8fb4ff;
     font-family: var(--ds-font-sans);
     font-size: 14px;
     font-weight: 600;
@@ -9072,7 +9072,7 @@ body {
 }
 
 .lobby-header > i {
-    color: #66beff;
+    color: #8fb4ff;
 }
 
 .lobby-title {

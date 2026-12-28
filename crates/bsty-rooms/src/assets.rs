@@ -136,6 +136,7 @@ pub fn is_bundled(rel: &str) -> bool {
         "css/landing.css",
         "css/activeRooms.css",
         "css/customizeRoom.css",
+        "css/gbPages.css",
         "images/mirotalk-github.gif",
         "images/mirotalk-header.gif",
         "images/mirotalk-header.png",
@@ -161,7 +162,7 @@ pub fn is_bundled(rel: &str) -> bool {
         return false;
     }
     // Fonts of the server's other pages.
-    !(rel.starts_with("vendor/fonts/") && !rel.contains("montserrat"))
+    !(rel.starts_with("vendor/fonts/") && !rel.contains("atkinson-hyperlegible"))
 }
 
 #[cfg(test)]
@@ -240,7 +241,8 @@ mod tests {
             "lang/de.json",
             "sounds/alert.mp3",
             "vendor/socket.io/socket.io.min.js",
-            "vendor/fonts/montserrat.css",
+            "vendor/fonts/atkinson-hyperlegible.css",
+            "images/globalboost-icon.png",
             "images/avatars/avatar_01.png",
         ] {
             assert!(is_bundled(yes), "{yes}");
@@ -256,6 +258,8 @@ mod tests {
             "images/pwa/icon-512.png",
             "vendor/MANIFEST.json",
             "vendor/fonts/lato.css",
+            "vendor/fonts/montserrat.css",
+            "css/gbPages.css",
             "images/room-background/README.md",
         ] {
             assert!(!is_bundled(no), "{no}");

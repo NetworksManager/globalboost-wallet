@@ -10,12 +10,11 @@ const packageJson = require('../../package.json');
 const SERVICE_WORKER_PATH = path.join(__dirname, '../../public/sw.js');
 
 const DEFAULTS = {
-    name: 'MiroTalk',
-    description:
-        'Start your next video call with a single click. No download, plug-in, or login is required. Just get straight to talking, messaging, and sharing your screen.',
+    name: 'Boostr',
+    description: 'Private video rooms by GlobalBoost. Peer-to-peer, with no recording.',
     language: 'en',
-    themeColor: '#0d0e12',
-    backgroundColor: '#0d0e12',
+    themeColor: '#0a1226',
+    backgroundColor: '#0a1226',
     icon192: '/images/pwa/icon-192.png',
     icon512: '/images/pwa/icon-512.png',
     iconMaskable: '/images/pwa/icon-maskable-512.png',

@@ -3,8 +3,8 @@
     <head>
         <!-- Title and Icon -->
 
-        <title id="clientTitle">MiroTalk WebRTC Video call, Chat Room & Screen Sharing.</title>
-        <link id="icon" rel="shortcut icon" href="../images/logo.svg" />
+        <title id="clientTitle">Boostr – Private Video Room</title>
+        <link id="icon" rel="icon" type="image/png" href="../images/globalboost-icon.png" />
         <link id="appleTouchIcon" rel="apple-touch-icon" href="../images/pwa/apple-touch-icon.png" />
         <!-- PWA_START -->
         <link rel="manifest" href="/manifest.webmanifest" />
@@ -20,10 +20,7 @@
             name="viewport"
             content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=0"
         />
-        <meta
-            name="description"
-            content="MiroTalk powered by WebRTC, Real-time Simple Secure Fast video calls, chat and screen sharing capabilities in the browser, from your mobile or desktop."
-        />
+        <meta name="description" content="GlobalBoost private video room. Peer-to-peer, with no recording." />
 
         <!-- https://ogp.me -->
 
@@ -109,7 +106,7 @@
         <div id="loadingDiv" class="center">
             <div class="loading-spinner">
                 <div class="spinner-ring"></div>
-                <img class="spinner-logo" src="../images/logo.svg" alt="logo" />
+                <img class="spinner-logo" src="../images/globalboost-icon.png" alt="logo" />
             </div>
             <h1>Loading</h1>
             <p>Please allow the camera or microphone access to use this app.</p>
@@ -159,7 +156,7 @@
                 <div id="initVideoLoader" class="init-video-loader">
                     <div class="loading-spinner">
                         <div class="spinner-ring"></div>
-                        <img class="spinner-logo" src="../images/logo.svg" alt="logo" />
+                        <img class="spinner-logo" src="../images/globalboost-icon.png" alt="logo" />
                     </div>
                 </div>
                 <video id="initVideo" playsinline="true" autoplay="" class="mirror"></video>
@@ -2040,7 +2037,7 @@
                                 <p>Theme</p>
                             </div>
                             <select id="mirotalkTheme">
-                                <option value="dark">Dark</option>
+                                <option value="dark">GlobalBoost</option>
                                 <option value="grey">Grey</option>
                                 <option value="green">Green</option>
                                 <option value="blue">Blue</option>
@@ -2052,7 +2049,7 @@
                             <div id="themeCardsGrid" class="theme-cards-grid">
                                 <div class="theme-card" data-theme="dark" data-index="0">
                                     <i class="fa-solid fa-moon"></i>
-                                    <span>Dark</span>
+                                    <span>GlobalBoost</span>
                                 </div>
                                 <div class="theme-card" data-theme="grey" data-index="1">
                                     <i class="fa-solid fa-cloud"></i>
@@ -2793,12 +2790,7 @@
             <div class="file-transfer-shell">
                 <div id="sendFileDragHandle" class="file-transfer-hero file-transfer-drag-handle">
                     <div class="file-transfer-icon-wrap">
-                        <img
-                            id="imgShareSend"
-                            src="../images/share.png"
-                            alt="mirotalk-share-send"
-                            class="file-transfer-image"
-                        />
+                        <img id="imgShareSend" src="../images/share.png" alt="" class="file-transfer-image" />
                     </div>
                     <div class="file-transfer-copy">
                         <span class="file-transfer-kicker">Outgoing transfer</span>
@@ -2835,12 +2827,7 @@
             <div class="file-transfer-shell">
                 <div id="receiveFileDragHandle" class="file-transfer-hero file-transfer-drag-handle">
                     <div class="file-transfer-icon-wrap">
-                        <img
-                            id="imgShareReceive"
-                            src="../images/share.png"
-                            alt="mirotalk-share-receive"
-                            class="file-transfer-image"
-                        />
+                        <img id="imgShareReceive" src="../images/share.png" alt="" class="file-transfer-image" />
                     </div>
                     <div class="file-transfer-copy">
                         <span class="file-transfer-kicker">Incoming transfer</span>

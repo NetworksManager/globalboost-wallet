@@ -21,8 +21,8 @@ describe('test-pwa', function () {
 
     it('manifest is installable with defaults (standalone, root scope, 192/512 + maskable icons)', () => {
         const manifest = buildWebManifest({});
-        assert.strictEqual(manifest.name, 'MiroTalk');
-        assert.strictEqual(manifest.short_name, 'MiroTalk');
+        assert.strictEqual(manifest.name, 'Boostr');
+        assert.strictEqual(manifest.short_name, 'Boostr');
         assert.strictEqual(manifest.display, 'standalone');
         assert.strictEqual(manifest.start_url, '/');
         assert.strictEqual(manifest.scope, '/');
@@ -41,7 +41,7 @@ describe('test-pwa', function () {
         assert.strictEqual(manifest.description, 'Calls for teams');
         assert.strictEqual(manifest.lang, 'it');
         assert.strictEqual(manifest.theme_color, '#ff0000');
-        assert.strictEqual(manifest.background_color, '#0d0e12');
+        assert.strictEqual(manifest.background_color, '#0a1226');
         assert.deepStrictEqual(manifest.icons[1], {
             src: '/logo.svg',
             sizes: 'any',
@@ -52,8 +52,8 @@ describe('test-pwa', function () {
 
     it('manifest ignores brand settings when brand html injection is disabled', () => {
         const manifest = buildWebManifest({ htmlInjection: false, app: { name: 'Acme' }, pwa: { shortName: 'A' } });
-        assert.strictEqual(manifest.name, 'MiroTalk');
-        assert.strictEqual(manifest.short_name, 'MiroTalk');
+        assert.strictEqual(manifest.name, 'Boostr');
+        assert.strictEqual(manifest.short_name, 'Boostr');
     });
 
     it('service worker carries the app version, or unregisters itself when the PWA is disabled', () => {
