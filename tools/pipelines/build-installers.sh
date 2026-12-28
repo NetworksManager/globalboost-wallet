@@ -73,6 +73,7 @@ if [ "$platform" = windows ]; then
   export XWIN_CACHE_DIR="$HOME/.cache/cargo-xwin"
   npm run tauri build -- --runner cargo-xwin --target "$target" --bundles nsis \
     --config src-tauri/tauri.sidecars.conf.json
+  bash tools/release/check-frontend.sh "target/$target/release/globalboost-wallet.exe"
   bundle="target/$target/release/bundle"
   shopt -s nullglob
   setups=("$bundle"/nsis/*.exe)
@@ -100,6 +101,7 @@ if [ "$platform" = windows ]; then
 else
   export APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true
   npm run tauri build -- --bundles deb,rpm,appimage --config src-tauri/tauri.sidecars.conf.json
+  bash tools/release/check-frontend.sh target/release/globalboost-wallet
   bundle="target/release/bundle"
   shopt -s nullglob
   for f in "$bundle"/deb/*.deb; do

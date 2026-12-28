@@ -205,6 +205,17 @@ jobs:
           NO_STRIP: true
         run: npm run tauri build -- --config src-tauri/tauri.sidecars.conf.json ${{ matrix.args }}
 
+      # The program must hold the UI built in this run, or new screens would be missing.
+      - name: Check the wallet carries the current UI
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) program=target/release/globalboost-wallet.exe ;;
+            macOS) program=target/universal-apple-darwin/release/globalboost-wallet ;;
+            *) program=target/release/globalboost-wallet ;;
+          esac
+          bash tools/release/check-frontend.sh "$program"
+
       # Every installer must carry the node and the miner, or the wallet is not self-contained.
       - name: Check the installers include the node and miner
         shell: bash

@@ -22,25 +22,30 @@ Two GitHub Actions workflows live in `.github/workflows/`.
 
 ## Cutting a release
 
+An installer holds the code of the commit its tag names, and nothing merged later. Features
+merged to `main` reach users only with a new version, a new tag and a new release, so give
+every release its own version number: two installers with the same number cannot be told apart.
+
 1. Make sure CI is green on `main`.
 2. Make sure the node and miner for this release are recorded:
    `src-tauri/binaries/READY_MADE.json` must name the GlobalBoost Core tag in `CORE_REF` and
    the miner commit in `MINER_REF`, and list every system you want an installer for. If it
    does not, do [Ready-made: build, test, upload, record](#ready-made-build-test-upload-record)
    first.
-3. Set the same version in all three places, for example `0.2.0`:
+3. Set the same version in all three places, for example `0.2.1`:
    * `package.json` (`"version"`), then run `npm install` so `package-lock.json` follows
    * `Cargo.toml` (`[workspace.package] version`), then run `cargo check` so `Cargo.lock` follows
    * `src-tauri/tauri.conf.json` (`"version"`)
    Keep the version to numbers. `0.2.0-beta.1` does not work: the Windows `.msi` installer
    only takes numbers in its version. Say "beta" in the release notes instead.
+   Then rewrite **What is new** at the top of `.github/release-notes.md` for this version.
 4. Commit (through a pull request) and merge.
 5. Tag the merge commit and push the tag:
 
    ```sh
    git checkout main && git pull
-   git tag -a v0.2.0 -m "GlobalBoost Wallet 0.2.0"
-   git push origin v0.2.0
+   git tag -a v0.2.1 -m "GlobalBoost Wallet 0.2.1"
+   git push origin v0.2.1
    ```
 
 6. Wait for **Actions > Release** to finish. Its **Ready-made node and miner** job lists
@@ -48,11 +53,12 @@ Two GitHub Actions workflows live in `.github/workflows/`.
    16, plus any wait for a free GitHub runner. It refuses to build if the tag and the three
    version numbers disagree.
 7. Open **Releases**. The new release is a **draft**, visible only to maintainers. Check the
-   notes and add what is new in this version, download one installer per system and try it,
-   then press **Publish release**.
+   notes, download one installer per system and try it, then press **Publish release**.
 
 To build installers without releasing anything, open **Actions > Release > Run workflow**.
-The installers and checksums appear as a downloadable artifact on the run page.
+The installers and checksums appear as a downloadable artifact on the run page. The pull
+request that changes the version does the same by itself, so you can try the installers before
+you merge it.
 
 The tag is also copied to the GitLab and Bitbucket mirrors, and each builds its own Windows
 and Linux installers from it with the same ready-made node and miner. On Bitbucket, press
@@ -71,6 +77,9 @@ match the release assets exactly.
 
 A system is built only when its node and miner are recorded in `READY_MADE.json`. The Mac app
 needs both Mac programs (Apple silicon and Intel).
+
+Each build stops unless the wallet program carries the UI built in the same run
+(`tools/release/check-frontend.sh`), so no installer with older screens is collected.
 
 The mirrors build on Linux only: the Windows `*-setup.exe` (cross-built, no `.msi`) and the
 Linux packages. They use the same record, and refuse to build a system that is not in it.
