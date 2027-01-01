@@ -50,6 +50,8 @@ function parseJsonEnv(envValue, fallback) {
 }
 
 const port = process.env.PORT || 3000;
+// [GlobalBoost] This server's own address, for link previews
+const publicUrl = (process.env.OG_URL || process.env.HOST || `http://localhost:${port}`).replace(/\/+$/, '');
 
 module.exports = {
     // ##########################################################
@@ -310,7 +312,7 @@ module.exports = {
     // ==========================================
     survey: {
         enabled: getEnvBoolean(process.env.SURVEY_ENABLED),
-        url: process.env.SURVEY_URL || 'https://www.questionpro.com/t/AUs7VZq00L',
+        url: process.env.SURVEY_URL || '', // [GlobalBoost] upstream's own survey is removed
     },
 
     // ==========================================
@@ -506,48 +508,44 @@ module.exports = {
         app: {
             language: process.env.UI_LANGUAGE || 'en', // https://en.wikipedia.org/wiki/List_of_ISO_639_language_codes
             translationMode: 'native', // [GlobalBoost] bundled translation files only; the Google Translate widget is removed
-            name: process.env.APP_NAME || 'MiroTalk',
-            title:
-                process.env.APP_TITLE ||
-                '<h1>MiroTalk</h1>Free browser based Real-time video calls.<br />Simple, Secure, Fast.',
+            name: process.env.APP_NAME || 'Boostr',
+            title: process.env.APP_TITLE || '<h1>Boostr</h1>Private video rooms by GlobalBoost.',
             description:
-                process.env.APP_DESCRIPTION ||
-                'Start your next video call with a single click. No download, plug-in, or login is required. Just get straight to talking, messaging, and sharing your screen.',
+                process.env.APP_DESCRIPTION || 'Private video rooms by GlobalBoost. Peer-to-peer, with no recording.',
             joinDescription: process.env.JOIN_DESCRIPTION || 'Pick a room name.<br />How about this one?',
-            joinButtonLabel: process.env.JOIN_BUTTON_LABEL || 'JOIN ROOM',
-            customizeRoomButtonLabel: process.env.CUSTOMIZE_BUTTON_LABEL || 'CUSTOMIZE ROOM',
+            joinButtonLabel: process.env.JOIN_BUTTON_LABEL || 'Join Room',
+            customizeRoomButtonLabel: process.env.CUSTOMIZE_BUTTON_LABEL || 'Customize Room',
             joinLastLabel: process.env.JOIN_LAST_LABEL || 'Your recent room:',
         },
         og: {
             type: process.env.OG_TYPE || 'website',
-            siteName: process.env.OG_SITE_NAME || 'MiroTalk',
-            title: process.env.OG_TITLE || 'MiroTalk P2P - Open Source WebRTC Video Calls & Meetings',
+            siteName: process.env.OG_SITE_NAME || 'GlobalBoost',
+            title: process.env.OG_TITLE || 'Boostr – Private Video Rooms',
             description:
-                process.env.OG_DESCRIPTION ||
-                'MiroTalk P2P is an open-source self-hosted WebRTC video calling and meeting platform. Create fast peer-to-peer video calls with screen sharing, chat, whiteboard and collaboration directly in the browser.',
-            image: process.env.OG_IMAGE_URL || 'https://p2p.mirotalk.com/images/preview.png',
-            url: process.env.OG_URL || 'https://p2p.mirotalk.com',
+                process.env.OG_DESCRIPTION || 'Join a private GlobalBoost video room. Peer-to-peer, with no recording.',
+            image: process.env.OG_IMAGE_URL || `${publicUrl}/images/preview.png`,
+            url: publicUrl,
         },
         site: {
-            shortcutIcon: process.env.SITE_ICON_PATH || '../images/logo.svg',
+            shortcutIcon: process.env.SITE_ICON_PATH || '../images/globalboost-icon.png',
             appleTouchIcon: process.env.APPLE_TOUCH_ICON_PATH || '../images/pwa/apple-touch-icon.png',
-            landingTitle: process.env.SITE_TITLE || 'MiroTalk P2P - Open Source WebRTC Video Calls & Meetings',
-            newCallTitle: process.env.NEW_CALL_TITLE || 'MiroTalk a Free Secure Video Calls, Chat & Screen Sharing.',
-            newCallRoomTitle: process.env.NEW_ROOM_TITLE || 'Pick name. <br />Share URL. <br />Start conference.',
+            landingTitle: process.env.SITE_TITLE || 'Boostr – Private Video Rooms',
+            newCallTitle: process.env.NEW_CALL_TITLE || 'Boostr – Private Video Rooms',
+            newCallRoomTitle: process.env.NEW_ROOM_TITLE || 'Start a private room',
             newCallRoomDescription:
                 process.env.NEW_ROOM_DESC ||
-                "Each room has its disposable URL. Just pick a room name and share your custom URL. It's that easy.",
-            loginTitle: process.env.LOGIN_TITLE || 'MiroTalk - Host Protected login required.',
+                'Pick a room name, share the link, and join. Rooms are peer-to-peer with no recording.',
+            loginTitle: process.env.LOGIN_TITLE || 'Boostr – Host login',
             loginHeading: process.env.LOGIN_HEADING || 'Welcome back',
             loginDescription: process.env.LOGIN_DESCRIPTION || 'Enter your credentials to continue.',
             loginButtonLabel: process.env.LOGIN_BUTTON_LABEL || 'Login',
-            joinRoomTitle: process.env.JOIN_ROOM_TITLE || 'Pick name.<br />Share URL.<br />Start conference.',
-            joinRoomButtonLabel: process.env.JOIN_ROOM_BUTTON_LABEL || 'JOIN ROOM',
-            clientTitle: process.env.CLIENT_TITLE || 'MiroTalk WebRTC Video call, Chat Room & Screen Sharing.',
-            privacyPolicyTitle: process.env.PRIVACY_POLICY_TITLE || 'MiroTalk - privacy and policy.',
+            joinRoomTitle: process.env.JOIN_ROOM_TITLE || 'Start a private room',
+            joinRoomButtonLabel: process.env.JOIN_ROOM_BUTTON_LABEL || 'Join Room',
+            clientTitle: process.env.CLIENT_TITLE || 'Boostr – Private Video Room',
+            privacyPolicyTitle: process.env.PRIVACY_POLICY_TITLE || 'Boostr – Privacy',
             stunTurnTitle: process.env.STUN_TURN_TITLE || 'Test Stun/Turn Servers.',
-            notFoundTitle: process.env.NOT_FOUND_TITLE || 'MiroTalk - 404 Page not found.',
-            waitingRoomTitle: process.env.WHO_ARE_YOU_TITLE || 'MiroTalk - Waiting for host to start the meeting',
+            notFoundTitle: process.env.NOT_FOUND_TITLE || 'Boostr – Page not found',
+            waitingRoomTitle: process.env.WHO_ARE_YOU_TITLE || 'Boostr – Waiting for the host',
             waitingRoomHeading: process.env.WHO_ARE_YOU_WAITING_ROOM_HEADING || 'Waiting for host...',
             waitingRoomDescription:
                 process.env.WHO_ARE_YOU_WAITING_ROOM_DESCRIPTION ||
@@ -568,8 +566,8 @@ module.exports = {
         pwa: {
             enabled: getEnvBoolean(process.env.PWA_ENABLED, true),
             shortName: process.env.PWA_SHORT_NAME || '', // Home screen label (empty = app.name)
-            themeColor: process.env.PWA_THEME_COLOR || '#0d0e12', // App window title bar color
-            backgroundColor: process.env.PWA_BACKGROUND_COLOR || '#0d0e12', // Splash screen color
+            themeColor: process.env.PWA_THEME_COLOR || '#0a1226', // App window title bar color
+            backgroundColor: process.env.PWA_BACKGROUND_COLOR || '#0a1226', // Splash screen color
             icon192: process.env.PWA_ICON_192_PATH || '/images/pwa/icon-192.png',
             icon512: process.env.PWA_ICON_512_PATH || '/images/pwa/icon-512.png',
             iconMaskable: process.env.PWA_ICON_MASKABLE_PATH || '/images/pwa/icon-maskable-512.png',
@@ -592,49 +590,28 @@ module.exports = {
             snow: getEnvBoolean(process.env.SHOW_SNOW, true), // seasonal snow on the landing page in Dec/Jan (default on)
         },
         about: {
-            imageUrl: process.env.ABOUT_IMAGE_URL || '../images/mirotalk-logo.gif',
-            title: `WebRTC P2P v${packageJson.version}`,
+            imageUrl: process.env.ABOUT_IMAGE_URL || '../images/globalboost-icon.png',
+            title: 'Boostr',
+            // [GlobalBoost] The AGPL asks for this: the copyright and license notice, and an offer of the
+            // source code of the version that runs here. Change the address if you run your own changes.
             html: `
                 <div class="about-content">
                     <p class="about-description">
-                        Secure peer-to-peer video meetings directly in your browser.
+                        Private video rooms by GlobalBoost. Peer-to-peer, with no recording.
                     </p>
                     <a
                         class="about-primary-action"
-                        data-umami-event="About button"
-                        href="${process.env.SUPPORT_URL || 'https://docs.mirotalk.com/sites/p2p'}"
+                        href="https://github.com/NetworksManager/globalboost-wallet"
                         target="_blank"
                         rel="noopener noreferrer"
                     >
-                        <i class="fas fa-info-circle" aria-hidden="true"></i>
-                        <span>${process.env.SUPPORT_TEXT || 'About'}</span>
+                        <i class="fas fa-code" aria-hidden="true"></i>
+                        <span>Source code</span>
                     </a>
-                    <dl class="about-details">
-                        <div>
-                            <dt>${process.env.AUTHOR_LABEL || 'Author'}</dt>
-                            <dd>
-                                <a
-                                    id="linkedin-button"
-                                    data-umami-event="Linkedin button"
-                                    href="${process.env.LINKEDIN_URL || 'https://www.linkedin.com/in/miroslav-pejic-976a07101/'}"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                >${process.env.AUTHOR_NAME || 'Miroslav Pejic'}</a>
-                            </dd>
-                        </div>
-                        <div>
-                            <dt>${process.env.EMAIL_LABEL || 'Email'}</dt>
-                            <dd>
-                                <a
-                                    id="email-button"
-                                    data-umami-event="Email button"
-                                    href="mailto:${process.env.CONTACT_EMAIL || 'miroslav.pejic.85@gmail.com'}?subject=${process.env.EMAIL_SUBJECT || 'MiroTalk P2P info'}"
-                                >${process.env.CONTACT_EMAIL || 'miroslav.pejic.85@gmail.com'}</a>
-                            </dd>
-                        </div>
-                    </dl>
                     <footer class="about-footer">
-                        &copy; ${new Date().getFullYear()} ${process.env.COPYRIGHT_TEXT || 'MiroTalk P2P. All rights reserved.'}
+                        Modified by GlobalBoost from MiroTalk P2P, &copy; 2026 Miroslav Pejic. Free software under the
+                        GNU AGPL v3.0: you may use, change and share it under that license, which comes with the source
+                        code. There is no warranty.
                     </footer>
                 </div>
             `,

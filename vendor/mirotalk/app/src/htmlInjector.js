@@ -22,22 +22,21 @@ class HtmlInjector {
 
     // Function to get dynamic data for injection (e.g., OG data, title, etc.)
     getInjectData() {
-        const ogUrl = this.config?.og?.url || 'https://p2p.mirotalk.com';
+        const ogUrl = this.config?.og?.url || '';
         const ogDescription =
-            this.config?.og?.description ||
-            'MiroTalk P2P is an open-source self-hosted WebRTC video calling and meeting platform. Create fast peer-to-peer video calls with screen sharing, chat, whiteboard and collaboration directly in the browser.';
-        const ogImage = this.config?.og?.image || 'https://p2p.mirotalk.com/images/preview.png';
+            this.config?.og?.description || 'Join a private GlobalBoost video room. Peer-to-peer, with no recording.';
+        const ogImage = this.config?.og?.image || '/images/preview.png';
         return {
             OG_TYPE: this.config?.og?.type || 'website',
-            OG_SITE_NAME: this.config?.og?.siteName || 'MiroTalk',
-            OG_TITLE: this.config?.og?.title || 'MiroTalk P2P - Open Source WebRTC Video Calls & Meetings',
+            OG_SITE_NAME: this.config?.og?.siteName || 'GlobalBoost',
+            OG_TITLE: this.config?.og?.title || 'Boostr – Private Video Rooms',
             OG_DESCRIPTION: ogDescription,
             OG_IMAGE: ogImage,
             OG_URL: ogUrl,
             CANONICAL_URL: `${normalizeBaseUrl(ogUrl)}/`,
             // Pre-serialized JSON-LD, injected raw (not HTML-escaped) inside a <script type="application/ld+json"> tag
             JSON_LD: buildJsonLd({
-                name: this.config?.og?.siteName || 'MiroTalk',
+                name: this.config?.og?.siteName || 'GlobalBoost',
                 description: ogDescription,
                 url: ogUrl,
                 image: ogImage,

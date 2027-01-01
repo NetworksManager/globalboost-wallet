@@ -1,0 +1,462 @@
+/*
+ * [GlobalBoost] The web pages around a room: start (newcall.html), waiting room, log-in, not found.
+ * Dark theme of the GlobalBoost Wallet (src/styles/tokens.css). The room itself is client.css.
+ */
+@import url('../vendor/fonts/atkinson-hyperlegible.css');
+
+:root {
+    color-scheme: dark;
+    --bg: #0a1226;
+    --surface: #111d38;
+    --surface-2: #17264a;
+    --border: #3a4b75;
+    --border-strong: #6b7ca6;
+    --text: #f3f6fc;
+    --text-muted: #c6cfe2;
+    --text-faint: #a3b0cc;
+    --accent: #ff6577;
+    --primary: #d4001a;
+    --primary-hover: #b30016;
+    --secondary: #23376b;
+    --secondary-hover: #2c4483;
+    --link: #8fb4ff;
+    --focus: #ffd23f;
+    --success: #57e08f;
+    --warning: #ffc94d;
+    --danger: #ff7a8a;
+    --radius: 12px;
+    --control-h: 3rem;
+    --font-ui:
+        'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+html {
+    font-size: 18px;
+    -webkit-text-size-adjust: 100%;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+a {
+    color: var(--link);
+    text-underline-offset: 3px;
+}
+
+:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+}
+
+.skip-link {
+    position: absolute;
+    left: 1rem;
+    top: -100px;
+    z-index: 1;
+    padding: 0.75rem 1rem;
+    border-radius: var(--radius);
+    background: var(--focus);
+    color: #000;
+    font-weight: 700;
+}
+
+.skip-link:focus {
+    top: 1rem;
+}
+
+/* ---------------- Header and footer ---------------- */
+
+.site-header {
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.site-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--text);
+    text-decoration: none;
+}
+
+.site-brand img {
+    width: 2.6rem;
+    height: 2.6rem;
+}
+
+.brand-name {
+    display: block;
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+}
+
+.brand-name span {
+    color: var(--accent);
+}
+
+.brand-sub {
+    display: block;
+    font-size: 0.89rem;
+    line-height: 1.25;
+    color: var(--text-faint);
+}
+
+.site-footer {
+    padding: 1rem 1.5rem;
+    border-top: 1px solid var(--border);
+    color: var(--text-faint);
+    font-size: 0.89rem;
+    text-align: center;
+}
+
+.site-footer a {
+    display: inline-block;
+    padding: 0.35rem 0;
+}
+
+/* ---------------- Content ---------------- */
+
+main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    width: 100%;
+    max-width: 36rem;
+    margin: 0 auto;
+    padding: 2rem 1rem 3rem;
+}
+
+h1 {
+    margin: 0 0 0.75rem;
+    font-size: clamp(1.75rem, 6vw, 2.25rem);
+    font-weight: 700;
+    line-height: 1.2;
+    text-wrap: balance;
+}
+
+.lead {
+    margin: 0 0 1.5rem;
+    color: var(--text-muted);
+    text-wrap: pretty;
+}
+
+.card {
+    padding: 1.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow:
+        0 1px 2px rgb(0 0 0 / 0.45),
+        0 8px 24px rgb(0 0 0 / 0.25);
+}
+
+.form-label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: 700;
+}
+
+.form-row {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.form-row + .form-label {
+    margin-top: 1rem;
+}
+
+.form-input {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    min-height: var(--control-h);
+    padding: 0.55rem 0.9rem;
+    border: 2px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+}
+
+.form-input::placeholder {
+    color: var(--text-faint);
+}
+
+.form-input:hover {
+    border-color: var(--text-muted);
+}
+
+.form-input.input-error {
+    border-color: var(--danger);
+}
+
+.button,
+.icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--control-h);
+    padding: 0 1.15rem;
+    border: 2px solid transparent;
+    border-radius: var(--radius);
+    color: var(--text);
+    font-size: inherit;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+        background 140ms ease,
+        border-color 140ms ease;
+}
+
+.button {
+    font-family: inherit;
+    font-weight: 700;
+}
+
+.button-primary {
+    background: var(--primary);
+    color: #fff;
+}
+
+.button-primary:hover {
+    background: var(--primary-hover);
+}
+
+.button-secondary,
+.icon-button {
+    border-color: var(--border);
+    background: var(--secondary);
+}
+
+.button-secondary:hover,
+.icon-button:hover {
+    border-color: var(--border-strong);
+    background: var(--secondary-hover);
+}
+
+.button-block {
+    width: 100%;
+    margin-top: 1.25rem;
+}
+
+.icon-button {
+    flex: none;
+    width: var(--control-h);
+    padding: 0;
+}
+
+.icon-button svg {
+    width: 1.35rem;
+    height: 1.35rem;
+}
+
+.actions {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+@media (min-width: 520px) {
+    .actions {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+/* ---------------- Start a room ---------------- */
+
+/* common.js adds .spin on a click and removes it when this animation ends. */
+.icon-button.spin {
+    animation: room-gen-press 400ms ease;
+}
+
+.icon-button.spin svg {
+    animation: room-gen-spin 400ms ease;
+}
+
+@keyframes room-gen-press {
+    50% {
+        border-color: var(--text-muted);
+    }
+}
+
+@keyframes room-gen-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.last-room {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 0.89rem;
+    overflow-wrap: anywhere;
+}
+
+/* ---------------- Log-in ---------------- */
+
+/* login.js shows this form after a log-in without a room in the address. */
+#joinRoomForm {
+    display: none;
+}
+
+.login-error {
+    margin: 1rem 0 0;
+    color: var(--danger);
+    font-weight: 700;
+}
+
+/* ---------------- Waiting room ---------------- */
+
+.waiting-room-name {
+    margin: 0 0 1.25rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.waiting-room-name i,
+.waiting-elapsed i {
+    margin-right: 0.5rem;
+    color: var(--text-faint);
+}
+
+.waiting-progress {
+    height: 4px;
+    margin-bottom: 1rem;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--surface-2);
+}
+
+.waiting-progress::before {
+    content: '';
+    display: block;
+    width: 35%;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    animation: waiting-progress 1.8s ease-in-out infinite;
+}
+
+@keyframes waiting-progress {
+    from {
+        transform: translateX(-100%);
+    }
+    to {
+        transform: translateX(290%);
+    }
+}
+
+.waiting-status {
+    min-height: 1.55em;
+    margin: 0;
+    color: var(--text);
+}
+
+.waiting-status.checking {
+    color: var(--warning);
+}
+
+.waiting-status.ready {
+    color: var(--success);
+    font-weight: 700;
+}
+
+.waiting-elapsed {
+    margin: 0.25rem 0 0;
+    color: var(--text-faint);
+    font-size: 0.89rem;
+}
+
+.waiting-audio-player {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+}
+
+.waiting-audio-bar {
+    flex: 1;
+    height: 4px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--surface-2);
+}
+
+.waiting-audio-progress {
+    width: 0;
+    height: 100%;
+    background: var(--link);
+    transition: width 300ms linear;
+}
+
+.host-login-link {
+    margin: 1.25rem 0 0;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 0.89rem;
+}
+
+/* ---------------- Messages (utils.js sets its own colors inline, hence !important) ---------------- */
+
+.swal2-container.swal2-backdrop-show {
+    background: rgb(2 6 18 / 0.72) !important;
+}
+
+.swal2-popup {
+    border: 1px solid var(--border);
+    border-radius: var(--radius) !important;
+    background: var(--surface-2) !important;
+    color: var(--text) !important;
+    font-family: var(--font-ui) !important;
+}
+
+.swal2-styled.swal2-confirm {
+    min-height: var(--control-h);
+    border-radius: var(--radius) !important;
+    background-color: var(--primary) !important;
+    font-family: inherit;
+    font-weight: 700 !important;
+}
+
+.swal2-styled.swal2-confirm:hover {
+    background-color: var(--primary-hover) !important;
+}
+
+.swal2-styled.swal2-confirm:focus-visible {
+    box-shadow: 0 0 0 3px var(--focus) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}

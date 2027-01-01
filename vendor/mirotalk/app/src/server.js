@@ -681,7 +681,7 @@ app.use(applyEmbedHeaders); // Apply iframe embedding restrictions (CSP frame-an
 app.use(compression());
 
 // Crawler files generated from the configured public URL (OG_URL); must precede express.static
-const seoBaseUrl = config.brand?.og?.url || 'https://p2p.mirotalk.com';
+const seoBaseUrl = config.brand?.og?.url || '';
 app.get('/robots.txt', (req, res) => {
     const blockAll = OIDC.enabled || hostCfg.protected;
     res.type('text/plain').send(buildRobotsTxt(seoBaseUrl, { blockAll }));
@@ -920,9 +920,9 @@ app.get('/gb/info', (req, res) => {
     });
 });
 
-// MiroTalk P2P documentation
+// [GlobalBoost] The source code of this server (upstream sent visitors to its own documentation)
 app.get(['/about'], (req, res) => {
-    res.redirect(301, 'https://docs.mirotalk.com/mirotalk-p2p/');
+    res.redirect(302, 'https://github.com/NetworksManager/globalboost-wallet');
 });
 
 // privacy policy

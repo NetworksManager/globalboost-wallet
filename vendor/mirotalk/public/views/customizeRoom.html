@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
     <head>
-        <title id="title">MiroTalk P2P - Customize Room</title>
-        <link id="icon" rel="shortcut icon" href="../images/logo.svg" />
+        <title id="title">Boostr – Customize Room</title>
+        <link id="icon" rel="icon" type="image/png" href="../images/globalboost-icon.png" />
         <link id="appleTouchIcon" rel="apple-touch-icon" href="../images/pwa/apple-touch-icon.png" />
         <!-- PWA_START -->
         <link rel="manifest" href="/manifest.webmanifest" />
@@ -14,7 +14,7 @@
         <meta name="robots" content="noindex, nofollow" />
         <meta http-equiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <meta name="theme-color" content="#000000" />
+        <meta name="theme-color" content="#0a1226" />
         <meta name="color-scheme" content="dark" />
 
         <!-- https://ogp.me -->
@@ -38,11 +38,14 @@
         <a class="cr-skip" href="#crMain">Skip to main content</a>
         <header class="cr-header">
             <div class="cr-header-inner">
-                <a class="cr-brand" href="/" aria-label="MiroTalk home">
-                    <img src="../images/logo.svg" alt="" width="40" height="40" />
-                    <span id="customizeRoomBrandName" class="notranslate">MiroTalk P2P</span>
+                <a class="cr-brand notranslate" href="/newcall">
+                    <img src="../images/globalboost-icon.png" alt="" width="47" height="47" />
+                    <span>
+                        <span class="cr-brand-name">Global<span>Boost</span></span>
+                        <span class="cr-brand-sub">Boostr video rooms</span>
+                    </span>
                 </a>
-                <a class="cr-back" href="/">Back to home</a>
+                <a class="cr-back" href="/newcall">Back to home</a>
             </div>
         </header>
         <main id="crMain" class="cr-page">
@@ -290,6 +293,13 @@
                 </aside>
             </form>
         </main>
+
+        <footer class="cr-footer">
+            Free software (AGPL-3.0):
+            <a href="https://github.com/NetworksManager/globalboost-wallet" target="_blank" rel="noopener noreferrer"
+                >Source code</a
+            >
+        </footer>
 
         <script src="../vendor/qrcodejs/qrcode.min.js"></script>
         <script defer src="../js/gbPrivate.js"></script>

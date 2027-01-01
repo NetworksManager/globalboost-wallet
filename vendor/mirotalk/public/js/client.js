@@ -48,11 +48,11 @@ const images = {
     delete: '../images/delete.png',
     message: '../images/message.png',
     leave: '../images/leave-room.png',
-    about: '../images/mirotalk-logo.gif',
+    about: '../images/globalboost-icon.png',
     feedback: '../images/feedback.png',
     forbidden: '../images/forbidden.png',
     banned: '../images/banned.svg',
-    avatar: '../images/mirotalk-logo.png',
+    avatar: '../images/globalboost-icon.png',
     recording: '../images/recording.png',
     poster: '../images/loader.gif',
     geoLocation: '../images/geolocation.png',
@@ -671,7 +671,7 @@ let disconnectBannerRafId = null;
 let disconnectBannerHideTimer = null;
 let isServerRestarting = false; // Set when the server announces a planned shutdown (e.g. update/redeploy)
 const defaultServerRestartBannerMessage =
-    'MiroTalk is updating.\nYou may be briefly disconnected while the server restarts.\nPlease reconnect in a moment.';
+    'Boostr is updating.\nYou may be briefly disconnected while the server restarts.\nPlease reconnect in a moment.';
 let serverRestartBannerMessage = defaultServerRestartBannerMessage;
 
 //....
@@ -1041,8 +1041,8 @@ let isHostProtected = false; // Username and Password required to initialize roo
 let isPeerAuthEnabled = false; // Username and Password required in the URL params to join room
 
 // survey
-let surveyActive = true; // when leaving the room give a feedback, if false will be redirected to newcall page
-let surveyURL = 'https://www.questionpro.com/t/AUs7VZq00L';
+let surveyActive = false; // when leaving the room give a feedback, if false will be redirected to newcall page
+let surveyURL = '';
 
 // Redirect on leave room
 let redirectActive = false;
@@ -2756,7 +2756,7 @@ async function whoAreYou() {
         allowOutsideClick: false,
         allowEscapeKey: false,
         background: swBg,
-        title: brand.app?.name || 'MiroTalk P2P',
+        title: brand.app?.name || 'Boostr',
         position: 'center',
         input: 'text',
         inputLabel: 'Display name',
@@ -5535,23 +5535,25 @@ function handleRemovePeer(config) {
  */
 let themeMap = {
     dark: {
-        '--body-bg': 'radial-gradient(#2a2a2e, #121214)',
-        '--msger-bg': 'radial-gradient(#2a2a2e, #121214)',
-        '--msger-private-bg': 'radial-gradient(#2a2a2e, #121214)',
-        '--wb-bg': 'radial-gradient(#2a2a2e, #121214)',
-        '--elem-border-color': '1px solid rgba(255, 255, 255, 0.08)',
-        '--navbar-bg': 'rgba(18, 18, 20, 0.85)',
-        '--select-bg': '#333338',
-        '--tab-btn-active': '#3d3d42',
+        // [GlobalBoost] The wallet's dark theme (src/styles/tokens.css), and the default here
+        '--body-bg': '#0a1226',
+        '--msger-bg': '#111d38',
+        '--msger-private-bg': '#111d38',
+        '--wb-bg': '#0a1226',
+        '--elem-border-color': '1px solid #3a4b75',
+        '--navbar-bg': 'rgba(17, 29, 56, 0.92)',
+        '--select-bg': '#17264a',
+        '--tab-btn-active': '#23376b',
         '--box-shadow': '0px 4px 12px 0px rgba(0, 0, 0, 0.5)',
-        '--left-msg-bg': '#2c2c30',
-        '--right-msg-bg': '#3a3a40',
-        '--private-msg-bg': '#252528',
-        '--btn-bar-bg-color': '#E8E8EC',
-        '--btn-bar-color': '#121214',
-        '--btns-bg-color': 'rgba(18, 18, 20, 0.75)',
-        '--dd-color': '#E8E8EC',
-        '--swal-confirm-bg': '#315bd6',
+        '--left-msg-bg': '#17264a',
+        '--right-msg-bg': '#23376b',
+        '--private-msg-bg': '#1e3060',
+        '--btn-bar-bg-color': '#f3f6fc',
+        '--btn-bar-color': '#0a1226',
+        '--btns-bg-color': 'rgba(17, 29, 56, 0.85)',
+        '--dd-color': '#8fb4ff',
+        '--swal-confirm-bg': '#d4001a',
+        '--swal-neutral-bg': '#23376b',
         '--toggle-off-bg': '#000000',
         '--toggle-on-bg': 'green',
         '--toggle-on-ink': '#FFFFFF',
@@ -6403,9 +6405,7 @@ function handleMediaError(mediaType, err) {
             break;
     }
 
-    console.error(
-        `Unable to access ${mediaType} device [${err.name}]: ${errMessage} check the common getUserMedia errors: https://blog.addpipe.com/common-getusermedia-errors/`
-    );
+    console.error(`Unable to access ${mediaType} device [${err.name}]: ${errMessage}`);
     userLog('warning', `Unable to use the ${mediaType} device: ${errMessage}`, 6000);
 }
 
@@ -6548,10 +6548,6 @@ function showMediaUnavailable(kind) {
         icon: 'warning',
         title: info.title,
         text: info.text,
-        footer:
-            info.type === 'blocked'
-                ? `<a href="https://blog.addpipe.com/common-getusermedia-errors/" target="_blank" rel="noopener noreferrer">${window.i18n?.t('Check the common getUserMedia errors', 'dialogs') || 'Check the common getUserMedia errors'}</a>`
-                : undefined,
         showCancelButton: true,
         confirmButtonText: 'Try again',
         cancelButtonText: 'Close',
@@ -11393,7 +11389,7 @@ async function copyEditorText() {
  */
 function saveEditorContent() {
     if (roomEditor.isEmpty()) return userLog('info', 'The editor is empty');
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>MiroTalk Editor</title></head><body>${roomEditor.getHTML()}</body></html>`;
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Boostr notes</title></head><body>${roomEditor.getHTML()}</body></html>`;
     saveBlobToFile(new Blob([html], { type: 'text/html' }), `Editor-${getDataTimeString()}.html`);
 }
 
@@ -13710,7 +13706,7 @@ function createVideoLoadingSpinner(wrap, videoEl) {
 
     const spinnerLogo = document.createElement('img');
     spinnerLogo.className = 'spinner-logo';
-    spinnerLogo.src = '../images/logo.svg';
+    spinnerLogo.src = '../images/globalboost-icon.png';
     spinnerLogo.alt = 'logo';
 
     loadingSpinner.appendChild(spinnerRing);
@@ -13893,7 +13889,7 @@ function makeRoomPopupQR() {
  * @returns {string} invite text
  */
 function getInviteText(includeUrl = true) {
-    const lines = [`Join my MiroTalk P2P meeting: ${roomId}`];
+    const lines = [`Join my Boostr video room: ${roomId}`];
     if (includeUrl) lines.push(getRoomURL());
     if (isRoomLocked && thisRoomPassword) lines.push(`Password: ${thisRoomPassword}`);
     return lines.join('\n');
@@ -13985,13 +13981,13 @@ function downloadMeetingIcs({ start, duration, roomPassword }) {
     const description = [`Click to join: ${roomURL}`];
     if (roomPassword) description.push(`Password: ${roomPassword}`);
     const ics = CalendarInvite.buildIcs({
-        title: `MiroTalk P2P meeting: ${roomId}`,
+        title: `Boostr video room: ${roomId}`,
         description: description.join('\n'),
         url: roomURL,
         start,
         durationMinutes: duration,
-        uid: `${crypto.randomUUID?.() || Date.now().toString(36)}@${location.hostname || 'mirotalk'}`,
-        productName: 'MiroTalk P2P',
+        uid: `${crypto.randomUUID?.() || Date.now().toString(36)}@${location.hostname || 'boostr'}`,
+        productName: 'Boostr',
     });
     const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
     saveDataToFile(URL.createObjectURL(blob), CalendarInvite.toFileName(roomId));
@@ -14129,7 +14125,7 @@ function shareRoomByEmail() {
                 hour12: new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12,
             });
             const lines = [
-                `You're invited to a MiroTalk P2P meeting.`,
+                `You're invited to a Boostr video room.`,
                 '',
                 `Date: ${when.date}`,
                 `Time: ${when.time} (${when.timeZone})`,
@@ -14137,7 +14133,7 @@ function shareRoomByEmail() {
             ];
             if (details.roomPassword) lines.push(`Password: ${details.roomPassword}`);
             lines.push('', 'Join the meeting:', getRoomURL(), '');
-            const emailSubject = `Please join our MiroTalk P2P Video Chat Meeting`;
+            const emailSubject = `Please join our Boostr video room`;
             const emailBody = lines.join('\r\n');
             document.location = `mailto:?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailBody)}`;
         },
@@ -20986,7 +20982,7 @@ function whiteboardAddObj(type) {
             const text = new fabric.IText('Lorem Ipsum', {
                 top: 0,
                 left: 0,
-                fontFamily: 'Montserrat',
+                fontFamily: 'Atkinson Hyperlegible',
                 fill: wbCanvas.freeDrawingBrush.color,
                 strokeWidth: wbCanvas.freeDrawingBrush.width,
                 stroke: wbCanvas.freeDrawingBrush.color,
@@ -21096,7 +21092,7 @@ function whiteboardAddObj(type) {
                         top: 10,
                         width: 320,
                         fontSize: 20,
-                        fontFamily: 'Montserrat',
+                        fontFamily: 'Atkinson Hyperlegible',
                         fill: frameColor,
                     }),
                 ],
@@ -24225,7 +24221,7 @@ function handleKickedOut(config) {
 }
 
 /**
- * MiroTalk about info
+ * About info: what this is, its license and its source code
  */
 function showAbout() {
     playSound('newMessage');
@@ -24235,7 +24231,7 @@ function showAbout() {
     Swal.fire({
         background: swBg,
         position: 'center',
-        title: brand.about?.title && brand.about.title.trim() !== '' ? brand.about.title : 'WebRTC P2P v2.4.31',
+        title: brand.about?.title && brand.about.title.trim() !== '' ? brand.about.title : 'Boostr',
         imageUrl: brand.about?.imageUrl && brand.about.imageUrl.trim() !== '' ? brand.about.imageUrl : images.about,
         customClass: { image: 'img-about' },
         html: renderRoomTemplate('tpl-about-modal', {
@@ -24293,7 +24289,7 @@ function leaveFeedback() {
         imageUrl: images.feedback,
         position: 'center',
         title: 'Leave the meeting?',
-        text: 'You can optionally rate your MiroTalk experience before you go.',
+        text: 'You can optionally rate your Boostr experience before you go.',
         confirmButtonText: 'Leave without rating',
         denyButtonText: 'Leave & rate',
         cancelButtonText: 'Stay in meeting',

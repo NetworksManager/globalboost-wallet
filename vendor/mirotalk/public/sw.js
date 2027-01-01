@@ -6,6 +6,8 @@
  * Kept intentionally small: every request goes straight to the network, so WebRTC, socket.io,
  * APIs and app updates behave exactly like in the browser. Only page navigations get a fallback
  * to a cached offline page when the network is unreachable.
+ *
+ * [GlobalBoost] Offline page and icon in GlobalBoost's colors.
  */
 
 const CACHE_PREFIX = 'mirotalk-p2p-pwa';

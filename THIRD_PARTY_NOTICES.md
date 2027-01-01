@@ -32,7 +32,7 @@ licensed under the **GNU Affero General Public License v3.0**
 (`vendor/mirotalk/LICENSE`). The modifications, made by the GlobalBoost developers in
 December 2026, are under the same license and are listed in `vendor/mirotalk/GLOBALBOOST.md`.
 
-* The **room client** (`vendor/mirotalk/public/`, 273 files, about 25 MB) is compiled
+* The **room client** (`vendor/mirotalk/public/`, 272 files, about 25 MB) is compiled
   into the desktop app and shown in the video room window.
 * The **room server** (`vendor/mirotalk/app/`) is not part of the app. It is what a room
   server runs.
@@ -52,7 +52,7 @@ file are in `vendor/mirotalk/public/vendor/MANIFEST.json`.
 | pdfjs-dist | Apache-2.0 |
 | qrious | GPL-3.0 |
 | Font Awesome Free | CC-BY-4.0 (icons), SIL OFL 1.1 (fonts), MIT (code) |
-| Montserrat, Fira Sans, Lato, IBM Plex Sans (via @fontsource) | SIL Open Font License 1.1 |
+| Montserrat, Fira Sans, Lato, IBM Plex Sans, Atkinson Hyperlegible (via @fontsource) | SIL Open Font License 1.1 |
 | RNNoise noise suppression, as the WebAssembly file upstream ships (`public/js/rnnoise.wasm`) | RNNoise is BSD-3-Clause. Upstream does not say how its file was built. |
 
 The server's own npm dependencies are listed in `vendor/mirotalk/package.json`.

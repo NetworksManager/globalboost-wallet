@@ -64,35 +64,33 @@ const appSwitcher = document.getElementById('appSwitcher');
 let brand = {
     app: {
         language: 'en',
-        translationMode: 'google',
-        name: 'MiroTalk',
-        title: 'MiroTalk<br />Free browser based Real-time video calls.<br />Simple, Secure, Fast.',
-        description:
-            'Start your next video call with a single click. No download, plug-in, or login is required. Just get straight to talking, messaging, and sharing your screen.',
+        translationMode: 'native',
+        name: 'Boostr',
+        title: 'Boostr<br />Private video rooms by GlobalBoost.',
+        description: 'Private video rooms by GlobalBoost. Peer-to-peer, with no recording.',
         joinDescription: 'Pick a room name.<br />How about this one?',
-        joinButtonLabel: 'JOIN ROOM',
-        customizeRoomButtonLabel: 'CUSTOMIZE ROOM',
+        joinButtonLabel: 'Join Room',
+        customizeRoomButtonLabel: 'Customize Room',
         joinLastLabel: 'Your recent room:',
     },
     site: {
-        shortcutIcon: '../images/logo.svg',
+        shortcutIcon: '../images/globalboost-icon.png',
         appleTouchIcon: '../images/pwa/apple-touch-icon.png',
-        landingTitle: 'MiroTalk P2P - Open Source WebRTC Video Calls & Meetings',
-        newCallTitle: 'MiroTalk a Free Secure Video Calls, Chat & Screen Sharing.',
-        newCallRoomTitle: 'Pick name. <br />Share URL. <br />Start conference.',
-        newCallRoomDescription:
-            "Each room has its disposable URL. Just pick a room name and share your custom URL. It's that easy.",
-        loginTitle: 'MiroTalk - Host Protected login required.',
+        landingTitle: 'Boostr – Private Video Rooms',
+        newCallTitle: 'Boostr – Private Video Rooms',
+        newCallRoomTitle: 'Start a private room',
+        newCallRoomDescription: 'Pick a room name, share the link, and join. Rooms are peer-to-peer with no recording.',
+        loginTitle: 'Boostr – Host login',
         loginHeading: 'Welcome back',
         loginDescription: 'Enter your credentials to continue.',
         loginButtonLabel: 'Login',
-        joinRoomTitle: 'Pick name.<br />Share URL.<br />Start conference.',
-        joinRoomButtonLabel: 'JOIN ROOM',
-        clientTitle: 'MiroTalk WebRTC Video call, Chat Room & Screen Sharing.',
-        privacyPolicyTitle: 'MiroTalk - privacy and policy.',
+        joinRoomTitle: 'Start a private room',
+        joinRoomButtonLabel: 'Join Room',
+        clientTitle: 'Boostr – Private Video Room',
+        privacyPolicyTitle: 'Boostr – Privacy',
         stunTurnTitle: 'Test Stun/Turn Servers.',
-        notFoundTitle: 'MiroTalk - 404 Page not found.',
-        waitingRoomTitle: 'MiroTalk - Waiting for host to start the meeting',
+        notFoundTitle: 'Boostr – Page not found',
+        waitingRoomTitle: 'Boostr – Waiting for the host',
         waitingRoomHeading: 'Waiting for host...',
         waitingRoomDescription:
             "The meeting hasn't started yet.<br />You'll join automatically when the host opens the room.",
@@ -123,33 +121,29 @@ let brand = {
         snow: true,
     },
     about: {
-        imageUrl: '../images/mirotalk-logo.gif',
-        title: 'WebRTC P2P v2.4.31',
+        imageUrl: '../images/globalboost-icon.png',
+        title: 'Boostr',
+        // [GlobalBoost] License notice and source code offer, see app/src/config.template.js
         html: `
-            <button 
-                id="support-button" 
-                data-umami-event="Support button" 
-                onclick="window.open('https://codecanyon.net/user/miroslavpejic85')">
-                <i class="fas fa-heart" ></i>&nbsp;Support
-            </button>
-            <br /><br /><br />
-            Author:<a 
-                id="linkedin-button" 
-                data-umami-event="Linkedin button" 
-                href="https://www.linkedin.com/in/miroslav-pejic-976a07101/" target="_blank"> 
-                Miroslav Pejic
-            </a>
-            <br /><br />
-            Email:<a 
-                id="email-button" 
-                data-umami-event="Email button" 
-                href="mailto:miroslav.pejic.85@gmail.com?subject=MiroTalk P2P info"> 
-                miroslav.pejic.85@gmail.com
-            </a>
-            <br /><br />
-            <hr />
-            <span>&copy; 2025 MiroTalk P2P, all rights reserved</span>
-            <hr />
+            <div class="about-content">
+                <p class="about-description">
+                    Private video rooms by GlobalBoost. Peer-to-peer, with no recording.
+                </p>
+                <a
+                    class="about-primary-action"
+                    href="https://github.com/NetworksManager/globalboost-wallet"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    <i class="fas fa-code" aria-hidden="true"></i>
+                    <span>Source code</span>
+                </a>
+                <footer class="about-footer">
+                    Modified by GlobalBoost from MiroTalk P2P, &copy; 2026 Miroslav Pejic. Free software under the
+                    GNU AGPL v3.0: you may use, change and share it under that license, which comes with the source
+                    code. There is no warranty.
+                </footer>
+            </div>
         `,
     },
     appSwitcher: {
